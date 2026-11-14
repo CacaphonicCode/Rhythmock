@@ -125,7 +125,7 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
                 "layout_devices": {}, "schematic_devices": {}}
     ref = kdb.Netlist()
     with tempfile.NamedTemporaryFile("w", suffix=".sp", delete=False) as f:
-        f.write(sch.to_spice(transistor_level=True))
+        f.write(sch.to_spice(transistor_level=True, elements={"M"}))
         fn = f.name
     ref.read(fn, kdb.NetlistSpiceReader())
     ref.purge()
@@ -149,7 +149,12 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
 
     missing_labels = [p for p in list(sch.ports) + sorted(sch.supply_nets())
                       if circ.net_by_name(Schematic._sp(p).upper()) is None]
+    other: Counter = Counter()
+    for inst in sch.instances.values():
+        sub = pdk.cdl.get(inst["master"])
+        other.update(d.kind for d in (sub.devices if sub else []) if d.kind not in ("M", "X"))
     return {"match": bool(ok), "level": "transistor",
+            "schematic_elements_not_compared": dict(other),      # diodes, resistors, ...: only MOS is extracted
             "layout_devices": stats(circ), "schematic_devices": stats(rc),
             "layout_pins": circ.pin_count(), "schematic_pins": rc.pin_count(),
             "unlabelled_ports": missing_labels,

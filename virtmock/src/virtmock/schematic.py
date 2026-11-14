@@ -117,7 +117,8 @@ class Schematic:
     def _sp(n: str) -> str:
         return n.replace("[", "<").replace("]", ">").replace("\\", "").replace(" ", "_")
 
-    def to_spice(self, transistor_level: bool = False) -> str:
+    def to_spice(self, transistor_level: bool = False, elements: set[str] | None = None) -> str:
+        """`elements` (transistor level only) keeps just these element letters, e.g. {"M"}."""
         sp = self._sp
         ports = [sp(p["net"]) for p in self.ports.values()]
         seen = set()
@@ -140,6 +141,8 @@ class Schematic:
             if transistor_level and sub:
                 pinmap = {p: sp(inst["conns"].get(p, f"{iname}_{p}_NC")) for p in sub.pins}
                 for d in sub.devices:
+                    if elements is not None and d.kind not in elements:
+                        continue
                     nodes = [pinmap.get(n, f"{iname}/{n}") for n in d.nodes]
                     par = " ".join(f"{k}={v}" for k, v in d.params.items())
                     lines.append(f"{d.name[0]}{iname}/{d.name} {' '.join(nodes)} {d.model} {par}".rstrip())
