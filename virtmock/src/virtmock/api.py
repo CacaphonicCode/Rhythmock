@@ -453,6 +453,7 @@ class Session:
             out["unplaced_instances"] = sorted(set(s.instances) - placed)
         d = _drc.run_drc(l, limit=0)
         out["drc"] = {"clean": d["clean"], "n_violations": d["n_violations"], "summary": d["summary"],
+                      "decks": d["decks"],
                       "n_constraint_violations": d["n_constraint_violations"]}
         if has_sch and l.instances():
             v = _lvs.run_lvs(l, self.sch(design))

@@ -8,7 +8,7 @@ def rect(layer, *bbox):
 
 
 def rules(layout):
-    return run_drc(layout)["summary"]
+    return run_drc(layout, decks=False)["summary"]         # tech-file rules only (decks: test_crosscheck_deck.py)
 
 
 def test_clean_shapes(minipdk):
@@ -275,7 +275,7 @@ def test_antenna(minipdk):
     with groups(minipdk, ["g_ant"]):
         assert run_drc(build(4.0))["clean"]               # ratio 0.8 / 0.02 = 40
         r = run_drc(build(6.0))                           # ratio 60 > 50
-        assert r["summary"] == {"antennaModel()": 1} and r["violations"][0]["measured"] == 60.0
+        assert r["summary"] == {"antennaModel(default)": 1} and r["violations"][0]["measured"] == 60.0
         assert run_drc(build(6.0, diode=True))["clean"]   # with 1 um2 of diffusion the limit is 200
         r = run_drc(build(4.0, m2_len=4.5))               # poly 3 + metal1 40 + metal2 45 = 88 > 80 cumulative
-        assert r["summary"] == {"antennaModel()": 1} and r["violations"][0]["measured"] == 88.0
+        assert r["summary"] == {"antennaModel(default)": 1} and r["violations"][0]["measured"] == 88.0

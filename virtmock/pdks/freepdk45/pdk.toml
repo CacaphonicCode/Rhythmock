@@ -65,3 +65,14 @@ temperature = 27
 compat      = ""             # ngspice 'ngbehavior' (e.g. "hs" for HSPICE-style model files)
 options     = []             # raw lines copied into every deck
 timeout_s   = 120
+
+# Rule decks checked in addition to the tech-file constraints. This one is an
+# independent KLayout deck for FreePDK45 (GPLv3, see THIRD_PARTY.md); it needs
+# the `klayout` program on PATH and is skipped with a note when that is missing.
+[[drc.decks]]
+name       = "FreePDK45"
+file       = "FreePDK45.lydrc"
+engine     = "klayout"
+input_var  = "in_gds"
+report_var = "report_file"
+counts     = true

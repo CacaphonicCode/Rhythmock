@@ -326,7 +326,7 @@ def _master_markers(layout: Layout, master: str) -> list[tuple[str, tuple]]:
 
 
 def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
-            include_library: bool = False) -> dict:
+            include_library: bool = False, decks: bool = True) -> dict:
     """Run all checks. Violations that are already present inside an unmodified
     library cell (cell checked on its own) are counted under `library_internal`
     and do not make the design dirty; everything else does."""
@@ -368,6 +368,12 @@ def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
 
     design = [fmt(m) for m in design]
     library = [fmt(m) for m in library]
+    deck_status = []
+    if decks:                       # rule decks configured in pdk.toml [[drc.decks]]
+        from .deck import deck_markers
+        d_design, d_base, deck_status = deck_markers(layout)
+        design += d_design
+        library += d_base
     cons = layout.constraint_violations()
     if bbox:
         x1, y1, x2, y2 = bbox
@@ -384,7 +390,7 @@ def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
 
     n_rules = len(pdk.tech.rules_for(pdk.drc_groups))
     res = {
-        "clean": not design and not cons,
+        "clean": not [m for m in design if m.get("counts", True)] and not cons,
         "n_violations": len(design),
         "n_constraint_violations": len(cons),
         "summary": summary(design),
@@ -392,11 +398,13 @@ def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
         "truncated": len(design) > limit,
         "constraint_violations": cons[:limit],
         "library_internal": {"count": len(library), "summary": summary(library),
-                             "note": "already present inside unmodified library cells checked standalone; "
+                             "note": "already present inside unmodified library cells checked standalone "
+                                     "(deck rules: present with the placed cells alone); "
                                      "not counted against the design"},
         "rules_checked": n_rules - len(unsupported) - len(shadowed),
         "unsupported_rules": unsupported,
         "shadowed_rules": shadowed,
+        "decks": deck_status,
         "region": bbox,
     }
     if include_library:

@@ -60,7 +60,7 @@ def test_new_constructs(minipdk):
     s = by[("g_stub", "minStubInfluenceSpacing(M2)")]
     assert s.params["index"] == ["width", "distance"] and s.value == [[[0.5, 0.4], 0.3]]
     assert by[("g_prec", "minWidth(M2)")].value == 0.1                                      # techParam("wmin") resolved
-    a = by[("g_ant", "antennaModel()")].value
+    a = by[("g_ant", "antennaModel(default)")].value
     assert a["layers"]["M1"]["areaRatio"] == {"value": 50.0, "side": False}
     assert a["layers"]["M1"]["diffAreaRatio"]["value"] == [[0.0, 50.0], [1.0, 200.0]]
     assert a["cumulativeMetal"]["areaRatio"]["value"] == 80.0 and a["cumulativeVia"]["areaRatio"]["value"] == 20.0

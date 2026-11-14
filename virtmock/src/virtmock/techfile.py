@@ -111,6 +111,8 @@ class Rule:
 
     @property
     def id(self) -> str:
+        if not self.layers and self.params.get("model"):
+            return f"{self.name}({self.params['model']})"
         return f"{self.name}({','.join(l if p is None else f'{l}:{p}' for l, p in self.lpps)})"
 
     def to_dict(self) -> dict:

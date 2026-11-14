@@ -154,6 +154,34 @@ def _access_candidates(grid: _Grid, layout: Layout, inst: dict, pin: str) -> lis
     g = max(1, int(round(pdk.mfg_grid / pdk.dbu)))
     vertical = grid.dirs[0] == "v"
     b = reg.bbox()
+    # enclosure of the cut by the pin layer as the via definition asks for it
+    # (long on two opposite sides, short on the others; either orientation)
+    pin_side = vd.enc1 if vd.layer1 == grid.pin_layer else vd.enc2
+    e_long, e_short = d(max(pin_side)), d(min(pin_side))
+    all_pin_layer = layout.regions().get(grid.pin_layer, kdb.Region())
+    own = all_pin_layer.interacting(reg)
+    other = all_pin_layer - own
+    pw = d(pdk.rule_value("minWidth", grid.pin_layer, default=0.0) or 0.0)
+    psp = d(pdk.rule_value("minSpacing", grid.pin_layer, default=0.0) or 0.0)
+    base_bad = own.width_check(pw).count() + own.notch_check(psp).count() if pw and psp else 0
+
+    def landing(cut_box: kdb.Box):
+        """(penalty, pad box or None): how the pin layer can enclose this cut."""
+        if e_long <= 0:
+            return 0, None
+        shapes = [cut_box.enlarged(e_short, e_long), cut_box.enlarged(e_long, e_short)]
+        for sh in shapes:
+            if (kdb.Region(sh) - reg).is_empty():
+                return 0, None                                  # the pin itself encloses the cut
+        for sh in shapes:                                       # add a pad if it breaks nothing
+            pad = kdb.Region(sh)
+            if psp and not pad.separation_check(other, psp).is_empty():
+                continue
+            merged = (own + pad).merged()
+            if pw and psp and merged.width_check(pw).count() + merged.notch_check(psp).count() > base_bad:
+                continue
+            return 60, sh
+        return 4000, None                                       # last resort: no enclosure
     out = []
     tracks = range(max(0, grid.near_i(b.left) - 1), min(grid.ni, grid.near_i(b.right) + 2)) if vertical else \
         range(max(0, grid.near_j(b.bottom) - 1), min(grid.nj, grid.near_j(b.top) + 2))
@@ -187,6 +215,7 @@ def _access_candidates(grid: _Grid, layout: Layout, inst: dict, pin: str) -> lis
             cut = kdb.Region(kdb.Box(cx - cw // 2, cy - ch // 2, cx - cw // 2 + cw, cy - ch // 2 + ch))
             if not (cut - reg).is_empty():
                 continue
+            penalty, pad = landing(cut.bbox())
             n = grid.near_j(s) if vertical else grid.near_i(s)
             node = (0, t, n) if vertical else (0, n, t)
             if node in grid.via_blocked:
@@ -197,7 +226,7 @@ def _access_candidates(grid: _Grid, layout: Layout, inst: dict, pin: str) -> lis
                 mc = grid.y(m) if vertical else grid.x(m)
                 if min(abs(mc - s), abs(mc - nc)) < pitch or min(s, nc) <= mc <= max(s, nc):
                     reserve.append((0, t, m) if vertical else (0, m, t))
-            out.append((abs(s - nc) + 4 * abs(off), t, node, (cx, cy), reserve))
+            out.append((abs(s - nc) + 4 * abs(off) + penalty, t, node, (cx, cy), reserve, pad, penalty >= 4000))
     out.sort(key=lambda c: (c[0], c[1], c[2]))
     return out
 
@@ -294,6 +323,8 @@ def auto_route(layout: Layout, sch: Schematic, nets: list[str] | None = None, ri
     objs: list[dict] = []
     vd0 = grid.vias[0]
     order = sorted(todo, key=lambda n: (len(all_nets[n]), n))
+    pads: dict = {}
+    bare_vias: list[str] = []
     pins = []
     for net in order:
         for iname, pin in all_nets[net]:
@@ -309,11 +340,15 @@ def auto_route(layout: Layout, sch: Schematic, nets: list[str] | None = None, ri
     for _, _, net, iname, pin, cands in sorted(pins, key=lambda p: p[:5]):
         if net in failed:
             continue
-        for _cost, _t, node, xy, reserve in cands:
+        for _cost, _t, node, xy, reserve, pad, bare in cands:
             if all(grid.free(r, net) for r in reserve):
                 for r in reserve:
                     grid.claim(r, net)
                 acc.setdefault(net, []).append((node, xy[0], xy[1], f"{iname}.{pin}"))
+                if pad is not None:
+                    pads[(net, xy)] = pad
+                if bare:
+                    bare_vias.append(f"{iname}.{pin}")
                 break
         else:
             failed[net] = f"no legal via access to {iname}.{pin}"
@@ -337,6 +372,10 @@ def auto_route(layout: Layout, sch: Schematic, nets: list[str] | None = None, ri
                 continue
             net_objs = []
             for node, cx, cy, _ in terms:
+                if (net, (cx, cy)) in pads:
+                    pb = pads[(net, (cx, cy))]
+                    net_objs.append({"type": "rect", "layer": grid.pin_layer, "net": net, "by": "router",
+                                     "bbox": [u(pb.left), u(pb.bottom), u(pb.right), u(pb.top)]})
                 net_objs.append({"type": "via", "viadef": vd0.name, "x": u(cx), "y": u(cy), "net": net,
                                  "enc1": [0, 0], "enc2": grid.pad(0, vd0)[0], "by": "router"})
                 nx, ny = grid.x(node[1]), grid.y(node[2])
@@ -399,7 +438,8 @@ def auto_route(layout: Layout, sch: Schematic, nets: list[str] | None = None, ri
             layout.add(o, _batch=True)
         except LayoutError:
             skipped += 1
-    return {"routed": routed, "n_routed": len(routed),
+    return {"routed": routed, "n_routed": len(routed), "pin_layer_pads_added": len(pads),
+            "pin_vias_without_viadef_enclosure": bare_vias,
             "failed": [{"net": n, "reason": r, "pins": [f"{i}.{p}" for i, p in all_nets[n]]} for n, r in failed.items()],
             "objects_added": len(objs) - skipped, "skipped_due_to_constraints": skipped,
             "layers": grid.layers}

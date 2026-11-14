@@ -50,7 +50,7 @@ def _state(S: Session, design: str) -> dict:
            "constraints": [{k: v for k, v in c.items() if k != "snapshot"} for c in l.constraints],
            "frozen": l.constraints_frozen,
            "drc": {k: d[k] for k in ("clean", "n_violations", "summary", "violations", "constraint_violations",
-                                     "n_constraint_violations", "unsupported_rules")},
+                                     "n_constraint_violations", "unsupported_rules", "decks")},
            "library_internal": d["library_internal"]["count"], "lvs": None, "schematic": None, "unplaced": []}
     if S.has_schematic(design):
         s = S.sch(design)
@@ -311,7 +311,7 @@ function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeUR
    <tr><td>schematic</td><td>${sc?`${sc.n_instances} cells, ${sc.n_primitive_devices} primitive devices, ${sc.n_nets} nets`:'none'}</td></tr>
    <tr><td>layout objects</td><td>${Object.entries(c).map(([k,v])=>v+' '+k).join(', ')||'empty'}</td></tr>
    <tr><td>unplaced cells</td><td>${s.unplaced.length?esc(s.unplaced.slice(0,30).join(', ')):'none'}</td></tr>
-   <tr><td>DRC</td><td><span class="pill ${s.drc.clean?'ok':'bad'}">${s.drc.n_violations} rule, ${s.drc.n_constraint_violations} region</span> <span class="muted">${s.library_internal} inside library cells, not counted</span></td></tr>
+   <tr><td>DRC</td><td><span class="pill ${s.drc.clean?'ok':'bad'}">${s.drc.n_violations} rule, ${s.drc.n_constraint_violations} region</span> <span class="muted">${s.library_internal} inside library cells, not counted</span>${s.drc.decks.map(k=>`<div class="muted">deck ${esc(k.name)}: ${k.available?k.n_violations+' violation(s)':'not run ('+esc(k.reason)+')'}</div>`).join('')}</td></tr>
    <tr><td>LVS</td><td>${s.lvs?`<span class="pill ${s.lvs.match?'ok':'bad'}">${s.lvs.match?'match':'mismatch'}</span> ${s.lvs.nets_ok}/${s.lvs.nets_total} nets ok`:'<span class="pill na">not run</span>'}</td></tr></table>`;
   $('cons').innerHTML=(s.constraints.length?'<table>'+s.constraints.map(k=>`<tr><td>${k.id}</td><td>${k.kind}</td><td>${esc(k.layers=='all'?'all layers':k.layers.join(','))}</td><td class="lnk" onclick="zoomTo([${k.bbox}])">[${k.bbox.join(', ')}]</td><td>${k.mode}</td><td><span class="lnk" onclick="call('constraint_remove',{id:'${k.id}'})">remove</span></td></tr>`).join('')+'</table>':'<span class="muted">none</span>')+(s.frozen?'<div class="muted">frozen for agents</div>':'');
   const vs=s.drc.constraint_violations.concat(s.drc.violations);
