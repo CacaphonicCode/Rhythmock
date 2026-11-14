@@ -1,0 +1,102 @@
+"""Command line front end.
+
+    virtmock flow examples/counter4.v --top counter4      # full automatic flow
+    virtmock info                                          # PDK summary
+    virtmock drc  <design>      virtmock lvs <design>      virtmock status <design>
+    virtmock constrain <design> keepout --x 2 3 --y 0 5 [--layers metal2 metal3]
+    virtmock mcp [server options]                          # same as virtmock-mcp
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from .api import ApiError, Session, load_constraint_file
+from .pdk import find_default_pdk
+
+
+def main(argv: list[str] | None = None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "mcp":
+        from .server import main as server_main
+        return server_main(argv[1:])
+    ap = argparse.ArgumentParser(prog="virtmock", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pdk")
+    ap.add_argument("--workspace", default="workspace")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("info")
+    f = sub.add_parser("flow", help="synthesize, place, route, verify, export")
+    f.add_argument("verilog")
+    f.add_argument("--top", required=True)
+    f.add_argument("--design")
+    f.add_argument("--utilization", type=float, default=0.5)
+    f.add_argument("--constraints", help="JSON file with region constraints")
+    f.add_argument("--stop-after", choices=["synth", "place"], help="leave the rest to an agent")
+    for name in ("drc", "lvs", "status", "render", "gds"):
+        s = sub.add_parser(name)
+        s.add_argument("design")
+    c = sub.add_parser("constrain", help="add a keep-out / locked region to a design")
+    c.add_argument("design")
+    c.add_argument("kind", choices=["keepout", "locked"])
+    c.add_argument("--x", nargs=2, type=float, required=True, metavar=("X1", "X2"))
+    c.add_argument("--y", nargs=2, type=float, required=True, metavar=("Y1", "Y2"))
+    c.add_argument("--layers", nargs="*", default=["all"])
+    c.add_argument("--mode", choices=["notify", "enforce"], default="notify")
+    c.add_argument("--note", default="")
+    a = ap.parse_args(argv)
+
+    def show(x):
+        print(json.dumps(x, indent=1))
+
+    try:
+        preset = load_constraint_file(a.constraints) if getattr(a, "constraints", None) else None
+        S = Session(a.pdk or find_default_pdk(), a.workspace, preset)
+        if a.cmd == "info":
+            show(S.pdk_info())
+        elif a.cmd == "flow":
+            d = a.design or a.top
+            print("synthesis :", json.dumps(S.synthesize(d, a.top, verilog_path=a.verilog)["cell_counts"]))
+            for fmt in ("spice", "spice_transistor", "verilog", "svg"):
+                S.schematic_export(d, fmt)
+            if a.stop_after == "synth":
+                return 0
+            pl = S.auto_place(d, utilization=a.utilization)
+            S.add_power_straps(d)
+            print(f"placement : {pl['placed']} cells, {pl['rows']} rows, core {pl['core_bbox']}")
+            if a.stop_after == "place":
+                return 0
+            r = S.auto_route(d)
+            print(f"routing   : {r['n_routed']} nets routed, {len(r['failed'])} failed")
+            for x in r["failed"]:
+                print(f"            failed {x['net']}: {x['reason']}")
+            drc, lvs = S.run_drc(d), S.run_lvs(d)
+            print(f"DRC       : {'clean' if drc['clean'] else 'VIOLATIONS'} {drc['summary']} "
+                  f"constraint violations: {drc['n_constraint_violations']} "
+                  f"(library-internal, not counted: {drc['library_internal']['count']})")
+            print(f"LVS       : {'match' if lvs['match'] else 'MISMATCH'} {lvs['summary']}")
+            print("GDS       :", S.export_gds(d)["path"])
+            print("picture   :", S.render(d))
+            return 0 if drc["clean"] and lvs["match"] else 1
+        elif a.cmd == "drc":
+            show(S.run_drc(a.design))
+        elif a.cmd == "lvs":
+            show(S.run_lvs(a.design))
+        elif a.cmd == "status":
+            show(S.design_status(a.design))
+        elif a.cmd == "render":
+            print(S.render(a.design, show_drc=True))
+        elif a.cmd == "gds":
+            show(S.export_gds(a.design))
+        elif a.cmd == "constrain":
+            layers = "all" if a.layers in (["all"], []) else a.layers
+            show(S.constraint_add(a.design, a.kind, [a.x[0], a.y[0], a.x[1], a.y[1]], layers, a.mode, a.note))
+    except ApiError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

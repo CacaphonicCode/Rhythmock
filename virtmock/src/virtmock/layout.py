@@ -408,8 +408,10 @@ class Layout:
             for layer, pts in p.shapes:
                 poly = kdb.Polygon([kdb.Point(self._d(x), self._d(y)) for x, y in pts]).transformed(tr)
                 b = poly.bbox()
+                c = next(kdb.Region(poly).decompose_trapezoids_to_region().each()).bbox().center()
                 out.setdefault(p.name, []).append({
                     "layer": layer,
+                    "anchor": [self._u(c.x), self._u(c.y)],     # a point guaranteed to lie on the shape
                     "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)],
                     "points": [[self._u(q.x), self._u(q.y)] for q in poly.each_point_hull()],
                 })

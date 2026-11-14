@@ -1,0 +1,462 @@
+"""Session API: everything the MCP server and the CLI expose, as plain
+Python methods returning JSON-serialisable dicts.
+
+A workspace directory holds one folder per design:
+    <workspace>/<design>/schematic.json   schematic cellview
+    <workspace>/<design>/layout.json      layout cellview (objects + constraints)
+    <workspace>/<design>/*.gds|*.png|...  exports
+"""
+from __future__ import annotations
+
+import fnmatch
+import json
+import re
+from pathlib import Path
+
+from . import drc as _drc
+from . import lvs as _lvs
+from . import place as _place
+from . import route as _route
+from .layout import ORIENTS, Layout, LayoutError
+from .pdk import Pdk
+from .render import render_png
+from .schematic import Schematic, SchematicError
+from .synth import synthesize
+
+
+class ApiError(Exception):
+    pass
+
+
+class Session:
+    def __init__(self, pdk: Pdk | str | Path, workspace: str | Path = "workspace",
+                 preset_constraints: list[dict] | None = None, freeze_constraints: bool = False,
+                 allow_auto: bool = True):
+        self.pdk = pdk if isinstance(pdk, Pdk) else Pdk(pdk)
+        self.ws = Path(workspace).resolve()
+        self.ws.mkdir(parents=True, exist_ok=True)
+        self.preset = preset_constraints or []
+        self.freeze = freeze_constraints
+        self.allow_auto = allow_auto
+        self._sch: dict[str, Schematic] = {}
+        self._lay: dict[str, Layout] = {}
+
+    # ------------------------------------------------------------ storage
+    def _dir(self, design: str) -> Path:
+        if not design or not re.fullmatch(r"[\w\-.\[\]]+", design) or ".." in design:
+            raise ApiError(f"bad design name '{design}' (use letters, digits, _ - .)")
+        d = self.ws / design
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def sch(self, design: str) -> Schematic:
+        if design not in self._sch:
+            f = self.ws / design / "schematic.json"
+            if not f.exists():
+                raise ApiError(f"design '{design}' has no schematic. Run synthesize or schematic_new first. "
+                               f"Existing designs: {self.list_designs()['designs']}")
+            self._sch[design] = Schematic.from_json(self.pdk, json.loads(f.read_text()))
+        return self._sch[design]
+
+    def lay(self, design: str) -> Layout:
+        if design not in self._lay:
+            f = self.ws / design / "layout.json"
+            if f.exists():
+                self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text()))
+            else:
+                self._lay[design] = self._new_layout(design)
+        return self._lay[design]
+
+    def _new_layout(self, design: str) -> Layout:
+        l = Layout(self.pdk, design)
+        for c in self.preset:
+            l.add_constraint(c.get("kind", "keepout"), _bbox_of(c), c.get("layers", "all"),
+                             c.get("mode", "notify"), c.get("note", ""))
+        l.constraints_frozen = self.freeze
+        return l
+
+    def _save(self, design: str):
+        d = self._dir(design)
+        if design in self._sch:
+            self._sch[design].save(d / "schematic.json")
+        if design in self._lay:
+            self._lay[design].save(d / "layout.json")
+
+    def list_designs(self) -> dict:
+        out = []
+        for d in sorted(self.ws.iterdir()):
+            if d.is_dir() and ((d / "schematic.json").exists() or (d / "layout.json").exists()):
+                out.append(d.name)
+        return {"workspace": str(self.ws), "designs": out}
+
+    # ---------------------------------------------------------------- PDK
+    def pdk_info(self) -> dict:
+        return self.pdk.info()
+
+    def pdk_rules(self, layer: str | None = None) -> dict:
+        rules = [r.to_dict() for r in self.pdk.tech.rules_for(self.pdk.drc_groups)
+                 if layer is None or layer in r.layers]
+        return {"groups": self.pdk.drc_groups, "mfg_grid_um": self.pdk.mfg_grid, "n": len(rules), "rules": rules,
+                "semantics": _drc.__doc__}
+
+    def pdk_via_defs(self) -> dict:
+        return {"via_defs": [v.to_dict() for v in self.pdk.tech.via_defs.values()],
+                "note": "create a via with layout_add_shapes type='via'; enc1/enc2 may override the enclosures"}
+
+    def pdk_list_cells(self, pattern: str = "*") -> dict:
+        cells = []
+        for name, m in sorted(self.pdk.lef.macros.items()):
+            if fnmatch.fnmatch(name, pattern):
+                cells.append({"name": name, "width": m.width, "height": m.height,
+                              "pins": {p.name: p.direction.lower() for p in m.pins.values() if p.use == "SIGNAL"}})
+        return {"n": len(cells), "cells": cells}
+
+    def pdk_cell_info(self, cell: str) -> dict:
+        m = self.pdk.lef.macros.get(cell)
+        if not m:
+            raise ApiError(f"unknown cell '{cell}'")
+        sub = self.pdk.cdl.get(cell)
+        return {"name": cell, "width": m.width, "height": m.height, "site": m.site, "class": m.cls,
+                "pins": {p.name: {"direction": p.direction.lower(), "use": p.use.lower(),
+                                  "shapes": [{"layer": l, "points": pts} for l, pts in p.shapes]}
+                         for p in m.pins.values()},
+                "obstructions": [{"layer": l, "points": pts} for l, pts in m.obs],
+                "transistors": [{"name": d.name, "nodes": d.nodes, "model": d.model, **d.params}
+                                for d in sub.devices] if sub else None,
+                "note": "pin shapes are relative to the cell origin (R0)"}
+
+    # ---------------------------------------------------------- schematic
+    def synthesize(self, design: str, top: str, verilog_path: str | None = None,
+                   verilog_source: str | None = None, reset_layout: bool = True) -> dict:
+        if not verilog_path and not verilog_source:
+            raise ApiError("give verilog_path or verilog_source")
+        sch = synthesize(self.pdk, verilog_source or verilog_path, top, is_source_text=bool(verilog_source))
+        sch.name = design
+        self._sch[design] = sch
+        if reset_layout or design not in self._lay:
+            old = self._lay.get(design)
+            self._lay[design] = self._new_layout(design)
+            if old is not None:      # constraints survive a re-synthesis
+                self._lay[design].constraints = old.constraints
+                self._lay[design].constraints_frozen = old.constraints_frozen
+        self._save(design)
+        return {"design": design, **sch.summary(), "transistors": sch.transistor_count(),
+                "next": "inspect with schematic_get, then place cells (layout_place / auto_place)"}
+
+    def schematic_new(self, design: str) -> dict:
+        self._sch[design] = Schematic(self.pdk, design)
+        self._save(design)
+        return {"design": design}
+
+    def schematic_get(self, design: str, part: str = "summary") -> dict:
+        s = self.sch(design)
+        if part == "summary":
+            return s.summary()
+        if part == "instances":
+            return {"instances": s.instances}
+        if part == "nets":
+            ports = s.port_nets()
+            return {"nets": {n: {"pins": [f"{i}.{p}" for i, p in pins], "ports": ports.get(n, [])}
+                             for n, pins in sorted(s.nets().items())}, "supply_nets": sorted(s.supply_nets())}
+        if part == "all":
+            return s.to_json()
+        raise ApiError("part must be summary | instances | nets | all")
+
+    def schematic_export(self, design: str, fmt: str = "spice", path: str | None = None) -> dict:
+        s = self.sch(design)
+        gen = {"spice": (lambda: s.to_spice(False), ".sp"), "spice_transistor": (lambda: s.to_spice(True), ".flat.sp"),
+               "verilog": (s.to_verilog, ".vg"), "svg": (s.to_svg, ".sch.svg"),
+               "json": (lambda: json.dumps(s.to_json(), indent=1), ".sch.json")}
+        if fmt not in gen:
+            raise ApiError(f"fmt must be one of {list(gen)}")
+        text = gen[fmt][0]()
+        out = Path(path) if path else self._dir(design) / f"{design}{gen[fmt][1]}"
+        out.write_text(text)
+        return {"path": str(out), "bytes": len(text), "preview": text[:1500] if fmt != "svg" else None}
+
+    def schematic_edit(self, design: str, op: str, instance: str | None = None, master: str | None = None,
+                       connections: dict | None = None, pin: str | None = None, net: str | None = None,
+                       port: str | None = None, direction: str | None = None) -> dict:
+        s = self.sch(design)
+        try:
+            if op == "add_instance":
+                s.add_instance(instance, master, connections or {})
+            elif op == "remove_instance":
+                s.remove_instance(instance)
+            elif op == "connect":
+                s.connect(instance, pin, net)
+            elif op == "add_port":
+                s.add_port(port, direction or "input", net)
+            elif op == "remove_port":
+                s.ports.pop(port, None)
+            else:
+                raise ApiError("op must be add_instance | remove_instance | connect | add_port | remove_port")
+        except (SchematicError, KeyError, TypeError) as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return s.summary()
+
+    # ------------------------------------------------------------- layout
+    def layout_place(self, design: str, instance: str, x: float, y: float, orient: str = "R0",
+                     master: str | None = None) -> dict:
+        """Place (or move) an instance. Schematic instances take their master from the schematic."""
+        l = self.lay(design)
+        sch = self._sch.get(design) or (self.sch(design) if (self.ws / design / "schematic.json").exists() else None)
+        if sch and instance in sch.instances:
+            master = sch.instances[instance]["master"]
+        elif not master:
+            raise ApiError(f"'{instance}' is not a schematic instance; give master= to place a physical-only cell")
+        cur = l.instance(instance)
+        try:
+            if cur:
+                res = l.modify(cur["id"], x=x, y=y, orient=orient, master=master)
+            else:
+                res = l.add({"type": "inst", "name": instance, "master": master, "x": x, "y": y, "orient": orient})
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return res
+
+    def layout_add_shapes(self, design: str, shapes: list[dict]) -> dict:
+        l = self.lay(design)
+        norm = []
+        for s in shapes:
+            s = dict(s)
+            t = s.get("type")
+            if t not in ("rect", "polygon", "path", "via", "label", "inst"):
+                raise ApiError(f"shape type must be rect|polygon|path|via|label|inst, got {t!r}")
+            s.pop("id", None)
+            norm.append(s)
+        n_before = len(l._undo)
+        try:
+            res = l.add_many(norm)
+        except (LayoutError, KeyError, TypeError, ValueError) as e:
+            if len(l._undo) > n_before:
+                l.undo()
+            raise ApiError(f"nothing added - {type(e).__name__}: {e}") from e
+        self._save(design)
+        return {"added": res}
+
+    def layout_delete(self, design: str, ids: list[str]) -> dict:
+        l = self.lay(design)
+        try:
+            n = l.delete(ids)
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return {"deleted": n}
+
+    def layout_modify(self, design: str, id: str, changes: dict) -> dict:
+        l = self.lay(design)
+        try:
+            res = l.modify(id, **{k: v for k, v in changes.items() if k not in ("id", "type")})
+        except (LayoutError, KeyError, TypeError) as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return res
+
+    def layout_undo(self, design: str) -> dict:
+        ok = self.lay(design).undo()
+        self._save(design)
+        return {"undone": ok}
+
+    def layout_clear(self, design: str, scope: str = "routing") -> dict:
+        """scope: routing (drawn shapes, vias, labels) | all (also instances)"""
+        l = self.lay(design)
+        ids = [o["id"] for o in l.objects.values() if scope == "all" or o["type"] != "inst"]
+        try:
+            n = l.delete(ids) if ids else 0
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return {"deleted": n}
+
+    def layout_query(self, design: str, bbox: list[float] | None = None, layer: str | None = None,
+                     type: str | None = None, net: str | None = None, limit: int = 200) -> dict:
+        l = self.lay(design)
+        out = []
+        counts: dict[str, int] = {}
+        for o in l.objects.values():
+            counts[o["type"]] = counts.get(o["type"], 0) + 1
+            if type and o["type"] != type:
+                continue
+            if net and o.get("net") != net and o.get("text") != net:
+                continue
+            if layer and o.get("layer") != layer:
+                if o["type"] != "via" or layer not in _via_layers(self.pdk, o):
+                    continue
+            bb = l.object_bbox(o)
+            if bbox and (bb[2] < bbox[0] or bb[0] > bbox[2] or bb[3] < bbox[1] or bb[1] > bbox[3]):
+                continue
+            out.append({**o, "bbox_abs": bb})
+        return {"design_bbox": l.bbox(), "object_counts": counts, "n_matching": len(out),
+                "objects": out[:limit], "truncated": len(out) > limit}
+
+    def layout_instance_pins(self, design: str, instance: str) -> dict:
+        l = self.lay(design)
+        o = l.instance(instance)
+        if not o:
+            raise ApiError(f"instance '{instance}' is not placed")
+        conns = {}
+        if (self.ws / design / "schematic.json").exists() or design in self._sch:
+            conns = self.sch(design).instances.get(instance, {}).get("conns", {})
+        pins = l.instance_pins(o)
+        return {"instance": instance, "master": o["master"], "origin": [o["x"], o["y"]], "orient": o["orient"],
+                "bbox": l.object_bbox(o),
+                "pins": {p: {"net": conns.get(p), "shapes": shapes}
+                         for p, shapes in pins.items()}}
+
+    def layout_net(self, design: str, net: str) -> dict:
+        """Everything needed to route one net: its terminals with absolute pin
+        geometry, existing shapes tagged with the net, and connectivity status."""
+        l, s = self.lay(design), self.sch(design)
+        nets = s.nets()
+        if net not in nets:
+            raise ApiError(f"unknown net '{net}'")
+        terms = []
+        for iname, pin in nets[net]:
+            o = l.instance(iname)
+            terms.append({"instance": iname, "pin": pin, "placed": bool(o),
+                          "shapes": l.instance_pins(o).get(pin, []) if o else []})
+        res = _lvs.run_lvs(l, s)
+        mine = [e for e in res["errors"] if e.get("net") == net or net in e.get("nets", [])]
+        return {"net": net, "ports": s.port_nets().get(net, []), "terminals": terms,
+                "tagged_objects": [o["id"] for o in l.objects.values() if o.get("net") == net],
+                "status": "connected" if not mine else "incomplete", "issues": mine}
+
+    # ------------------------------------------------------------ helpers
+    def _auto(self):
+        if not self.allow_auto:
+            raise ApiError("automatic place/route helpers are disabled in this session (--no-auto)")
+
+    def auto_place(self, design: str, utilization: float = 0.5, aspect: float = 1.0,
+                   origin_x: float = 0.0, origin_y: float = 0.0, n_rows: int | None = None) -> dict:
+        self._auto()
+        try:
+            res = _place.auto_place(self.lay(design), self.sch(design), utilization, aspect,
+                                    (origin_x, origin_y), n_rows)
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return res
+
+    def add_power_straps(self, design: str, strap_width: float = 0.3, strap_gap: float = 0.3) -> dict:
+        self._auto()
+        try:
+            res = _place.add_power_straps(self.lay(design), strap_width, strap_gap)
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return res
+
+    def auto_route(self, design: str, nets: list[str] | None = None, rip_up: bool = False) -> dict:
+        self._auto()
+        try:
+            res = _route.auto_route(self.lay(design), self.sch(design), nets, rip_up)
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return res
+
+    # ------------------------------------------------------- verification
+    def run_drc(self, design: str, bbox: list[float] | None = None, limit: int = 100,
+                include_library: bool = False) -> dict:
+        res = _drc.run_drc(self.lay(design), bbox, limit, include_library)
+        (self._dir(design) / "drc_report.json").write_text(json.dumps(res, indent=1))
+        return res
+
+    def run_lvs(self, design: str) -> dict:
+        res = _lvs.run_lvs(self.lay(design), self.sch(design))
+        (self._dir(design) / "lvs_report.json").write_text(json.dumps(res, indent=1))
+        return res
+
+    def design_status(self, design: str) -> dict:
+        l = self.lay(design)
+        out: dict = {"design": design, "layout_bbox": l.bbox(), "n_objects": len(l.objects),
+                     "constraints": [{k: v for k, v in c.items() if k != "snapshot"} for c in l.constraints]}
+        has_sch = design in self._sch or (self.ws / design / "schematic.json").exists()
+        if has_sch:
+            s = self.sch(design)
+            placed = {o["name"] for o in l.instances()}
+            out["schematic"] = s.summary()
+            out["unplaced_instances"] = sorted(set(s.instances) - placed)
+        d = _drc.run_drc(l, limit=0)
+        out["drc"] = {"clean": d["clean"], "n_violations": d["n_violations"], "summary": d["summary"],
+                      "n_constraint_violations": d["n_constraint_violations"]}
+        if has_sch and l.instances():
+            v = _lvs.run_lvs(l, self.sch(design))
+            out["lvs"] = {"match": v["match"], "summary": v["summary"], "nets_ok": v["nets_ok"],
+                          "nets_total": v["nets_total"]}
+        out["done"] = bool(out["drc"]["clean"] and out.get("lvs", {}).get("match"))
+        return out
+
+    # -------------------------------------------------------- constraints
+    def constraint_add(self, design: str, kind: str, bbox: list[float] | None = None, layers="all",
+                       mode: str = "notify", note: str = "", x_range: list[float] | None = None,
+                       y_range: list[float] | None = None) -> dict:
+        l = self.lay(design)
+        if bbox is None:
+            if not (x_range and y_range):
+                raise ApiError("give bbox=[x1,y1,x2,y2] or x_range=[x1,x2] and y_range=[y1,y2]")
+            bbox = [x_range[0], y_range[0], x_range[1], y_range[1]]
+        try:
+            res = l.add_constraint(kind, bbox, layers, mode, note)
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return res
+
+    def constraint_list(self, design: str) -> dict:
+        l = self.lay(design)
+        return {"frozen": l.constraints_frozen,
+                "constraints": [{k: v for k, v in c.items() if k != "snapshot"} for c in l.constraints],
+                "violations": l.constraint_violations()}
+
+    def constraint_remove(self, design: str, id: str) -> dict:
+        try:
+            self.lay(design).remove_constraint(id)
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return {"removed": id}
+
+    # ------------------------------------------------------------- output
+    def export_gds(self, design: str, path: str | None = None) -> dict:
+        out = Path(path) if path else self._dir(design) / f"{design}.gds"
+        self.lay(design).export_gds(out)
+        return {"path": str(out), "bytes": out.stat().st_size}
+
+    def render(self, design: str, bbox: list[float] | None = None, layers: list[str] | None = None,
+               width: int = 1200, show_drc: bool = False, path: str | None = None) -> str:
+        l = self.lay(design)
+        if l.bbox() is None:
+            raise ApiError("layout is empty")
+        markers = None
+        if show_drc:
+            d = _drc.run_drc(l, limit=2000)
+            markers = d["violations"] + d["constraint_violations"]
+        out = Path(path) if path else self._dir(design) / f"{design}.png"
+        return render_png(l, str(out), bbox, layers, width, drc_markers=markers)
+
+
+def _via_layers(pdk: Pdk, o: dict) -> set[str]:
+    vd = pdk.tech.via_defs.get(o.get("viadef", ""))
+    return {vd.layer1, vd.layer2, vd.cut_layer} if vd else set()
+
+
+def _bbox_of(c: dict) -> list[float]:
+    if "bbox" in c:
+        return list(c["bbox"])
+    if "x" in c and "y" in c:
+        return [c["x"][0], c["y"][0], c["x"][1], c["y"][1]]
+    if "x_range" in c and "y_range" in c:
+        return [c["x_range"][0], c["y_range"][0], c["x_range"][1], c["y_range"][1]]
+    raise ApiError(f"constraint needs bbox or x/y ranges: {c}")
+
+
+def load_constraint_file(path: str | Path) -> list[dict]:
+    data = json.loads(Path(path).read_text())
+    return data["constraints"] if isinstance(data, dict) else data
+
+
+__all__ = ["Session", "ApiError", "ORIENTS", "load_constraint_file"]

@@ -79,13 +79,34 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
     if old:
         layout.delete(old)
 
+    # cell geometry (wells, rails) may overhang the cell boundary: keep that clear of regions too
+    lib = pdk.lib_layout
+    ox = oy = 0.0
+    for mname in {i["master"] for i in sch.instances.values()} | set(pdk.stdcell.get("fillers", [])):
+        c, m = lib.cell(mname), macros.get(mname)
+        if c is None or m is None or c.bbox().empty():
+            continue
+        bb = c.dbbox()
+        ox = max(ox, -bb.left, bb.right - m.width)
+        oy = max(oy, -bb.bottom, bb.top - m.height)
+
+    cell_layers = set()
+    for li in lib.layer_indexes():
+        info = lib.get_info(li)
+        lpp = pdk.gds_to_lpp.get((info.layer, info.datatype))
+        if lpp:
+            cell_layers.add(lpp[0])
+
     def segments(nrows: int, nsites: int):
         segs = []
         for r in range(nrows):
             blocked = []
             ry0, ry1 = y0 + r * sh, y0 + (r + 1) * sh
             for c in layout.constraints:
+                if c["layers"] != "all" and not (set(c["layers"]) & cell_layers):
+                    continue            # region does not concern any layer used inside the cells
                 bx0, by0, bx1, by1 = c["bbox"]
+                bx0, by0, bx1, by1 = bx0 - ox, by0 - oy, bx1 + ox, by1 + oy
                 if by1 <= ry0 or by0 >= ry1:
                     continue
                 a = max(0, math.floor((bx0 - x0) / sw + 1e-9))
