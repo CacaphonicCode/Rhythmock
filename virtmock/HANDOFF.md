@@ -16,9 +16,9 @@ A mock Python environment that
    only with standard cells;
 6. ships as one zip from which a new agent can continue.
 
-## State (v0.2.0): all of the above works
+## State (v0.3.0): all of the above works
 
-Verified by `pytest` (38 tests, run on Python 3.10 and 3.13) and by running the flow on the examples:
+Verified by `pytest` (54 tests; v0.3.0 was run on Python 3.13 only, v0.2.0 also on 3.10) and by running the flow on the examples:
 
 | design | cells | transistors | result of `virtmock flow` |
 |---|---|---|---|
@@ -29,6 +29,33 @@ Verified by `pytest` (38 tests, run on Python 3.10 and 3.13) and by running the 
 
 Transistor-level LVS matches on all of them. The MCP server was exercised
 with the official Python client over stdio with SDK 2.3.0 and 1.30.0.
+
+Added in v0.3.0 (second session, working from the user's restart kit):
+
+* DRC for more constraint kinds that virtmock lacked:
+  `minExtensionDistance`, `minOppExtension`, two-layer `minSameNetSpacing`,
+  `minStubInfluenceSpacing` tables, `viaSpacing` with `numCuts`/`distance`,
+  `antennaModels` (`antenna.py`). Rules on `("layer" "purpose")` pairs are
+  checked on that pair (`Rule.purposes`, `Layout.region_of`). Constraint-group
+  operators: precedence (first identical constraint wins, the rest are
+  `shadowed_rules`), `'and`; `'or` is unsupported. Parser: flag parameters,
+  `techParam()`, `customViaDefs`. **All of it is tested on synthetic shapes
+  only** (`tests/data/minipdk/mini.tf`); none has been compared with the real kit.
+* SPICE simulation with ngspice (`spice.py`; tools `spice_netlist`,
+  `simulate`, `simulate_logic`; `virtmock sim`), from the schematic or from the
+  netlist extracted from the layout. Configured by `pdk.toml [spice]`.
+  FreePDK45 nominal models are bundled. No parasitic extraction.
+* `tools.py` defines every tool once. `server.py` registers them with the MCP
+  SDK and `ui.py` offers all of them in an "All tools" console, so the GUI can
+  do whatever the MCP server can (the user's rule; `tests/test_import_ui.py`
+  checks the two sets are equal). The console page was checked for script
+  syntax and through its HTTP endpoints, not clicked through in a browser.
+* CDL reader: `.SUBCIRCUIT`, `*.PININFO` (pin directions), `*.SCALE`,
+  `$` annotations, diode/bipolar node counts. Schematic import still accepts
+  only `X` and `M` elements.
+* Transistor LVS compares MOS only and reports other schematic elements
+  (`schematic_elements_not_compared`). `[lvs.devices]` roles accept a list
+  of layers.
 
 Added in v0.2.0 on the user's request:
 
@@ -99,6 +126,9 @@ Not done / not verified:
 | `layout.py` | `Layout`: objects, editing with constraint guards, undo, KLayout build, per-layer regions, pin geometry, JSON and GDS |
 | `drc.py` | rule interpretation (`_check_rule`), library-internal separation, off-grid, report |
 | `lvs.py` | cell-level LVS on the metal/via stack |
+| `antenna.py` | antenna ratio check from `antennaModels` |
+| `spice.py` | netlists for simulation, stimuli, ngspice runner, logic sampling |
+| `tools.py` | the tool list shared by `server.py` and `ui.py` |
 | `lvs_devices.py` | MOS extraction and netlist comparison (transistor-level LVS) |
 | `place.py` | row placer with fillers, supply straps |
 | `route.py` | grid router: pin access, Dijkstra per net, retry with reordering |
@@ -107,14 +137,27 @@ Not done / not verified:
 | `interop.py` | GDSII/OASIS import and export, SKILL export, instance-name matching |
 | `ui.py` | local web UI (stdlib HTTP server + one HTML page) |
 | `api.py` | `Session`: every user-facing operation, returns plain dicts, persists to the workspace |
-| `server.py` | MCP tool registration (thin wrappers over `Session`) |
+| `server.py` | registers the functions of `tools.py` with the MCP SDK |
 | `cli.py` | `virtmock` command |
 
-To add a tool: add a method to `Session` in `api.py`, wrap it in `server.py`.
+To add a tool: add a method to `Session` in `api.py` and a wrapper in `tools.py`;
+it then appears in the MCP server and in the web UI.
 To support a new constraint kind: add a branch in `drc._check_rule`, add its
 name to `SUPPORTED`, add a case to `tests/test_drc.py` using `mini.tf`.
 
 ## Things worth doing next
+
+Real-kit items (see the restart kit's `START_HERE.md` and `kit_data/<confidential kit>_pdk.toml.template`):
+
+* The kit has `customViaDefs`. They are parsed (`TechFile.custom_via_defs`)
+  but cannot be placed as via objects, since their geometry lives in OpenAccess cells.
+* A kit's cell netlists can contain diodes and resistors; transistor LVS
+  ignores them, and schematic import refuses `R`/`D` elements.
+* Where a kit library has well-tap cells, `[lvs.devices] bulk = "extract"` is the
+  right setting there; that path has never been exercised.
+* Parasitic extraction for simulation (even area-based capacitance) is not started.
+* Simulation of the real kit needs its device models, which the export script
+  deliberately leaves out.
 
 00. Virtuoso exchange follow-ups: try the SKILL export and a Virtuoso Stream Out
    in a real session; DEF import/export (keeps instance and net names); a SKILL

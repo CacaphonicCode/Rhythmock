@@ -27,7 +27,14 @@ Things to set for a new kit:
 * `[tech] dbu`, `mfg_grid`.
 * `[stdcell]`: supply net names, filler cells, tie cells, cells not to use.
 * `[routing]`: layers for the helper router (bottom first), pin layer, track offset.
-* `[lvs.devices]`: layer roles and model names for transistor-level LVS.
+* `[lvs.devices]`: layer roles and model names for transistor-level LVS and
+  the antenna check. A role may be one layer name or a list of layers.
+* `[spice]`: simulator command, model files (`models` are `.include`d,
+  `model_libs` are `.lib file section` pairs), supply voltage, temperature,
+  `compat` (ngspice `ngbehavior`, e.g. `"hs"` for HSPICE-style model files).
+* `[tech] geometry_purposes`: the purposes that are mask geometry. Kits with
+  many custom purposes need this list filled in; rules written for a specific
+  `("layer" "purpose")` pair are checked on that pair regardless.
 * LEF layer names must match the tech-file layer names.
 
 Check a new kit with `virtmock --pdk <dir> info`, then run `virtmock flow` on

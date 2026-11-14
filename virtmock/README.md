@@ -26,11 +26,15 @@ Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS shou
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 38 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+    pytest                     # 54 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
 instead if present), `mcp` (server SDK, 1.x or 2.x), `tomli` (Python 3.10 only).
+
+Optional, for the simulation tools: the `ngspice` program on `PATH`
+(`sudo apt install ngspice` on Debian, Ubuntu and WSL; `brew install ngspice` on macOS).
+Without it everything else works and the simulation tests are skipped.
 
 ## Quick start
 
@@ -70,11 +74,27 @@ follows the workspace files, so an agent's edits appear within a second or
 two. You can drag a region on the picture and then draw a rectangle on a
 layer, add a keep-out or locked region, list and delete the objects in it,
 or zoom; buttons run the placement and routing helpers, undo, and export
-GDS. Changes you make are saved to the same files and are seen by the agent
+GDS. The "All tools" panel lists every tool of the MCP server (it is built
+from the same list, `src/virtmock/tools.py`) with a form for its arguments,
+so anything an agent can do can also be done from the page. Changes you make are saved to the same files and are seen by the agent
 on its next tool call. Region constraints can be edited from the UI even when
 they are frozen for agents. It binds to 127.0.0.1 and has no login.
 
 The exported GDS also opens in KLayout or Virtuoso if you prefer those.
+
+## Simulation
+
+    virtmock sim counter4 --clock clk --vectors vectors.json      # logic check, layout against schematic
+
+`simulate_logic` applies input vectors (all combinations by default, or one
+per clock cycle with `clock`), reads the outputs as 0/1/x and, with
+`source="both"`, lists every step where the netlist extracted from the layout
+behaves differently from the schematic. `simulate` runs a transient with
+stimuli given as levels, clocks, bit patterns or piecewise-linear points and
+returns edges, sampled waveforms, `meas` results and average supply power.
+`spice_netlist` writes the subcircuit used. The simulator command and the
+model files are set in `pdk.toml [spice]`. See `docs/LIMITATIONS.md` for
+what the simulation does not include (parasitics, above all).
 
 ## Schematic input
 
@@ -158,6 +178,7 @@ Tools (all coordinates in microns):
 | layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_delete`, `layout_undo`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
+| simulation | `spice_netlist`, `simulate`, `simulate_logic` |
 | obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |
 | output / exchange | `export_layout`, `export_gds`, `layout_import`, `render`, `list_designs` |
 

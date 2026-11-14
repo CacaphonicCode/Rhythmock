@@ -33,6 +33,11 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
 10. `run_drc` (use `bbox` to look at one area), `run_lvs`, `design_status`.
     `render` returns a PNG; `show_drc=true` marks violations.
 
+`simulate_logic(design)` checks function with SPICE: it applies input vectors
+to the schematic and to the netlist extracted from your layout and lists the
+steps where they differ (`clock="clk"` for one clock cycle per vector).
+`simulate` gives waveforms for stimuli you describe.
+
 `layout_undo` reverts the last edit; `layout_query` lists objects by region,
 layer, type or net tag. The `net` field on shapes is only a note for you:
 connectivity always comes from the geometry.

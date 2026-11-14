@@ -51,7 +51,12 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
         raise DeviceLvsError("pdk.toml has no [lvs.devices] section; transistor-level LVS is not configured")
     regs = layout.regions()
     E = kdb.Region()
-    g = lambda key: regs.get(cfg[key], E) if cfg.get(key) else E
+    def g(key):                     # a role may name one layer or a list of layers
+        names = cfg.get(key) or []
+        out = kdb.Region()
+        for n in ([names] if isinstance(names, str) else names):
+            out += regs.get(n, E)
+        return out.merged()
     active, poly, nimp, pimp, nwell, cont = (g(k) for k in ("active", "poly", "nplus", "pplus", "nwell", "contact"))
     _, top = layout.build()
     if top.bbox().empty():

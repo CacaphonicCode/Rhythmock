@@ -47,7 +47,12 @@ def check_antenna(layout: Layout, model: dict) -> list | None:
         return None
     regs = layout.regions()
     E = kdb.Region()
-    g = lambda key: regs.get(cfg.get(key, ""), E)
+    def g(key):
+        names = cfg.get(key) or []
+        out = kdb.Region()
+        for n in ([names] if isinstance(names, str) else names):
+            out += regs.get(n, E)
+        return out.merged()
     active, poly, cont = g("active"), g("poly"), g("contact")
     gate, sd = (active & poly).merged(), (active - poly).merged()
     if gate.is_empty():

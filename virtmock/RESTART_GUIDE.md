@@ -58,7 +58,7 @@ python3 --version                # need 3.10+
 unzip virtmock.zip && cd virtmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 38 passed
+pytest                           # 54 passed (the 5 simulation tests are skipped without ngspice)
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -71,7 +71,7 @@ if the owner's licence allows it.
 
 ```sh
 # inside the WSL distribution (Ubuntu 22.04 or newer has Python 3.10+)
-sudo apt update && sudo apt install -y python3-venv unzip git
+sudo apt update && sudo apt install -y python3-venv unzip git ngspice
 cp /mnt/c/Users/<you>/Downloads/virtmock.zip ~ && cd ~ && unzip virtmock.zip && cd virtmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]" && pytest

@@ -14,4 +14,5 @@ Rules for this repository:
   values belong in `pdk.toml`, never in the Python code.
 * Every DRC rule from the tech file must be either checked or reported in
   `unsupported_rules`.
+* Every tool goes in `src/virtmock/tools.py` so the MCP server and the web UI stay equal.
 * Update `HANDOFF.md` when the state or the plan changes.
