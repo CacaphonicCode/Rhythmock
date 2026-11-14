@@ -43,7 +43,7 @@ async def _run(ws: str, extra: list[str]):
 def test_mcp_roundtrip(tmp_path):
     out = asyncio.run(_run(str(tmp_path), []))
     assert {"pdk_info", "synthesize", "layout_add_shapes", "run_drc", "run_lvs", "constraint_add",
-            "auto_route", "render"} <= set(out["tools"])
+            "auto_route", "render", "simulate", "simulate_logic", "spice_netlist"} <= set(out["tools"])
     assert out["synth"][0] is False and json.loads(out["synth"][1])["cell_counts"] == {"MUX2_X1": 1}
     assert json.loads(out["status"][1])["done"] is True
     assert out["bad"][0] is True and "unknown layer" in out["bad"][1]

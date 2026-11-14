@@ -54,3 +54,14 @@ pmos_aliases = []
 # Nangate library has no well taps inside the cells). "extract": use the
 # well/substrate connectivity that is actually drawn (needs tap cells).
 bulk    = "assume_supply"
+
+[spice]
+# Simulation (tools simulate / simulate_logic). The simulator is an external program.
+simulator   = "ngspice"                                          # looked up on PATH
+models      = ["models/NMOS_VTL.inc", "models/PMOS_VTL.inc"]     # files that are .include'd
+# model_libs = [["corners.lib", "tt"]]                           # or: .lib file section
+vdd         = 1.1
+temperature = 27
+compat      = ""             # ngspice 'ngbehavior' (e.g. "hs" for HSPICE-style model files)
+options     = []             # raw lines copied into every deck
+timeout_s   = 120

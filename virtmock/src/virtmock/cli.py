@@ -7,6 +7,7 @@
     virtmock import netlist.cdl --design d [--top T]       # existing schematic netlist instead of Verilog
     virtmock import-layout chip.gds --design d [--top T]   # GDSII/OASIS, e.g. Virtuoso Stream Out
     virtmock export d --format gds|oasis|skill|cdl|verilog [-o file]
+    virtmock sim d [--source both] [--clock clk] [--vectors v.json]   # SPICE logic check
     virtmock ui [--port 8800]                              # web UI to watch / edit the workspace
     virtmock mcp [server options]                          # same as virtmock-mcp
 """
@@ -49,6 +50,12 @@ def main(argv: list[str] | None = None):
     ex.add_argument("--format", required=True, choices=["gds", "oasis", "skill", "cdl", "verilog"])
     ex.add_argument("-o", "--output")
     ex.add_argument("--cell-lib", default="", help="skill: Virtuoso library that holds the standard cells")
+    sm = sub.add_parser("sim", help="SPICE logic check of schematic and/or extracted layout (needs ngspice)")
+    sm.add_argument("design")
+    sm.add_argument("--source", default="both", choices=["schematic", "layout", "both"])
+    sm.add_argument("--clock", help="clock port: one pulse per vector")
+    sm.add_argument("--vectors", help='JSON file: [{"port": 0|1, ...}, ...]; default all input combinations')
+    sm.add_argument("--period", type=float, default=2.0, help="step length in ns")
     f = sub.add_parser("flow", help="synthesize (or import), place, route, verify, export")
     f.add_argument("verilog", help="Verilog RTL; or with --schematic a SPICE/CDL / gate-level Verilog netlist")
     f.add_argument("--top", help="top module / subcircuit (required for Verilog)")
@@ -114,6 +121,18 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "ui":
             from .ui import serve
             serve(S, a.host, a.port)
+        elif a.cmd == "sim":
+            vec = json.loads(open(a.vectors).read()) if a.vectors else None
+            r = S.simulate_logic(a.design, a.source, vec, a.clock, a.period)
+            outs = r["outputs"]
+            for row in r["table"]:
+                cols = "  ".join(f"{src}: " + " ".join(f"{p}={row[src][p]}" for p in outs)
+                                 for src in ("schematic", "layout") if src in row)
+                print(f"{row['step']:3d}  " + " ".join(f"{k}={v}" for k, v in row["in"].items()) + "  ->  " + cols)
+            if "layout_matches_schematic" in r:
+                print("layout matches schematic" if r["layout_matches_schematic"]
+                      else f"MISMATCH in {len(r['mismatches'])} place(s): {r['mismatches'][:5]}")
+                return 0 if r["layout_matches_schematic"] else 1
         elif a.cmd == "import-layout":
             show(S.layout_import(a.design, a.file, a.top, a.merge))
         elif a.cmd == "export":

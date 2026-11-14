@@ -461,6 +461,116 @@ class Session:
         out["done"] = bool(out["drc"]["clean"] and out.get("lvs", {}).get("match"))
         return out
 
+    # --------------------------------------------------------- simulation
+    def _bench(self, design: str, source: str):
+        from . import spice
+        try:
+            return spice.Bench(self.pdk, self.sch(design), self.lay(design) if source == "layout" else None, source)
+        except spice.SpiceError as e:
+            raise ApiError(str(e)) from e
+
+    def spice_netlist(self, design: str, source: str = "schematic") -> dict:
+        b = self._bench(design, source)
+        out = self._dir(design) / f"{design}.{source}.sim.sp"
+        out.write_text(b.subckt + "\n")
+        return {"path": str(out), "source": source, "n_devices": len(b.devices),
+                "ports": b.port_nets + [b.power, b.ground], "unlabelled_ports": b.unlabelled,
+                "node_names": {k: v for k, v in b.names.map.items() if ":" not in k and k != v},
+                "preview": b.subckt[:1200]}
+
+    def _driven(self, sch, inputs: dict) -> list[str]:
+        nets = {sch.ports[p]["net"] for p in inputs if p in sch.ports}
+        return [p for p, d in sch.ports.items() if d["net"] not in nets]
+
+    def simulate(self, design: str, inputs: dict, tstop_ns: float, source: str = "schematic",
+                 outputs: list[str] | None = None, tstep_ns: float | None = None,
+                 measures: dict | None = None, load_ff: float = 1.0, max_points: int = 100) -> dict:
+        from . import spice
+        b = self._bench(design, source)
+        sch = self.sch(design)
+        record = list(inputs) + [p for p in (outputs or self._driven(sch, inputs)) if p not in inputs]
+        try:
+            r = b.run(inputs, record, float(tstop_ns), tstep_ns, load_ff, measures,
+                      keep=self._dir(design) / f"{design}.{source}.deck.cir")
+        except spice.SpiceError as e:
+            raise ApiError(str(e)) from e
+        t = r["time_ns"]
+        n = len(t)
+        avg_i = sum(r["supply_current_a"]) / max(n, 1)
+        return {"design": design, "source": source, "vdd": b.vdd, "tstop_ns": tstop_ns, "n_devices": len(b.devices),
+                "unlabelled_ports": b.unlabelled,
+                "signals": {p: spice.summarise(b.vdd, t, v) for p, v in r["signals"].items()},
+                "waveforms": {"time_ns": [round(x, 4) for x in spice.decimate(t, max_points)],
+                              **{p: [round(x, 4) for x in spice.decimate(v, max_points)]
+                                 for p, v in r["signals"].items()}},
+                "measures": r["measures"], "avg_supply_power_w": avg_i * b.vdd,
+                "deck": str(self._dir(design) / f"{design}.{source}.deck.cir"),
+                "note": "no parasitics are extracted; timing reflects devices and the load capacitors only"}
+
+    def simulate_logic(self, design: str, source: str = "both", vectors: list[dict] | None = None,
+                       clock: str | None = None, period_ns: float = 2.0, outputs: list[str] | None = None,
+                       expected: list[dict] | None = None) -> dict:
+        from . import spice
+        sch = self.sch(design)
+        if source not in ("schematic", "layout", "both"):
+            raise ApiError("source must be schematic | layout | both")
+        ins = [p for p, d in sch.ports.items() if d["direction"] == "input"]
+        if vectors:
+            for vec in vectors:
+                ins += [p for p in vec if p not in ins]
+        if clock and clock not in ins:
+            ins.append(clock)
+        if not ins:
+            raise ApiError("the schematic has no input ports (imported netlists have only 'inout' ports): "
+                           "pass vectors so the driven ports are known")
+        bad = [p for p in ins if p not in sch.ports]
+        if bad:
+            raise ApiError(f"not ports of the design: {bad}; ports: {sorted(sch.ports)}")
+        outs = outputs or [p for p in sch.ports if p not in ins]
+        try:
+            vecs = spice.logic_vectors(sch, ins, vectors, clock)
+            runs = {}
+            for src in (["schematic", "layout"] if source == "both" else [source]):
+                b = self._bench(design, src)
+                stim = spice.logic_stimuli(b.vdd, ins, vecs, clock, period_ns)
+                r = b.run(stim, outs, len(vecs) * period_ns, period_ns / 100.0, 1.0, None,
+                          keep=self._dir(design) / f"{design}.{src}.logic.cir")
+                t = r["time_ns"]
+                runs[src] = {"unlabelled_ports": b.unlabelled,
+                             "steps": [{p: spice.logic_at(b.vdd, t, r["signals"][p], (k + 0.98) * period_ns)
+                                        for p in outs} for k in range(len(vecs))]}
+        except spice.SpiceError as e:
+            raise ApiError(str(e)) from e
+        applied, state = [], {p: 0 for p in ins if p != clock}
+        for vec in vecs:
+            state.update({k: v for k, v in vec.items() if k in state})
+            applied.append(dict(state))
+        res = {"design": design, "inputs": [p for p in ins if p != clock], "clock": clock, "outputs": outs,
+               "period_ns": period_ns, "n_steps": len(vecs),
+               "table": [{"step": k, "in": applied[k], **{src: runs[src]["steps"][k] for src in runs}}
+                         for k in range(len(vecs))]}
+        for src in runs:
+            if runs[src]["unlabelled_ports"]:
+                res.setdefault("unlabelled_ports", {})[src] = runs[src]["unlabelled_ports"]
+        if source == "both":
+            mism = [{"step": k, "port": p, "schematic": runs["schematic"]["steps"][k][p],
+                     "layout": runs["layout"]["steps"][k][p]}
+                    for k in range(len(vecs)) for p in outs
+                    if runs["schematic"]["steps"][k][p] != runs["layout"]["steps"][k][p]]
+            res["layout_matches_schematic"] = not mism
+            res["mismatches"] = mism[:100]
+        if expected:
+            bad_exp = []
+            for src in runs:
+                for k, exp in enumerate(expected[:len(vecs)]):
+                    for p, want in exp.items():
+                        got = runs[src]["steps"][k].get(p)
+                        if got != want:
+                            bad_exp.append({"step": k, "port": p, "source": src, "expected": want, "got": got})
+            res["matches_expected"] = not bad_exp
+            res["expected_mismatches"] = bad_exp[:100]
+        return res
+
     # -------------------------------------------------------- constraints
     def constraint_add(self, design: str, kind: str, bbox: list[float] | None = None, layers="all",
                        mode: str = "notify", note: str = "", x_range: list[float] | None = None,

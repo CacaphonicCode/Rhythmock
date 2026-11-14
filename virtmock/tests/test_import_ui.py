@@ -114,7 +114,14 @@ def test_web_ui(pdk, tmp_path):
         assert res["added"][0]["constraint_warnings"][0]["constraint"] == "C1"
         st = get("/api/state?design=d")
         assert st["counts"] == {"inst": 1, "rect": 1} and st["drc"]["n_constraint_violations"] == 1
-        assert "error" in post("pdk_info") and "error" in post("layout_delete", design="d", ids=["nope"])
+        assert "error" in post("no_such_tool") and "error" in post("layout_delete", design="d", ids=["nope"])
+        # every MCP tool is offered by the UI, and can be called from it
+        from virtmock.tools import build_tools
+        ui_tools = {t["name"]: t for t in get("/api/tools")["tools"]}
+        assert set(ui_tools) == {f.__name__ for f in build_tools(agent)}
+        assert all(t["doc"] for t in ui_tools.values())
+        assert "n_library_cells" in post("pdk_info")["result"]
+        assert post("render", design="d", width=300)["result"]["image_png_base64"].startswith("iVBOR")
     finally:
         httpd.shutdown()
 
