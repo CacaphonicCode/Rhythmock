@@ -282,6 +282,22 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
         return S.export_gds(design, path)
 
     @tool
+    def export_layout(design: str, fmt: str = "gds", path: str | None = None) -> dict:
+        """Write the layout as gds or oasis (stream files, importable in Virtuoso
+        with Stream In) or skill (a SKILL script that rebuilds it as a native
+        Virtuoso cellview with instances of the PDK cells)."""
+        return S.export_layout(design, fmt, path)
+
+    @tool
+    def layout_import(design: str, path: str, top: str | None = None, merge: bool = False) -> dict:
+        """Load a GDSII/OASIS file (for example a Virtuoso Stream Out) as the
+        layout of `design`. Cells named like PDK library cells become
+        instances, other hierarchy is flattened, text becomes labels. If the
+        design has a schematic, instance names are matched to it by connectivity.
+        merge=false replaces the current layout."""
+        return S.layout_import(design, path, top, merge)
+
+    @tool
     def render(design: str, bbox: list[float] | None = None, layers: list[str] | None = None,
                width: int = 1200, show_drc: bool = False) -> Image:
         """PNG picture of the layout (optionally a region / selected layers).

@@ -17,7 +17,7 @@ A mock Python environment that
 
 ## State (v0.2.0): all of the above works
 
-Verified by `pytest` (37 tests, run on Python 3.10 and 3.13) and by running the flow on the examples:
+Verified by `pytest` (38 tests, run on Python 3.10 and 3.13) and by running the flow on the examples:
 
 | design | cells | transistors | result of `virtmock flow` |
 |---|---|---|---|
@@ -44,6 +44,12 @@ Added in v0.2.0 on the user's request:
   locking: two writers within the same instant can lose one edit, and undo
   history is per process.
 * `docs/FILES_NEEDED.md`: what to collect from a real Cadence installation.
+* Virtuoso exchange (`interop.py`): GDSII/OASIS import (`layout_import`) and
+  export with instance names in property 1, instance-name matching against the
+  schematic by connectivity, and a SKILL export that rebuilds the layout
+  natively. GDS/OASIS round trips are tested; **the SKILL script has never
+  been run in Virtuoso**, and no file written by a real Virtuoso has been
+  imported yet. OpenAccess itself is not read or written.
 
 Not done / not verified:
 
@@ -97,6 +103,7 @@ Not done / not verified:
 | `route.py` | grid router: pin access, Dijkstra per net, retry with reordering |
 | `render.py` | PNG rendering through `klayout.lay` |
 | `netlist_import.py` | SPICE/CDL, structural Verilog and JSON schematic import |
+| `interop.py` | GDSII/OASIS import and export, SKILL export, instance-name matching |
 | `ui.py` | local web UI (stdlib HTTP server + one HTML page) |
 | `api.py` | `Session`: every user-facing operation, returns plain dicts, persists to the workspace |
 | `server.py` | MCP tool registration (thin wrappers over `Session`) |
@@ -107,6 +114,10 @@ To support a new constraint kind: add a branch in `drc._check_rule`, add its
 name to `SUPPORTED`, add a case to `tests/test_drc.py` using `mini.tf`.
 
 ## Things worth doing next
+
+00. Virtuoso exchange follow-ups: try the SKILL export and a Virtuoso Stream Out
+   in a real session; DEF import/export (keeps instance and net names); a SKILL
+   dumper that writes virtmock JSON from inside Virtuoso; schematic drawing via SKILL.
 
 0. When the user supplies real kit files (see `docs/FILES_NEEDED.md`): merge
    several tech libraries if the kit uses `refTechLibs`, implement the

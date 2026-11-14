@@ -5,6 +5,8 @@
     virtmock drc  <design>      virtmock lvs <design>      virtmock status <design>
     virtmock constrain <design> keepout --x 2 3 --y 0 5 [--layers metal2 metal3]
     virtmock import netlist.cdl --design d [--top T]       # existing schematic netlist instead of Verilog
+    virtmock import-layout chip.gds --design d [--top T]   # GDSII/OASIS, e.g. Virtuoso Stream Out
+    virtmock export d --format gds|oasis|skill|cdl|verilog [-o file]
     virtmock ui [--port 8800]                              # web UI to watch / edit the workspace
     virtmock mcp [server options]                          # same as virtmock-mcp
 """
@@ -37,6 +39,16 @@ def main(argv: list[str] | None = None):
     im.add_argument("--design", required=True)
     im.add_argument("--top")
     im.add_argument("--format", default="auto", choices=["auto", "spice", "cdl", "verilog", "json"])
+    il = sub.add_parser("import-layout", help="read a GDSII/OASIS file as the layout of a design")
+    il.add_argument("file")
+    il.add_argument("--design", required=True)
+    il.add_argument("--top")
+    il.add_argument("--merge", action="store_true", help="add to the existing layout instead of replacing it")
+    ex = sub.add_parser("export", help="write a design in a format Virtuoso can read")
+    ex.add_argument("design")
+    ex.add_argument("--format", required=True, choices=["gds", "oasis", "skill", "cdl", "verilog"])
+    ex.add_argument("-o", "--output")
+    ex.add_argument("--cell-lib", default="", help="skill: Virtuoso library that holds the standard cells")
     f = sub.add_parser("flow", help="synthesize (or import), place, route, verify, export")
     f.add_argument("verilog", help="Verilog RTL; or with --schematic a SPICE/CDL / gate-level Verilog netlist")
     f.add_argument("--top", help="top module / subcircuit (required for Verilog)")
@@ -102,6 +114,15 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "ui":
             from .ui import serve
             serve(S, a.host, a.port)
+        elif a.cmd == "import-layout":
+            show(S.layout_import(a.design, a.file, a.top, a.merge))
+        elif a.cmd == "export":
+            if a.format in ("cdl", "verilog"):
+                r = S.schematic_export(a.design, "spice" if a.format == "cdl" else "verilog", a.output)
+                r.pop("preview", None)
+                show(r)
+            else:
+                show(S.export_layout(a.design, a.format, a.output, a.cell_lib))
         elif a.cmd == "import":
             show(S.schematic_import(a.design, a.netlist, a.format, a.top))
         elif a.cmd == "drc":

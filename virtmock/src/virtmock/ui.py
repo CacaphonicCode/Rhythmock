@@ -22,7 +22,7 @@ from .api import ApiError, Session
 # Session methods the page may call
 ALLOWED = {"constraint_add", "constraint_remove", "layout_add_shapes", "layout_delete", "layout_undo",
            "layout_place", "layout_clear", "layout_query", "auto_place", "add_power_straps", "auto_route",
-           "export_gds", "run_drc", "run_lvs", "schematic_get", "layout_net", "layout_instance_pins"}
+           "export_gds", "export_layout", "layout_import", "schematic_import", "schematic_export", "run_drc", "run_lvs", "schematic_get", "layout_net", "layout_instance_pins"}
 
 
 def _state(S: Session, design: str) -> dict:
@@ -201,7 +201,17 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
   <button onclick="call('auto_place',{})">Auto place</button><button onclick="call('add_power_straps',{})">Power straps</button>
   <button onclick="call('auto_route',{rip_up:true})">Auto route</button>
   <button onclick="if(confirm('Remove all drawn shapes, vias and labels?'))call('layout_clear',{scope:'routing'})">Clear routing</button>
-  <button onclick="call('export_gds',{}).then(r=>r&&say('GDS written: '+r.path,1))">Export GDS</button></div>
+  </div>
+ <h3>Import / export (Virtuoso exchange)</h3>
+ <div class="row"><input id="iopath" size="34" placeholder="file path on this computer (blank = workspace default)"></div>
+ <div class="row">import
+  <button onclick="imp('layout_import')" title="GDSII / OASIS, e.g. Virtuoso Stream Out">layout GDS/OASIS</button>
+  <button onclick="imp('schematic_import')" title="CDL / SPICE / gate-level Verilog netlist">schematic netlist</button>
+  <input id="iotop" size="8" placeholder="top (opt.)"></div>
+ <div class="row">export
+  <button onclick="exp('export_layout',{fmt:'gds'})">GDS</button><button onclick="exp('export_layout',{fmt:'oasis'})">OASIS</button>
+  <button onclick="exp('export_layout',{fmt:'skill'})" title="SKILL script that rebuilds the layout natively in Virtuoso">SKILL</button>
+  <button onclick="exp('schematic_export',{fmt:'spice'})">CDL netlist</button><button onclick="exp('schematic_export',{fmt:'verilog'})">Verilog netlist</button></div>
  <h3>Region constraints</h3><div id="cons"></div>
  <h3>DRC</h3><div id="drcl"></div>
  <h3>LVS</h3><div id="lvsl"></div>
@@ -245,6 +255,10 @@ function addCons(){if(!need())return;const l=$('clayers').value.trim();call('con
 async function listSel(){if(!need())return;const r=await fetch('/api/call',{method:'POST',body:JSON.stringify({method:'layout_query',args:{design:D,bbox:sel,limit:80}})});
   const j=await r.json();if(j.error){say(j.error);return}
   $('objs').innerHTML='<table>'+j.result.objects.map(o=>`<tr><td>${o.id}</td><td>${o.type}</td><td>${esc(o.layer||o.viadef||o.master||'')}</td><td>${esc(o.net||o.name||o.text||'')}</td><td><span class="lnk" onclick="call('layout_delete',{ids:['${o.id}']}).then(listSel)">delete</span></td></tr>`).join('')+'</table>'+(j.result.truncated?'<div class="muted">more not shown</div>':'')}
+function imp(m){const p=$('iopath').value.trim();if(!p){say('Give the path of the file to import.');return}
+  const a={path:p};if($('iotop').value.trim())a.top=$('iotop').value.trim();
+  call(m,a).then(r=>{if(r){cur=null;say('imported: '+JSON.stringify(r.imported||r.cell_counts||r),1)}})}
+function exp(m,a){const p=$('iopath').value.trim();call(m,p?{...a,path:p}:a).then(r=>r&&say('written: '+r.path,1))}
 function zoomTo(b){const m=Math.max(0.3,(b[2]-b[0]),(b[3]-b[1]));cur=[b[0]-m,b[1]-m,b[2]+m,b[3]+m];$('drc').checked=true;draw()}
 function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';

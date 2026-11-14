@@ -117,3 +117,37 @@ def test_web_ui(pdk, tmp_path):
         assert "error" in post("pdk_info") and "error" in post("layout_delete", design="d", ids=["nope"])
     finally:
         httpd.shutdown()
+
+
+def test_stream_roundtrip_and_skill(pdk, counter_sch, tmp_path):
+    import klayout.db as kdb
+    S = Session(pdk, tmp_path)
+    S._adopt_schematic("a", counter_sch, True)
+    S.auto_place("a"), S.add_power_straps("a"), S.auto_route("a")
+    assert S.design_status("a")["done"]
+    for fmt in ("gds", "oasis"):
+        f = S.export_layout("a", fmt)["path"]
+        S._adopt_schematic(fmt, counter_sch, True)
+        r = S.layout_import(fmt, f)
+        assert r["imported"]["inst"] == len(S.lay("a").instances()) and r["skipped_unmapped_layers"] == {}
+        assert "instance_name_matching" not in r                  # names travelled as properties
+        assert S.design_status(fmt)["done"] and S.run_lvs(fmt, level="transistor")["match"]
+    # a stream file from another tool: no instance names, and the block sits inside a wrapper cell
+    lay = kdb.Layout()
+    lay.read(S.export_layout("a", "gds")["path"])
+    for inst in lay.cell("a").each_inst():
+        inst.delete_property(1)
+    wrapper = lay.create_cell("chip_top")
+    wrapper.insert(kdb.CellInstArray(lay.cell("a").cell_index(), kdb.Trans(2, False, 20000, 30000)))
+    foreign = tmp_path / "foreign.gds"
+    lay.write(str(foreign))
+    S._adopt_schematic("f", counter_sch, True)
+    r = S.layout_import("f", str(foreign))
+    assert r["top"] == "chip_top" and r["instance_name_matching"]["matched"] == 16
+    st = S.design_status("f")
+    assert st["done"], S.run_lvs("f")["errors"][:3]
+    # SKILL export: one statement per object, balanced parentheses
+    il = Path(S.export_layout("a", "skill", cell_lib="NangateOpenCellLibrary")["path"]).read_text()
+    assert il.count("dbCreateInst(") == len(S.lay("a").instances())
+    assert il.count("(") == il.count(")") and "procedure( virtmockBuild_a(" in il
+    assert 'dbCreateLabel(cv list("metal2" "drawing")' in il

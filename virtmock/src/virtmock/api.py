@@ -485,9 +485,41 @@ class Session:
 
     # ------------------------------------------------------------- output
     def export_gds(self, design: str, path: str | None = None) -> dict:
-        out = Path(path) if path else self._dir(design) / f"{design}.gds"
-        self.lay(design).export_gds(out)
-        return {"path": str(out), "bytes": out.stat().st_size}
+        return self.export_layout(design, "gds", path)
+
+    def export_layout(self, design: str, fmt: str = "gds", path: str | None = None,
+                      cell_lib: str = "") -> dict:
+        """fmt = gds | oasis (stream files, also read by Virtuoso's Stream In)
+        | skill (script that rebuilds the layout as a native Virtuoso cellview)."""
+        from . import interop
+        ext = {"gds": ".gds", "oasis": ".oas", "skill": ".il"}.get(fmt)
+        if ext is None:
+            raise ApiError("fmt must be gds | oasis | skill")
+        out = Path(path) if path else self._dir(design) / f"{design}{ext}"
+        l = self.lay(design)
+        if l.bbox() is None and not l.objects:
+            raise ApiError("layout is empty")
+        if fmt == "skill":
+            interop.export_skill(l, out, cell_lib or self.pdk.cfg.get("virtuoso", {}).get("cell_library", ""))
+        else:
+            interop.export_stream(l, out)
+        return {"path": str(out), "bytes": out.stat().st_size, "format": fmt}
+
+    def layout_import(self, design: str, path: str, top: str | None = None, merge: bool = False,
+                      match_names: bool = True) -> dict:
+        """Read a GDSII/OASIS file (e.g. Virtuoso Stream Out) into the layout of `design`."""
+        from . import interop
+        l = self.lay(design)
+        try:
+            res = interop.import_stream(l, path, top, merge)
+            if match_names and self.has_schematic(design):
+                names = {o["name"] for o in l.instances()}
+                if not set(self.sch(design).instances) <= names:
+                    res["instance_name_matching"] = interop.match_instance_names(l, self.sch(design))
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        self._save(design)
+        return res
 
     def render(self, design: str, bbox: list[float] | None = None, layers: list[str] | None = None,
                width: int = 1200, show_drc: bool = False, path: str | None = None) -> str:

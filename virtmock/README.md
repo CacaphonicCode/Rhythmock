@@ -26,7 +26,7 @@ Python 3.10 or newer (tested on 3.10 and 3.13).
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 37 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+    pytest                     # 38 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
@@ -91,6 +91,40 @@ directly: export it from Virtuoso with File, Export, CDL and import that.
 Cells named in the netlist must exist in the loaded PDK's library;
 transistors (`M` lines with W and L) need no library.
 
+## Exchanging files with Virtuoso
+
+Virtuoso stores cellviews in OpenAccess, a binary database that can only be
+read or written through the OpenAccess libraries, so virtmock does not touch
+it directly. It uses the formats Virtuoso itself imports and exports:
+
+| direction | what | virtmock | in Virtuoso |
+|---|---|---|---|
+| Virtuoso to virtmock | layout | `virtmock import-layout chip.gds --design d` | File, Export, Stream (GDSII or OASIS) |
+| Virtuoso to virtmock | schematic | `virtmock import block.cdl --design d` | File, Export, CDL |
+| Virtuoso to virtmock | technology | `pdk.toml` `techfile =` | Technology File Manager, Dump |
+| virtmock to Virtuoso | layout | `virtmock export d --format gds` (or `oasis`) | File, Import, Stream |
+| virtmock to Virtuoso | layout, native | `virtmock export d --format skill --cell-lib <lib>` | `load("d.il")` in the CIW, then call the function it prints |
+| virtmock to Virtuoso | schematic | `virtmock export d --format cdl` (or `verilog`) | File, Import, Spice / Verilog |
+
+The same operations are in the web UI under "Import / export" (type a file
+path, press a button) and are MCP tools (`layout_import`, `export_layout`,
+`schematic_import`, `schematic_export`).
+
+Notes:
+
+* On layout import, cells whose names match PDK library cells become
+  instances (the PDK's own copy of the cell is used), other hierarchy is
+  flattened to polygons, text becomes labels, and layers are translated
+  through the PDK layer map; shapes on unmapped layers are counted in the
+  result and dropped.
+* Stream files carry no instance names. If the design has a schematic,
+  instances are renamed to match it by cell type and connectivity so that
+  cell-level LVS works. virtmock's own GDS/OASIS keeps names in property 1.
+* The SKILL script creates a real layout cellview with instances of your
+  standard-cell library plus rectangles, polygons and labels (vias are
+  written as their shapes). It was generated from the documented `db*`
+  functions but has not been run in Virtuoso.
+
 ## MCP server
 
     virtmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio
@@ -125,7 +159,7 @@ Tools (all coordinates in microns):
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
 | obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |
-| output | `export_gds`, `render`, `list_designs` |
+| output / exchange | `export_layout`, `export_gds`, `layout_import`, `render`, `list_designs` |
 
 `docs/AGENT_GUIDE.md` is a walkthrough written for the agent that will use them.
 
