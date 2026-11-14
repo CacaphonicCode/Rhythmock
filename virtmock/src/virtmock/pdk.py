@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import fnmatch
-import tomllib
 from functools import cached_property
 from pathlib import Path
 
 import klayout.db as kdb
+
+try:
+    import tomllib
+except ModuleNotFoundError:          # Python 3.10
+    import tomli as tomllib
 
 from .cdl import Subckt, load_cdl
 from .lef import LefData, load_lef

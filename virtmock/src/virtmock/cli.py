@@ -4,6 +4,8 @@
     virtmock info                                          # PDK summary
     virtmock drc  <design>      virtmock lvs <design>      virtmock status <design>
     virtmock constrain <design> keepout --x 2 3 --y 0 5 [--layers metal2 metal3]
+    virtmock import netlist.cdl --design d [--top T]       # existing schematic netlist instead of Verilog
+    virtmock ui [--port 8800]                              # web UI to watch / edit the workspace
     virtmock mcp [server options]                          # same as virtmock-mcp
 """
 from __future__ import annotations
@@ -27,9 +29,19 @@ def main(argv: list[str] | None = None):
     ap.add_argument("--workspace", default="workspace")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
-    f = sub.add_parser("flow", help="synthesize, place, route, verify, export")
-    f.add_argument("verilog")
-    f.add_argument("--top", required=True)
+    u = sub.add_parser("ui", help="local web UI")
+    u.add_argument("--port", type=int, default=8800)
+    u.add_argument("--host", default="127.0.0.1")
+    im = sub.add_parser("import", help="use a SPICE/CDL, gate-level Verilog or JSON netlist as the schematic")
+    im.add_argument("netlist")
+    im.add_argument("--design", required=True)
+    im.add_argument("--top")
+    im.add_argument("--format", default="auto", choices=["auto", "spice", "cdl", "verilog", "json"])
+    f = sub.add_parser("flow", help="synthesize (or import), place, route, verify, export")
+    f.add_argument("verilog", help="Verilog RTL; or with --schematic a SPICE/CDL / gate-level Verilog netlist")
+    f.add_argument("--top", help="top module / subcircuit (required for Verilog)")
+    f.add_argument("--schematic", action="store_true",
+                   help="the input already is a schematic netlist: import it, do not synthesize")
     f.add_argument("--design")
     f.add_argument("--utilization", type=float, default=0.5)
     f.add_argument("--constraints", help="JSON file with region constraints")
@@ -56,8 +68,16 @@ def main(argv: list[str] | None = None):
         if a.cmd == "info":
             show(S.pdk_info())
         elif a.cmd == "flow":
-            d = a.design or a.top
-            print("synthesis :", json.dumps(S.synthesize(d, a.top, verilog_path=a.verilog)["cell_counts"]))
+            from pathlib import Path
+            from .netlist_import import detect_format
+            d = a.design or a.top or Path(a.verilog).stem
+            if a.schematic or detect_format(a.verilog) != "verilog":
+                r = S.schematic_import(d, a.verilog, top=a.top)
+                print(f"import    : {json.dumps(r['cell_counts'])} primitive devices: {r['n_primitive_devices']}")
+            else:
+                if not a.top:
+                    raise ApiError("--top is required for Verilog")
+                print("synthesis :", json.dumps(S.synthesize(d, a.top, verilog_path=a.verilog)["cell_counts"]))
             for fmt in ("spice", "spice_transistor", "verilog", "svg"):
                 S.schematic_export(d, fmt)
             if a.stop_after == "synth":
@@ -79,6 +99,11 @@ def main(argv: list[str] | None = None):
             print("GDS       :", S.export_gds(d)["path"])
             print("picture   :", S.render(d))
             return 0 if drc["clean"] and lvs["match"] else 1
+        elif a.cmd == "ui":
+            from .ui import serve
+            serve(S, a.host, a.port)
+        elif a.cmd == "import":
+            show(S.schematic_import(a.design, a.netlist, a.format, a.top))
         elif a.cmd == "drc":
             show(S.run_drc(a.design))
         elif a.cmd == "lvs":

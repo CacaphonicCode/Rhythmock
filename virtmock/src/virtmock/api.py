@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 from pathlib import Path
 
@@ -40,6 +41,7 @@ class Session:
         self.allow_auto = allow_auto
         self._sch: dict[str, Schematic] = {}
         self._lay: dict[str, Layout] = {}
+        self._mtime: dict[tuple[str, str], int] = {}
 
     # ------------------------------------------------------------ storage
     def _dir(self, design: str) -> Path:
@@ -49,21 +51,41 @@ class Session:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    # Cellviews are re-read when another process (the MCP server, the web UI,
+    # the CLI) has written them, so several front ends can share one workspace.
+    def _stale(self, design: str, which: str) -> bool:
+        f = self.ws / design / f"{which}.json"
+        return f.exists() and self._mtime.get((design, which)) != f.stat().st_mtime_ns
+
+    def _write(self, design: str, which: str, data: dict):
+        f = self._dir(design) / f"{which}.json"
+        tmp = f.with_suffix(f".json.tmp{os.getpid()}")
+        tmp.write_text(json.dumps(data, indent=1))
+        os.replace(tmp, f)
+        self._mtime[(design, which)] = f.stat().st_mtime_ns
+
+    def has_schematic(self, design: str) -> bool:
+        return design in self._sch or (self.ws / design / "schematic.json").exists()
+
     def sch(self, design: str) -> Schematic:
-        if design not in self._sch:
-            f = self.ws / design / "schematic.json"
+        f = self.ws / design / "schematic.json"
+        if design not in self._sch or self._stale(design, "schematic"):
             if not f.exists():
-                raise ApiError(f"design '{design}' has no schematic. Run synthesize or schematic_new first. "
-                               f"Existing designs: {self.list_designs()['designs']}")
+                if design in self._sch:
+                    return self._sch[design]
+                raise ApiError(f"design '{design}' has no schematic. Run synthesize, schematic_import or "
+                               f"schematic_new first. Existing designs: {self.list_designs()['designs']}")
             self._sch[design] = Schematic.from_json(self.pdk, json.loads(f.read_text()))
+            self._mtime[(design, "schematic")] = f.stat().st_mtime_ns
         return self._sch[design]
 
     def lay(self, design: str) -> Layout:
-        if design not in self._lay:
-            f = self.ws / design / "layout.json"
+        f = self.ws / design / "layout.json"
+        if design not in self._lay or self._stale(design, "layout"):
             if f.exists():
                 self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text()))
-            else:
+                self._mtime[(design, "layout")] = f.stat().st_mtime_ns
+            elif design not in self._lay:
                 self._lay[design] = self._new_layout(design)
         return self._lay[design]
 
@@ -76,11 +98,15 @@ class Session:
         return l
 
     def _save(self, design: str):
-        d = self._dir(design)
         if design in self._sch:
-            self._sch[design].save(d / "schematic.json")
+            self._write(design, "schematic", self._sch[design].to_json())
         if design in self._lay:
-            self._lay[design].save(d / "layout.json")
+            self._write(design, "layout", self._lay[design].to_json())
+
+    def revision(self, design: str) -> str:
+        d = self.ws / design
+        return "-".join(str((d / n).stat().st_mtime_ns) if (d / n).exists() else "0"
+                        for n in ("schematic.json", "layout.json"))
 
     def list_designs(self) -> dict:
         out = []
@@ -130,18 +156,37 @@ class Session:
                    verilog_source: str | None = None, reset_layout: bool = True) -> dict:
         if not verilog_path and not verilog_source:
             raise ApiError("give verilog_path or verilog_source")
-        sch = synthesize(self.pdk, verilog_source or verilog_path, top, is_source_text=bool(verilog_source))
+        from .synth import SynthError
+        try:
+            sch = synthesize(self.pdk, verilog_source or verilog_path, top, is_source_text=bool(verilog_source))
+        except SynthError as e:
+            raise ApiError(str(e)) from e
+        self._adopt_schematic(design, sch, reset_layout)
+        return {"design": design, **sch.summary(), "transistors": sch.transistor_count(),
+                "next": "inspect with schematic_get, then place cells (layout_place / auto_place)"}
+
+    def _adopt_schematic(self, design: str, sch: Schematic, reset_layout: bool):
         sch.name = design
         self._sch[design] = sch
-        if reset_layout or design not in self._lay:
-            old = self._lay.get(design)
+        old = self.lay(design) if (self.ws / design / "layout.json").exists() or design in self._lay else None
+        if reset_layout or old is None:
             self._lay[design] = self._new_layout(design)
-            if old is not None:      # constraints survive a re-synthesis
+            if old is not None:      # constraints survive
                 self._lay[design].constraints = old.constraints
                 self._lay[design].constraints_frozen = old.constraints_frozen
         self._save(design)
-        return {"design": design, **sch.summary(), "transistors": sch.transistor_count(),
-                "next": "inspect with schematic_get, then place cells (layout_place / auto_place)"}
+
+    def schematic_import(self, design: str, path: str, fmt: str = "auto", top: str | None = None,
+                         reset_layout: bool = True) -> dict:
+        """Use an existing netlist as the schematic (SPICE/CDL, gate-level Verilog, or virtmock JSON)."""
+        from .netlist_import import import_schematic
+        from .synth import SynthError
+        try:
+            sch = import_schematic(self.pdk, path, fmt, top, design)
+        except (SchematicError, SynthError) as e:
+            raise ApiError(str(e)) from e
+        self._adopt_schematic(design, sch, reset_layout)
+        return {"design": design, **sch.summary(), "transistors": sch.transistor_count()}
 
     def schematic_new(self, design: str) -> dict:
         self._sch[design] = Schematic(self.pdk, design)
@@ -206,7 +251,7 @@ class Session:
                      master: str | None = None) -> dict:
         """Place (or move) an instance. Schematic instances take their master from the schematic."""
         l = self.lay(design)
-        sch = self._sch.get(design) or (self.sch(design) if (self.ws / design / "schematic.json").exists() else None)
+        sch = self.sch(design) if self.has_schematic(design) else None
         if sch and instance in sch.instances:
             master = sch.instances[instance]["master"]
         elif not master:
@@ -303,7 +348,7 @@ class Session:
         if not o:
             raise ApiError(f"instance '{instance}' is not placed")
         conns = {}
-        if (self.ws / design / "schematic.json").exists() or design in self._sch:
+        if self.has_schematic(design):
             conns = self.sch(design).instances.get(instance, {}).get("conns", {})
         pins = l.instance_pins(o)
         return {"instance": instance, "master": o["master"], "origin": [o["x"], o["y"]], "orient": o["orient"],
@@ -392,7 +437,7 @@ class Session:
         l = self.lay(design)
         out: dict = {"design": design, "layout_bbox": l.bbox(), "n_objects": len(l.objects),
                      "constraints": [{k: v for k, v in c.items() if k != "snapshot"} for c in l.constraints]}
-        has_sch = design in self._sch or (self.ws / design / "schematic.json").exists()
+        has_sch = self.has_schematic(design)
         if has_sch:
             s = self.sch(design)
             placed = {o["name"] for o in l.instances()}
@@ -454,7 +499,8 @@ class Session:
             d = _drc.run_drc(l, limit=2000)
             markers = d["violations"] + d["constraint_violations"]
         out = Path(path) if path else self._dir(design) / f"{design}.png"
-        return render_png(l, str(out), bbox, layers, width, drc_markers=markers)
+        self.last_view = {}
+        return render_png(l, str(out), bbox, layers, width, drc_markers=markers, info=self.last_view)
 
 
 def _via_layers(pdk: Pdk, o: dict) -> set[str]:

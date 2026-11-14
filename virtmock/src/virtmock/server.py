@@ -28,6 +28,7 @@ against the design rules of the loaded PDK's Virtuoso technology file.
 Units are microns. Typical flow:
  1. pdk_info / pdk_rules / pdk_via_defs      learn layers, rules, grids
  2. synthesize                               Verilog -> schematic (Yosys)
+    or schematic_import                      existing SPICE/CDL or gate-level Verilog netlist
  3. schematic_get                            instances and nets to implement
  4. layout_place (or auto_place)             put every schematic instance down
  5. layout_instance_pins / layout_net        find pin geometry
@@ -108,6 +109,16 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
         PDK cell library and store the result as the schematic of `design`.
         `top` is the top module name. Region constraints are kept."""
         return S.synthesize(design, top, verilog_path, verilog_source, reset_layout)
+
+    @tool
+    def schematic_import(design: str, path: str, fmt: str = "auto", top: str | None = None,
+                         reset_layout: bool = True) -> dict:
+        """Use an existing netlist file as the schematic instead of synthesizing:
+        fmt = spice | cdl (X instances of library cells, M transistors, user
+        subcircuits are flattened; `top` = subcircuit name, default the one
+        nobody instantiates) | verilog (gate-level netlist of library cells,
+        taken as-is; `top` = module name) | json (virtmock schematic) | auto."""
+        return S.schematic_import(design, path, fmt, top, reset_layout)
 
     @tool
     def schematic_get(design: str, part: str = "summary") -> dict:
@@ -290,12 +301,18 @@ def main(argv: list[str] | None = None):
     ap.add_argument("--constraints", help="JSON file with region constraints applied to every new layout")
     ap.add_argument("--freeze-constraints", action="store_true",
                     help="agents cannot add or remove region constraints")
+    ap.add_argument("--ui-port", type=int, help="also serve the web UI on this port (http://127.0.0.1:PORT)")
     ap.add_argument("--no-auto", action="store_true",
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
     preset = load_constraint_file(a.constraints) if a.constraints else None
     session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto)
     print(f"virtmock: PDK '{session.pdk.name}', workspace {session.ws}", file=sys.stderr)
+    if a.ui_port:
+        from .ui import serve
+        # the UI gets its own session; both sides re-read the workspace files when they change
+        serve(Session(session.pdk, a.workspace), "127.0.0.1", a.ui_port, block=False)
+        print(f"virtmock: web UI at http://127.0.0.1:{a.ui_port}", file=sys.stderr)
     server = build_server(session, a.host, a.port)
     try:
         server.run(transport=a.transport)

@@ -13,7 +13,7 @@ _METALS = [0x1f77b4, 0xe377c2, 0x17becf, 0xff7f0e, 0x9467bd, 0x8c564b, 0xbcbd22,
 
 def render_png(layout: Layout, path: str, bbox: list[float] | None = None, layers: list[str] | None = None,
                width: int = 1200, height: int | None = None, drc_markers: list[dict] | None = None,
-               show_labels: bool = True) -> str:
+               show_labels: bool = True, info: dict | None = None) -> str:
     pdk = layout.pdk
     src, top = layout.build()
     lay = src.dup()
@@ -66,13 +66,16 @@ def render_png(layout: Layout, path: str, bbox: list[float] | None = None, layer
         lp.fill_color = lp.frame_color = col
         lp.dither_pattern = 0 if fn == "cut" else (5 if fn == "metal" else 2)
         lp.transparent = fn == "metal"
-    if bbox:
-        view.zoom_box(kdb.DBox(*bbox))
-        w, h = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    else:
-        view.zoom_fit()
+    if not bbox:
         b = top.dbbox()
-        w, h = max(b.width(), 1e-6), max(b.height(), 1e-6)
-    height = height or max(200, min(2400, int(width * h / w)))
+        m = 0.03 * max(b.width(), b.height(), 0.1)
+        bbox = [b.left - m, b.bottom - m, b.right + m, b.top + m]
+    w, h = max(bbox[2] - bbox[0], 1e-6), max(bbox[3] - bbox[1], 1e-6)
+    height = height or max(100, min(2400, int(round(width * h / w))))
+    view.resize(width, height)
+    view.zoom_box(kdb.DBox(*bbox))
     view.save_image(path, width, height)
+    if info is not None:
+        vb = view.box()
+        info.update({"view": [vb.left, vb.bottom, vb.right, vb.top], "width": width, "height": height})
     return path

@@ -297,6 +297,9 @@ def auto_route(layout: Layout, sch: Schematic, nets: list[str] | None = None, ri
     pins = []
     for net in order:
         for iname, pin in all_nets[net]:
+            if iname in sch.devices:
+                failed[net] = f"{iname} is a primitive transistor; route this net by hand"
+                break
             if iname not in linst:
                 failed[net] = f"instance {iname} is not placed"
                 break
