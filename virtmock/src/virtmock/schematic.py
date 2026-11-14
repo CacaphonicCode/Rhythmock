@@ -110,7 +110,7 @@ class Schematic:
         return s
 
     def save(self, path: str | Path):
-        Path(path).write_text(json.dumps(self.to_json(), indent=1))
+        Path(path).write_text(json.dumps(self.to_json(), indent=1), encoding="utf-8")
 
     # ------------------------------------------------------------ exports
     @staticmethod

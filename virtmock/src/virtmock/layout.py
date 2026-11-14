@@ -442,7 +442,7 @@ class Layout:
         return l
 
     def save(self, path: str | Path):
-        Path(path).write_text(json.dumps(self.to_json(), indent=1))
+        Path(path).write_text(json.dumps(self.to_json(), indent=1), encoding="utf-8")
 
     def export_gds(self, path: str | Path) -> str:
         lay, _ = self.build()

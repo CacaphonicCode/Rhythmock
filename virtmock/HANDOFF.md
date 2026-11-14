@@ -1,6 +1,7 @@
 # Handoff notes
 
-Read this first if you are picking the project up (human or agent).
+If you are restarting the project on a new machine, read `RESTART_GUIDE.md` first
+(setup, private-file rules, ordered work plan); this file is the reference behind it.
 `README.md` is the user manual; this file is the developer state.
 
 ## What was asked for

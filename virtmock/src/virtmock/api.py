@@ -12,6 +12,7 @@ import fnmatch
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from . import drc as _drc
@@ -60,8 +61,15 @@ class Session:
     def _write(self, design: str, which: str, data: dict):
         f = self._dir(design) / f"{which}.json"
         tmp = f.with_suffix(f".json.tmp{os.getpid()}")
-        tmp.write_text(json.dumps(data, indent=1))
-        os.replace(tmp, f)
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        for attempt in range(20):       # Windows refuses to replace a file another process is reading
+            try:
+                os.replace(tmp, f)
+                break
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
         self._mtime[(design, which)] = f.stat().st_mtime_ns
 
     def has_schematic(self, design: str) -> bool:
@@ -75,7 +83,7 @@ class Session:
                     return self._sch[design]
                 raise ApiError(f"design '{design}' has no schematic. Run synthesize, schematic_import or "
                                f"schematic_new first. Existing designs: {self.list_designs()['designs']}")
-            self._sch[design] = Schematic.from_json(self.pdk, json.loads(f.read_text()))
+            self._sch[design] = Schematic.from_json(self.pdk, json.loads(f.read_text(encoding="utf-8")))
             self._mtime[(design, "schematic")] = f.stat().st_mtime_ns
         return self._sch[design]
 
@@ -83,7 +91,7 @@ class Session:
         f = self.ws / design / "layout.json"
         if design not in self._lay or self._stale(design, "layout"):
             if f.exists():
-                self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text()))
+                self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text(encoding="utf-8")))
                 self._mtime[(design, "layout")] = f.stat().st_mtime_ns
             elif design not in self._lay:
                 self._lay[design] = self._new_layout(design)

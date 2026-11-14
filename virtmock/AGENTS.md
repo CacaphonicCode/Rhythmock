@@ -1,6 +1,7 @@
 # Notes for coding agents
 
-Start with `HANDOFF.md` (state, decisions, module map, next steps), then `README.md`.
+Start with `RESTART_GUIDE.md` (setup per platform, rules for private kit files, work plan),
+then `HANDOFF.md` (state, decisions, module map, backlog), then `README.md`.
 
     pip install -e ".[dev]"     # Python >= 3.10
     pytest                      # must stay green
@@ -8,7 +9,8 @@ Start with `HANDOFF.md` (state, decisions, module map, next steps), then `README
 
 Rules for this repository:
 * Commit with the identity already set in `.git/config` (`Local Dev <local@localhost>`).
-* PDK files under `pdks/` are third-party and stay unmodified; kit-specific
+* Private kits live in `pdks/private/` (git-ignored); nothing from them goes into git, tests, docs or off the machine.
+* PDK files under `pdks/freepdk45/` are third-party and stay unmodified; kit-specific
   values belong in `pdk.toml`, never in the Python code.
 * Every DRC rule from the tech file must be either checked or reported in
   `unsupported_rules`.

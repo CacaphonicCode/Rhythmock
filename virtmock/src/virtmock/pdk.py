@@ -29,7 +29,7 @@ class Pdk:
         if not self.config_path.exists():
             raise PdkError(f"PDK config not found: {self.config_path}")
         self.dir = self.config_path.parent
-        self.cfg = tomllib.loads(self.config_path.read_text())
+        self.cfg = tomllib.loads(self.config_path.read_text(encoding="utf-8"))
         self.name = self.cfg.get("name", self.dir.name)
         files = self.cfg.get("files", {})
         if "techfile" not in files:

@@ -22,7 +22,7 @@ swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
 
 ## Install
 
-Python 3.10 or newer (tested on 3.10 and 3.13).
+Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS should work but are untested, see `RESTART_GUIDE.md`).
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
@@ -203,5 +203,6 @@ been compared against a real Virtuoso or sign-off run, and sign-off decks
     examples/          Verilog examples, constraint file
     tests/             pytest suite, miniature test PDK
     docs/              PDK_GUIDE, FILES_NEEDED, AGENT_GUIDE, LIMITATIONS
+    RESTART_GUIDE.md   how to continue the work on another machine (Linux server, WSL, Windows)
     HANDOFF.md         project state, decisions, next steps (start here to continue the work)
     THIRD_PARTY.md     where the bundled files came from and their licences
