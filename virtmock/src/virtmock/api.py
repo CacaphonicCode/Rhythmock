@@ -185,12 +185,17 @@ class Session:
                 s.remove_instance(instance)
             elif op == "connect":
                 s.connect(instance, pin, net)
+            elif op == "add_device":
+                c = connections or {}
+                s.add_device(instance, master, c["d"], c["g"], c["s"], c["b"], c["w"], c["l"])
+            elif op == "remove_device":
+                del s.devices[instance]
             elif op == "add_port":
                 s.add_port(port, direction or "input", net)
             elif op == "remove_port":
                 s.ports.pop(port, None)
             else:
-                raise ApiError("op must be add_instance | remove_instance | connect | add_port | remove_port")
+                raise ApiError("op must be add_instance | remove_instance | connect | add_device | remove_device | add_port | remove_port")
         except (SchematicError, KeyError, TypeError) as e:
             raise ApiError(str(e)) from e
         self._save(design)
@@ -365,8 +370,21 @@ class Session:
         (self._dir(design) / "drc_report.json").write_text(json.dumps(res, indent=1))
         return res
 
-    def run_lvs(self, design: str) -> dict:
+    def run_lvs(self, design: str, level: str = "cell") -> dict:
+        """level = cell (pin connectivity of library cells) | transistor (device extraction)."""
+        if level == "transistor":
+            from .lvs_devices import DeviceLvsError, run_device_lvs
+            try:
+                res = run_device_lvs(self.lay(design), self.sch(design))
+            except DeviceLvsError as e:
+                raise ApiError(str(e)) from e
+            (self._dir(design) / "lvs_transistor_report.json").write_text(json.dumps(res, indent=1))
+            return res
+        if level != "cell":
+            raise ApiError("level must be 'cell' or 'transistor'")
         res = _lvs.run_lvs(self.lay(design), self.sch(design))
+        if self.sch(design).devices:
+            res["note"] = "schematic has primitive devices: they are only checked by run_lvs level='transistor'"
         (self._dir(design) / "lvs_report.json").write_text(json.dumps(res, indent=1))
         return res
 

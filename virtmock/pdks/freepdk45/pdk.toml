@@ -37,3 +37,20 @@ track_offset = 0.095         # offset of the first track from the layout origin
 # Layers used for connectivity extraction (cell-level LVS).  Empty = derive
 # from the via definitions between "metal" function layers in the .tf.
 layers = []
+
+[lvs.devices]
+# Layer roles for transistor-level LVS (device extraction from geometry).
+active  = "active"
+poly    = "poly"
+contact = "contact"
+nplus   = "nimplant"
+pplus   = "pimplant"
+nwell   = "nwell"
+nmos    = "NMOS_VTL"         # model name given to extracted n-channel devices
+pmos    = "PMOS_VTL"
+nmos_aliases = []            # other schematic model names to treat as the same device
+pmos_aliases = []
+# "assume_supply": bulk terminals are taken as tied to the supply nets (the
+# Nangate library has no well taps inside the cells). "extract": use the
+# well/substrate connectivity that is actually drawn (needs tap cells).
+bulk    = "assume_supply"

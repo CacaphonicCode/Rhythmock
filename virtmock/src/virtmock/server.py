@@ -127,11 +127,13 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
 
     @tool
     def schematic_edit(design: str, op: str, instance: str | None = None, master: str | None = None,
-                       connections: dict[str, str] | None = None, pin: str | None = None,
+                       connections: dict[str, Any] | None = None, pin: str | None = None,
                        net: str | None = None, port: str | None = None, direction: str | None = None) -> dict:
         """Edit the schematic by hand. op = add_instance (instance, master,
         connections{pin: net}) | remove_instance | connect (instance, pin, net)
-        | add_port (port, direction, net) | remove_port."""
+        | add_port (port, direction, net) | remove_port
+        | add_device (instance=name, master=model, connections={"d","g","s","b": nets,
+          "w","l": microns}) for a primitive MOS transistor | remove_device."""
         return S.schematic_edit(design, op, instance, master, connections, pin, net, port, direction)
 
     # ---- layout editing ------------------------------------------------
@@ -226,10 +228,13 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
         return S.run_drc(design, bbox, limit, include_library)
 
     @tool
-    def run_lvs(design: str) -> dict:
-        """Compare layout connectivity with the schematic: opens, shorts,
-        missing/extra instances, missing port labels."""
-        return S.run_lvs(design)
+    def run_lvs(design: str, level: str = "cell") -> dict:
+        """Layout versus schematic. level='cell': pin-level connectivity of the
+        placed library cells (opens, shorts, missing/extra instances, missing
+        port labels) - this is what design_status uses. level='transistor':
+        MOS devices are extracted from poly/active geometry (library cells and
+        hand-drawn shapes) and compared with the transistor-level schematic."""
+        return S.run_lvs(design, level)
 
     @tool
     def design_status(design: str) -> dict:

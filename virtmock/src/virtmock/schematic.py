@@ -20,6 +20,7 @@ class Schematic:
         self.ports: dict[str, dict] = {}        # port name -> {direction, net}
         self.instances: dict[str, dict] = {}    # inst name -> {master, conns{pin: net}}
         self.source: dict = {}                  # provenance (verilog file, yosys stats)
+        self.devices: dict[str, dict] = {}      # primitive MOS: name -> {model, d, g, s, b, w, l} (um)
 
     # ----------------------------------------------------------- queries
     def nets(self, include_supplies: bool = True) -> dict[str, list[tuple[str, str]]]:
@@ -30,6 +31,10 @@ class Schematic:
             for pin, net in inst["conns"].items():
                 if include_supplies or net not in sup:
                     out[net].append((iname, pin))
+        for dname, dev in self.devices.items():
+            for t in "dgsb":
+                if include_supplies or dev[t] not in sup:
+                    out[dev[t]].append((dname, t.upper()))
         for p in self.ports.values():
             out.setdefault(p["net"], [])
         return dict(out)
@@ -50,7 +55,7 @@ class Schematic:
             cells[i["master"]] += 1
             m = self.pdk.lef.macros.get(i["master"])
             area += m.width * m.height if m else 0.0
-        return {"name": self.name, "n_instances": len(self.instances),
+        return {"name": self.name, "n_instances": len(self.instances), "n_primitive_devices": len(self.devices),
                 "n_nets": len(self.nets(include_supplies=False)),
                 "ports": {k: v["direction"] for k, v in self.ports.items()},
                 "cell_counts": dict(sorted(cells.items())), "cell_area_um2": round(area, 4)}
@@ -83,18 +88,25 @@ class Schematic:
             raise SchematicError(f"cell {i['master']} has no pin '{pin}'")
         i["conns"][pin] = net
 
+    def add_device(self, name: str, model: str, d: str, g: str, s: str, b: str, w: float, l: float):
+        """Primitive MOS transistor (for hand-drawn, transistor-level layout)."""
+        if name in self.devices or name in self.instances:
+            raise SchematicError(f"'{name}' exists")
+        self.devices[name] = {"model": model, "d": d, "g": g, "s": s, "b": b, "w": float(w), "l": float(l)}
+
     def add_port(self, name: str, direction: str, net: str | None = None):
         self.ports[name] = {"direction": direction, "net": net or name}
 
     # ---------------------------------------------------------------- I/O
     def to_json(self) -> dict:
         return {"format": "virtmock-schematic-1", "name": self.name, "ports": self.ports,
-                "instances": self.instances, "source": self.source}
+                "instances": self.instances, "devices": self.devices, "source": self.source}
 
     @classmethod
     def from_json(cls, pdk: Pdk, data: dict) -> "Schematic":
         s = cls(pdk, data.get("name", "top"))
         s.ports, s.instances, s.source = data.get("ports", {}), data.get("instances", {}), data.get("source", {})
+        s.devices = data.get("devices", {})
         return s
 
     def save(self, path: str | Path):
@@ -134,12 +146,16 @@ class Schematic:
             else:
                 nodes = [sp(inst["conns"].get(p, f"{iname}_{p}_NC")) for p in order]
                 lines.append(f"X{iname} {' '.join(nodes)} {inst['master']}")
+        for dname, dev in sorted(self.devices.items()):
+            lines.append(f"M{dname} {sp(dev['d'])} {sp(dev['g'])} {sp(dev['s'])} {sp(dev['b'])} {dev['model']} "
+                         f"W={dev['w']:.6f}U L={dev['l']:.6f}U")
         lines.append(".ENDS")
         return "\n".join(lines) + "\n"
 
     def transistor_count(self) -> int:
         cdl = self.pdk.cdl
-        return sum(len(cdl[i["master"]].devices) for i in self.instances.values() if i["master"] in cdl)
+        return len(self.devices) + sum(len(cdl[i["master"]].devices) for i in self.instances.values()
+                                       if i["master"] in cdl)
 
     def to_verilog(self) -> str:
         esc = lambda n: n if n.replace("_", "a").isalnum() and not n[0].isdigit() else f"\\{n} "
