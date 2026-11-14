@@ -80,7 +80,7 @@ def import_spice(pdk: Pdk, path: str | Path, top: str | None = None, name: str |
     sch.source = {"netlist": str(path), "top": top, "format": "spice"}
     for p in subs[top].pins:
         if p not in sup:
-            sch.add_port(p, "inout")
+            sch.add_port(p, subs[top].pin_dirs.get(p, "inout"))      # direction from *.PININFO if given
 
     def expand(sub: Subckt, prefix: str, netmap: dict[str, str], depth: int = 0):
         if depth > 50:

@@ -158,3 +158,68 @@ def test_stream_roundtrip_and_skill(pdk, counter_sch, tmp_path):
     assert il.count("dbCreateInst(") == len(S.lay("a").instances())
     assert il.count("(") == il.count(")") and "procedure( virtmockBuild_a(" in il
     assert 'dbCreateLabel(cv list("metal2" "drawing")' in il
+
+
+CDL_DIALECT = """* CDL as written by some netlisters
+*.BIPOLAR
+*.SCALE MICRON
+.PARAM
+.SUBCIRCUIT top a b y VDD VSS
+*.PININFO a:I b:I y:O VDD:B VSS:B
+MM0 n1 a VSS VSS NMOS_VTL W=0.415 L=0.05 $X=100 $Y=200
+MM1 n1 a VDD VDD PMOS_VTL
++ W=0.63 L=0.05
+XU1 n1 b y VDD VSS NAND2_X1
+RR0 y y2 100 $[RPOLY]
+DD0 VSS a NDIO 1e-12
+.ENDS top
+"""
+
+
+def test_cdl_dialect(pdk, tmp_path):
+    from virtmock.cdl import load_cdl
+    f = tmp_path / "d.cdl"
+    f.write_text(CDL_DIALECT)
+    sub = load_cdl(f)["top"]
+    assert sub.pins == ["a", "b", "y", "VDD", "VSS"] and sub.pin_dirs["y"] == "output"
+    kinds = {d.name: d for d in sub.devices}
+    assert kinds["MM0"].params == {"W": "0.415000U", "L": "0.050000U"} and kinds["MM1"].params["W"] == "0.630000U"
+    assert kinds["RR0"].nodes == ["y", "y2"] and kinds["DD0"].nodes == ["VSS", "a"] and kinds["DD0"].model == "NDIO"
+    # as a schematic: directions come from *.PININFO; R and D elements are refused with a clear message
+    S = Session(pdk, tmp_path / "ws")
+    with pytest.raises(ApiError, match="only X .* and M"):
+        S.schematic_import("t", str(f))
+    f.write_text("\n".join(l for l in CDL_DIALECT.splitlines() if not l.startswith(("RR0", "DD0"))))
+    S.schematic_import("t", str(f))
+    s = S.sch("t")
+    assert {p: d["direction"] for p, d in s.ports.items()} == {"a": "input", "b": "input", "y": "output"}
+    assert s.devices["MM1"]["w"] == 0.63 and s.instances["U1"]["master"] == "NAND2_X1"
+
+
+def test_liberty_with_scan_test_cells(pdk, tmp_path):
+    """A library whose scan flops carry test_cell groups still synthesizes."""
+    import shutil
+    from virtmock.pdk import Pdk
+    for f in pdk.dir.iterdir():
+        if f.is_file() and f.suffix != ".lib":
+            shutil.copy(f, tmp_path / f.name)
+    lib = pdk.liberty.read_text()
+    k = lib.index("cell (SDFF_X1)")
+    brace = lib.index("{", k)
+    test_cell = """
+        test_cell () {
+            pin (D)  { direction : input; }
+            pin (SI) { direction : input; signal_type : "test_scan_in"; }
+            pin (SE) { direction : input; signal_type : "test_scan_enable"; }
+            pin (CK) { direction : input; }
+            ff ("IQ" , "IQN") { next_state : "D"; clocked_on : "CK"; }
+            pin (Q)  { direction : output; function : "IQ"; signal_type : "test_scan_out"; }
+            pin (QN) { direction : output; function : "IQN"; }
+        }
+"""
+    (tmp_path / pdk.liberty.name).write_text(lib[:brace + 1] + test_cell + lib[brace + 1:])
+    shutil.copytree(pdk.dir / "models", tmp_path / "models")
+    from virtmock.synth import synthesize
+    sch = synthesize(Pdk(tmp_path), ROOT / "examples" / "counter4.v", "counter4")
+    counts = sch.summary()["cell_counts"]
+    assert counts["DFF_X1"] == 4 and not any(c.startswith("SDFF") for c in counts)
