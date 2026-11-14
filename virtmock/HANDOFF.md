@@ -15,9 +15,9 @@ A mock Python environment that
    only with standard cells;
 6. ships as one zip from which a new agent can continue.
 
-## State (v0.1.0): all of the above works
+## State (v0.2.0): all of the above works
 
-Verified by `pytest` (32 tests) and by running the flow on the examples:
+Verified by `pytest` (37 tests, run on Python 3.10 and 3.13) and by running the flow on the examples:
 
 | design | cells | transistors | result of `virtmock flow` |
 |---|---|---|---|
@@ -28,6 +28,22 @@ Verified by `pytest` (32 tests) and by running the flow on the examples:
 
 Transistor-level LVS matches on all of them. The MCP server was exercised
 with the official Python client over stdio with SDK 2.3.0 and 1.30.0.
+
+Added in v0.2.0 on the user's request:
+
+* Python 3.10 support (`tomli` fallback for `tomllib`).
+* `schematic_import`: SPICE/CDL, gate-level Verilog or JSON netlist as the
+  schematic instead of synthesizing (`netlist_import.py`).
+* Web UI (`ui.py`, `virtmock ui`, `virtmock-mcp --ui-port`): live view of a
+  design plus manual edits. The page was checked with a headless-Chrome
+  screenshot and its HTTP endpoints are tested; mouse interaction (dragging a
+  selection) has not been tried in a real browser session.
+* Sessions re-read `schematic.json` / `layout.json` when another process has
+  written them (`Session._stale`), and write them atomically. This is what
+  lets the MCP server, the UI and the CLI share one workspace. There is no
+  locking: two writers within the same instant can lose one edit, and undo
+  history is per process.
+* `docs/FILES_NEEDED.md`: what to collect from a real Cadence installation.
 
 Not done / not verified:
 
@@ -80,6 +96,8 @@ Not done / not verified:
 | `place.py` | row placer with fillers, supply straps |
 | `route.py` | grid router: pin access, Dijkstra per net, retry with reordering |
 | `render.py` | PNG rendering through `klayout.lay` |
+| `netlist_import.py` | SPICE/CDL, structural Verilog and JSON schematic import |
+| `ui.py` | local web UI (stdlib HTTP server + one HTML page) |
 | `api.py` | `Session`: every user-facing operation, returns plain dicts, persists to the workspace |
 | `server.py` | MCP tool registration (thin wrappers over `Session`) |
 | `cli.py` | `virtmock` command |
@@ -89,6 +107,11 @@ To support a new constraint kind: add a branch in `drc._check_rule`, add its
 name to `SUPPORTED`, add a case to `tests/test_drc.py` using `mini.tf`.
 
 ## Things worth doing next
+
+0. When the user supplies real kit files (see `docs/FILES_NEEDED.md`): merge
+   several tech libraries if the kit uses `refTechLibs`, implement the
+   constraint kinds that show up in `unsupported_rules`, and compare DRC/LVS
+   against their reference reports.
 
 1. Put a real agent on the server with `--no-auto --freeze-constraints` and a
    constraint file; tune tool descriptions from what it gets wrong. A small

@@ -9,7 +9,9 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
 ## Steps
 
 1. `pdk_info`, then `pdk_rules` (optionally per layer) and `pdk_via_defs`.
-2. `synthesize(design, top, verilog_path=... | verilog_source=...)`.
+2. `synthesize(design, top, verilog_path=... | verilog_source=...)`, or
+   `schematic_import(design, path)` when you are given a netlist (SPICE/CDL,
+   gate-level Verilog) instead of RTL.
 3. `schematic_get(design, "instances")` and `schematic_get(design, "nets")`.
 4. `constraint_list(design)`: obstacles you must respect.
 5. Place every instance: `layout_place(design, instance, x, y, orient)`.

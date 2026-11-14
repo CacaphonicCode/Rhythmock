@@ -22,15 +22,15 @@ swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
 
 ## Install
 
-Python 3.11 or newer.
+Python 3.10 or newer (tested on 3.10 and 3.13).
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 32 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+    pytest                     # 37 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
-instead if present), `mcp` (server SDK, 1.x or 2.x).
+instead if present), `mcp` (server SDK, 1.x or 2.x), `tomli` (Python 3.10 only).
 
 ## Quick start
 
@@ -49,9 +49,47 @@ With obstacles:
     virtmock flow examples/counter4.v --top counter4 --design c4_obstacles \
              --constraints examples/constraints_example.json
 
-Other commands: `virtmock info`, `virtmock status <design>`, `virtmock drc <design>`,
+Starting from an existing schematic instead of Verilog:
+
+    virtmock import my_block.cdl --design my_block            # then place/route by agent or by hand
+    virtmock flow my_block.cdl --design my_block              # or run the automatic flow on it
+
+Other commands: `virtmock ui`, `virtmock info`, `virtmock status <design>`, `virtmock drc <design>`,
 `virtmock lvs <design>`, `virtmock render <design>`,
 `virtmock constrain <design> keepout --x 150 350 --y 0 500 [--layers metal2 metal3]`.
+
+## Web UI
+
+    virtmock ui --workspace workspace --port 8800             # http://127.0.0.1:8800
+    virtmock-mcp --workspace workspace --ui-port 8800         # or alongside the MCP server
+
+![web UI](docs/ui.png)
+
+The page shows the layout, status, DRC and LVS results of a design and
+follows the workspace files, so an agent's edits appear within a second or
+two. You can drag a region on the picture and then draw a rectangle on a
+layer, add a keep-out or locked region, list and delete the objects in it,
+or zoom; buttons run the placement and routing helpers, undo, and export
+GDS. Changes you make are saved to the same files and are seen by the agent
+on its next tool call. Region constraints can be edited from the UI even when
+they are frozen for agents. It binds to 127.0.0.1 and has no login.
+
+The exported GDS also opens in KLayout or Virtuoso if you prefer those.
+
+## Schematic input
+
+Three ways to get a schematic:
+
+| source | how | notes |
+|---|---|---|
+| Verilog RTL | `synthesize` | Yosys maps it to library cells |
+| existing netlist | `schematic_import` / `virtmock import` | SPICE or CDL (`X` cell instances, `M` transistors, hierarchy is flattened), gate-level Verilog of library cells (taken as-is), or virtmock JSON |
+| by hand | `schematic_new` + `schematic_edit` | add cell instances, primitive transistors, ports |
+
+A Virtuoso schematic cellview is an OpenAccess database and cannot be read
+directly: export it from Virtuoso with File, Export, CDL and import that.
+Cells named in the netlist must exist in the loaded PDK's library;
+transistors (`M` lines with W and L) need no library.
 
 ## MCP server
 
@@ -74,6 +112,7 @@ Options for agent experiments:
 |---|---|
 | `--no-auto` | hides `auto_place`, `add_power_straps`, `auto_route`: the agent must do the layout itself |
 | `--constraints file.json` | region constraints applied to every new layout |
+| `--ui-port N` | also serves the web UI |
 | `--freeze-constraints` | hides `constraint_add` / `constraint_remove`: the agent cannot change the obstacles |
 
 Tools (all coordinates in microns):
@@ -81,7 +120,7 @@ Tools (all coordinates in microns):
 | group | tools |
 |---|---|
 | PDK | `pdk_info`, `pdk_rules`, `pdk_via_defs`, `pdk_list_cells`, `pdk_cell_info` |
-| schematic | `synthesize`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
+| schematic | `synthesize`, `schematic_import`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
 | layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_delete`, `layout_undo`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
@@ -129,6 +168,6 @@ been compared against a real Virtuoso or sign-off run, and sign-off decks
     pdks/freepdk45/    bundled PDK + pdk.toml + licences
     examples/          Verilog examples, constraint file
     tests/             pytest suite, miniature test PDK
-    docs/              PDK_GUIDE, AGENT_GUIDE, LIMITATIONS
+    docs/              PDK_GUIDE, FILES_NEEDED, AGENT_GUIDE, LIMITATIONS
     HANDOFF.md         project state, decisions, next steps (start here to continue the work)
     THIRD_PARTY.md     where the bundled files came from and their licences

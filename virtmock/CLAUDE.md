@@ -2,7 +2,7 @@
 
 Start with `HANDOFF.md` (state, decisions, module map, next steps), then `README.md`.
 
-    pip install -e ".[dev]"     # Python >= 3.11
+    pip install -e ".[dev]"     # Python >= 3.10
     pytest                      # must stay green
     virtmock flow examples/counter4.v --top counter4
 

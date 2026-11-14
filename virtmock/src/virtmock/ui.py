@@ -84,8 +84,13 @@ def make_handler(S: Session, lock: threading.Lock):
                     if u.path == "/img":
                         bbox = [float(x) for x in q["bbox"].split(",")] if q.get("bbox") else None
                         layers = [x for x in q.get("layers", "").split(",") if x] or None
+                        w = int(q.get("w", 1000))
+                        box = bbox or S.lay(q["design"]).bbox()
+                        if q.get("maxh") and box:       # fit the picture into the visible area
+                            aspect = max(box[2] - box[0], 1e-6) / max(box[3] - box[1], 1e-6)
+                            w = max(200, min(w, int(int(q["maxh"]) * aspect)))
                         with tempfile.TemporaryDirectory() as td:
-                            p = S.render(q["design"], bbox, layers, int(q.get("w", 1000)),
+                            p = S.render(q["design"], bbox, layers, w,
                                          q.get("drc") == "1", str(Path(td) / "v.png"))
                             data = Path(p).read_bytes()
                         return self._send(200, data, "image/png", {"X-View": json.dumps(S.last_view)})
@@ -217,7 +222,7 @@ async function init(){const j=await get('/api/designs');$('pdk').textContent=j.p
 $('design').onchange=()=>{D=$('design').value;cur=null;sel=null;refresh()};
 async function refresh(){if(!D||busy)return;busy=true;try{st=await get('/api/state?design='+encodeURIComponent(D));rev=st.rev;panels();await draw()}catch(e){say(e.message)}busy=false}
 async function draw(){if(!D||!st||!st.bbox){$('img').removeAttribute('src');return}
-  let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(600,$('stage').clientWidth-4)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent($('layers').value.replace(/\s/g,''))}`;
+  let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent($('layers').value.replace(/\s/g,''))}`;
   if(cur)u+='&bbox='+cur.join(',');
   const r=await fetch(u);if(!r.ok){say((await r.json()).error);return}
   view=JSON.parse(r.headers.get('X-View'));$('img').src=URL.createObjectURL(await r.blob());showSel()}
