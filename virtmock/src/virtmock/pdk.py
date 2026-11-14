@@ -1,0 +1,171 @@
+"""PDK bundle: one `pdk.toml` pointing at swappable kit files."""
+from __future__ import annotations
+
+import fnmatch
+import tomllib
+from functools import cached_property
+from pathlib import Path
+
+import klayout.db as kdb
+
+from .cdl import Subckt, load_cdl
+from .lef import LefData, load_lef
+from .techfile import TechFile, load_layermap, load_techfile
+
+
+class PdkError(Exception):
+    pass
+
+
+class Pdk:
+    def __init__(self, config_path: str | Path):
+        self.config_path = Path(config_path).resolve()
+        if self.config_path.is_dir():
+            self.config_path = self.config_path / "pdk.toml"
+        if not self.config_path.exists():
+            raise PdkError(f"PDK config not found: {self.config_path}")
+        self.dir = self.config_path.parent
+        self.cfg = tomllib.loads(self.config_path.read_text())
+        self.name = self.cfg.get("name", self.dir.name)
+        files = self.cfg.get("files", {})
+        if "techfile" not in files:
+            raise PdkError("pdk.toml: [files].techfile is required")
+        self.tech: TechFile = load_techfile(self._p(files["techfile"]))
+        tcfg = self.cfg.get("tech", {})
+        self.dbu: float = float(tcfg.get("dbu", 0.001))
+        self.drc_groups: list[str] = list(tcfg.get("drc_groups", []))
+        self.geometry_purposes: list[str] = list(tcfg.get("geometry_purposes", ["drawing"]))
+
+        # layer map: (layer, purpose) -> (gds layer, datatype)
+        entries = list(self.tech.stream_layers)
+        if files.get("layermap"):
+            entries = load_layermap(self._p(files["layermap"])) or entries
+        if not entries:
+            entries = [(l, "drawing", n, 0) for l, n in self.tech.layers.items() if n is not None]
+        self.layermap: dict[tuple[str, str], tuple[int, int]] = {(l, p): (g, d) for l, p, g, d in entries}
+        self.gds_to_lpp = {v: k for k, v in self.layermap.items()}
+
+        self.lef = LefData()
+        for f in _as_list(files.get("lef")):
+            load_lef(self._p(f), self.lef)
+        self.liberty = self._p(files["liberty"]) if files.get("liberty") else None
+        self.gds_files = [self._p(f) for f in _as_list(files.get("gds"))]
+        self.cdl_files = [self._p(f) for f in _as_list(files.get("cdl"))]
+        self.mfg_grid: float = float(tcfg.get("mfg_grid") or self.tech.mfg_grid or self.lef.mfg_grid or self.dbu)
+        self.stdcell = self.cfg.get("stdcell", {})
+        self.routing = self.cfg.get("routing", {})
+        self.lvs_cfg = self.cfg.get("lvs", {})
+
+    # ------------------------------------------------------------------
+    def _p(self, rel: str) -> Path:
+        p = (self.dir / rel).resolve()
+        if not p.exists():
+            raise PdkError(f"PDK file listed in {self.config_path.name} not found: {p}")
+        return p
+
+    def to_dbu(self, v: float) -> int:
+        return int(round(v / self.dbu))
+
+    def layer_names(self) -> list[str]:
+        """Layers that can be drawn: those with a GDS mapping for a geometry purpose."""
+        return sorted({l for (l, p) in self.layermap if p in self.geometry_purposes})
+
+    def gds_of(self, layer: str, purpose: str = "drawing") -> tuple[int, int]:
+        if (layer, purpose) in self.layermap:
+            return self.layermap[(layer, purpose)]
+        if (layer, "drawing") in self.layermap:
+            return self.layermap[(layer, "drawing")]
+        raise PdkError(f"layer '{layer}' has no stream mapping; known: {self.layer_names()}")
+
+    @cached_property
+    def cdl(self) -> dict[str, Subckt]:
+        subs: dict[str, Subckt] = {}
+        for f in self.cdl_files:
+            load_cdl(f, subs)
+        return subs
+
+    @cached_property
+    def lib_layout(self) -> kdb.Layout:
+        """All library cell layouts in one klayout Layout (at self.dbu)."""
+        lay = kdb.Layout()
+        lay.dbu = self.dbu
+        for f in self.gds_files:
+            src = kdb.Layout()
+            src.read(str(f))
+            for c in src.each_cell():
+                if lay.cell(c.name) is None:
+                    lay.create_cell(c.name).copy_tree(c)
+        return lay
+
+    def has_cell(self, name: str) -> bool:
+        return name in self.lef.macros or self.lib_layout.cell(name) is not None
+
+    def is_dont_use(self, cell: str) -> bool:
+        return any(fnmatch.fnmatch(cell, pat) for pat in self.stdcell.get("dont_use", []))
+
+    def signal_pins(self, master: str) -> list[str]:
+        m = self.lef.macros.get(master)
+        return [p.name for p in m.pins.values() if p.use not in ("POWER", "GROUND")] if m else []
+
+    def supply_pins(self, master: str) -> dict[str, str]:
+        """pin name -> 'POWER' | 'GROUND'"""
+        m = self.lef.macros.get(master)
+        return {p.name: p.use for p in m.pins.values() if p.use in ("POWER", "GROUND")} if m else {}
+
+    def metal_stack(self) -> list[tuple[str, str, str]]:
+        """(lower, cut, upper) triples derived from standardViaDefs, metal-to-metal only."""
+        fn = self.tech.functions
+        seen, out = set(), []
+        for vd in self.tech.via_defs.values():
+            if fn.get(vd.layer1) == "metal" and fn.get(vd.layer2) == "metal":
+                key = (vd.layer1, vd.cut_layer, vd.layer2)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(key)
+        return out
+
+    def via_between(self, l1: str, l2: str):
+        for vd in self.tech.via_defs.values():
+            if {vd.layer1, vd.layer2} == {l1, l2}:
+                return vd
+        return None
+
+    def rule_value(self, name: str, *layers: str, default: float | None = None) -> float | None:
+        best = None
+        for r in self.tech.rules_for(self.drc_groups):
+            if r.name == name and r.layers == list(layers) and isinstance(r.value, (int, float)):
+                best = max(best, r.value) if best is not None else r.value
+        return default if best is None else best
+
+    def info(self) -> dict:
+        t = self.tech
+        return {
+            "name": self.name, "config": str(self.config_path), "dbu_um": self.dbu,
+            "mfg_grid_um": self.mfg_grid, "techfile": t.path,
+            "constraint_groups": t.groups, "drc_groups": self.drc_groups,
+            "n_rules_checked": len(t.rules_for(self.drc_groups)),
+            "drawable_layers": self.layer_names(),
+            "layer_functions": t.functions, "routing_directions": t.routing_dirs,
+            "routing_grids": t.routing_grids,
+            "via_defs": sorted(t.via_defs), "n_library_cells": len(self.lef.macros),
+            "sites": self.lef.sites, "stdcell": self.stdcell, "routing": self.routing,
+        }
+
+
+def _as_list(x) -> list:
+    if x is None:
+        return []
+    return list(x) if isinstance(x, (list, tuple)) else [x]
+
+
+def find_default_pdk() -> Path:
+    import os
+    env = os.environ.get("VIRTMOCK_PDK")
+    if env:
+        return Path(env)
+    here = Path(__file__).resolve()
+    for base in (Path.cwd(), *here.parents):
+        cand = base / "pdks" / "freepdk45" / "pdk.toml"
+        if cand.exists():
+            return cand
+    raise PdkError("No PDK given. Pass --pdk <dir or pdk.toml> or set VIRTMOCK_PDK.")

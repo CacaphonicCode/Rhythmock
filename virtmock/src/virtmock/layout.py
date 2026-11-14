@@ -1,0 +1,466 @@
+"""Layout cellview: an editable object list that is compiled to a klayout
+Layout for geometry operations (DRC, LVS, GDS export, rendering).
+
+All public coordinates are microns.  Objects are plain dicts so that the
+whole cellview serialises to JSON.
+
+Object types
+------------
+inst     {name, master, x, y, orient}
+rect     {layer, purpose, bbox:[x1,y1,x2,y2], net}
+polygon  {layer, purpose, points:[[x,y],...], net}
+path     {layer, purpose, points:[[x,y],...], width, net}   (square ends extended by width/2)
+via      {viadef, x, y, rows, cols, net, enc1:[ex,ey], enc2:[ex,ey]}
+label    {layer, x, y, text}             (top-level pin / net label)
+
+Region constraints (user obstacles)
+-----------------------------------
+keepout  no geometry on the listed layers may overlap the region
+locked   geometry on the listed layers inside the region must not change
+"""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import klayout.db as kdb
+
+from .pdk import Pdk
+
+ORIENTS = {
+    "R0": (0, False), "R90": (1, False), "R180": (2, False), "R270": (3, False),
+    "MX": (0, True), "MXR90": (1, True), "MY": (2, True), "MYR90": (3, True),
+}
+SHAPE_TYPES = ("rect", "polygon", "path", "via")
+
+
+class LayoutError(Exception):
+    pass
+
+
+class Layout:
+    def __init__(self, pdk: Pdk, name: str = "top"):
+        self.pdk = pdk
+        self.name = name
+        self.objects: dict[str, dict] = {}
+        self.constraints: list[dict] = []
+        self._next = 1
+        self._rev = 0
+        self._cache: dict = {}
+        self._undo: list[str] = []
+        self.constraints_frozen = False     # set by the harness to stop agents editing constraints
+
+    # ------------------------------------------------------------ helpers
+    def _d(self, v: float) -> int:
+        return int(round(float(v) / self.pdk.dbu))
+
+    def _u(self, v: int) -> float:
+        return round(v * self.pdk.dbu, 6)
+
+    def _touch(self):
+        self._rev += 1
+        self._cache.clear()
+
+    def _snapshot(self):
+        self._undo.append(json.dumps({"o": self.objects, "n": self._next}))
+        del self._undo[:-50]
+
+    def undo(self) -> bool:
+        if not self._undo:
+            return False
+        s = json.loads(self._undo.pop())
+        self.objects, self._next = s["o"], s["n"]
+        self._touch()
+        return True
+
+    def trans(self, inst: dict) -> kdb.Trans:
+        rot, mir = ORIENTS[inst.get("orient", "R0")]
+        return kdb.Trans(rot, mir, self._d(inst["x"]), self._d(inst["y"]))
+
+    # ----------------------------------------------------- object geometry
+    def object_polygons(self, o: dict) -> list[tuple[str, str, kdb.Polygon]]:
+        """(layer, purpose, polygon in dbu) for a drawn (non-instance) object."""
+        t = o["type"]
+        d = self._d
+        pur = o.get("purpose", "drawing")
+        if t == "rect":
+            x1, y1, x2, y2 = o["bbox"]
+            return [(o["layer"], pur, kdb.Polygon(kdb.Box(d(x1), d(y1), d(x2), d(y2))))]
+        if t == "polygon":
+            return [(o["layer"], pur, kdb.Polygon([kdb.Point(d(x), d(y)) for x, y in o["points"]]))]
+        if t == "path":
+            w = d(o["width"])
+            p = kdb.Path([kdb.Point(d(x), d(y)) for x, y in o["points"]], w, w // 2, w // 2)
+            return [(o["layer"], pur, p.polygon())]
+        if t == "via":
+            vd = self.pdk.tech.via_defs[o["viadef"]]
+            rows, cols = int(o.get("rows", 1)), int(o.get("cols", 1))
+            cw, ch = d(vd.cut_w), d(vd.cut_h)
+            px, py = cw + d(vd.cut_space[0]), ch + d(vd.cut_space[1])
+            tw, th = (cols - 1) * px + cw, (rows - 1) * py + ch
+            x0, y0 = d(o["x"]) - tw // 2, d(o["y"]) - th // 2
+            out = []
+            for r in range(rows):
+                for c in range(cols):
+                    bx, by = x0 + c * px, y0 + r * py
+                    out.append((vd.cut_layer, "drawing", kdb.Polygon(kdb.Box(bx, by, bx + cw, by + ch))))
+            box = kdb.Box(x0, y0, x0 + tw, y0 + th)
+            e1 = o.get("enc1") or vd.enc1
+            e2 = o.get("enc2") or vd.enc2
+            b1 = box.enlarged(d(e1[0]), d(e1[1]))
+            out.append((vd.layer1, "drawing", kdb.Polygon(b1)))
+            out.append((vd.layer2, "drawing", kdb.Polygon(box.enlarged(d(e2[0]), d(e2[1])))))
+            for lay, enc in vd.implants:
+                b = b1.enlarged(d(enc[0]), d(enc[1]))
+                if not b.empty():
+                    out.append((lay, "drawing", kdb.Polygon(b)))
+            return out
+        return []
+
+    def object_regions(self, o: dict) -> dict[str, kdb.Region]:
+        """Mask geometry of any object by layer (instances: full cell geometry)."""
+        out: dict[str, kdb.Region] = {}
+        if o["type"] == "inst":
+            lib = self.pdk.lib_layout
+            cell = lib.cell(o["master"])
+            if cell is None:
+                return out
+            tr = self.trans(o)
+            for li in lib.layer_indexes():
+                info = lib.get_info(li)
+                lpp = self.pdk.gds_to_lpp.get((info.layer, info.datatype))
+                if lpp and lpp[1] in self.pdk.geometry_purposes:
+                    r = kdb.Region(cell.begin_shapes_rec(li))
+                    if not r.is_empty():
+                        out.setdefault(lpp[0], kdb.Region()).insert(r.transformed(tr))
+        else:
+            for lay, pur, poly in self.object_polygons(o):
+                if pur in self.pdk.geometry_purposes:
+                    out.setdefault(lay, kdb.Region()).insert(poly)
+        return out
+
+    def object_bbox(self, o: dict) -> list[float] | None:
+        if o["type"] == "label":
+            return [o["x"], o["y"], o["x"], o["y"]]
+        if o["type"] == "inst":
+            m = self.pdk.lef.macros.get(o["master"])
+            if m:
+                b = kdb.Box(0, 0, self._d(m.width), self._d(m.height)).transformed(self.trans(o))
+            else:
+                b = self.pdk.lib_layout.cell(o["master"]).bbox().transformed(self.trans(o))
+        else:
+            b = kdb.Box()
+            for _, _, p in self.object_polygons(o):
+                b += p.bbox()
+        return [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)]
+
+    # ---------------------------------------------------------- validation
+    def _validate(self, o: dict):
+        t = o.get("type")
+        layers = self.pdk.layer_names()
+        if t == "inst":
+            if not self.pdk.has_cell(o["master"]):
+                raise LayoutError(f"unknown library cell '{o['master']}'")
+            if o.get("orient", "R0") not in ORIENTS:
+                raise LayoutError(f"orient must be one of {list(ORIENTS)}")
+            for other in self.objects.values():
+                if other["type"] == "inst" and other["name"] == o["name"] and other.get("id") != o.get("id"):
+                    raise LayoutError(f"instance name '{o['name']}' already placed (id {other['id']})")
+        elif t in ("rect", "polygon", "path", "label"):
+            if o["layer"] not in layers:
+                raise LayoutError(f"unknown layer '{o['layer']}'. Drawable layers: {layers}")
+            if t == "rect":
+                x1, y1, x2, y2 = o["bbox"]
+                o["bbox"] = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
+                if o["bbox"][0] == o["bbox"][2] or o["bbox"][1] == o["bbox"][3]:
+                    raise LayoutError("rect has zero area")
+            if t == "polygon" and len(o["points"]) < 3:
+                raise LayoutError("polygon needs >= 3 points")
+            if t == "path" and (len(o["points"]) < 2 or o["width"] <= 0):
+                raise LayoutError("path needs >= 2 points and width > 0")
+        elif t == "via":
+            if o["viadef"] not in self.pdk.tech.via_defs:
+                raise LayoutError(f"unknown viaDef '{o['viadef']}'. Known: {sorted(self.pdk.tech.via_defs)}")
+        else:
+            raise LayoutError(f"unknown object type '{t}'")
+
+    # --------------------------------------------------- constraint checks
+    def _constraint_hits(self, o: dict, kinds: tuple[str, ...]) -> list[dict]:
+        cons = [c for c in self.constraints if c["kind"] in kinds]
+        if not cons or o["type"] == "label":
+            return []
+        regs = self.object_regions(o)
+        hits = []
+        for c in cons:
+            box = kdb.Region(kdb.Box(*[self._d(v) for v in c["bbox"]]))
+            for lay, r in regs.items():
+                if (c["layers"] == "all" or lay in c["layers"]) and not (r & box).is_empty():
+                    hits.append({"constraint": c["id"], "kind": c["kind"], "layer": lay,
+                                 "mode": c.get("mode", "notify"), "note": c.get("note", "")})
+        return hits
+
+    def _guard(self, objs: list[dict]) -> list[dict]:
+        """Raise on locked-region / enforced keep-out hits; return notify-mode warnings."""
+        warnings = []
+        for o in objs:
+            for h in self._constraint_hits(o, ("locked", "keepout")):
+                if h["kind"] == "locked":
+                    raise LayoutError(f"edit rejected: touches locked region {h['constraint']} on layer {h['layer']}")
+                if h["mode"] == "enforce":
+                    raise LayoutError(f"edit rejected: enters keep-out region {h['constraint']} on layer {h['layer']}")
+                warnings.append(h)
+        return warnings
+
+    # ------------------------------------------------------------- editing
+    def add(self, obj: dict, _batch: bool = False) -> dict:
+        o = dict(obj)
+        prefix = {"inst": "I", "label": "L", "via": "V"}.get(o.get("type"), "S")
+        o["id"] = f"{prefix}{self._next}"
+        self._validate(o)
+        warnings = self._guard([o])
+        if not _batch:
+            self._snapshot()
+        self._next += 1
+        self.objects[o["id"]] = o
+        self._touch()
+        res = {"id": o["id"], "bbox": self.object_bbox(o)}
+        if warnings:
+            res["constraint_warnings"] = warnings
+        return res
+
+    def add_many(self, objs: list[dict]) -> list[dict]:
+        self._snapshot()
+        return [self.add(o, _batch=True) for o in objs]
+
+    def delete(self, ids: list[str]) -> int:
+        objs = [self.objects[i] for i in ids if i in self.objects]
+        missing = [i for i in ids if i not in self.objects]
+        if missing:
+            raise LayoutError(f"no such object id(s): {missing}")
+        for o in objs:
+            if any(h["kind"] == "locked" for h in self._constraint_hits(o, ("locked",))):
+                raise LayoutError(f"edit rejected: object {o['id']} lies in a locked region")
+        self._snapshot()
+        for o in objs:
+            del self.objects[o["id"]]
+        self._touch()
+        return len(objs)
+
+    def modify(self, oid: str, **changes) -> dict:
+        if oid not in self.objects:
+            raise LayoutError(f"no such object id: {oid}")
+        old = self.objects[oid]
+        new = {**old, **{k: v for k, v in changes.items() if v is not None}}
+        self._validate(new)
+        if any(h["kind"] == "locked" for h in self._constraint_hits(old, ("locked",))):
+            raise LayoutError(f"edit rejected: object {oid} lies in a locked region")
+        warnings = self._guard([new])
+        self._snapshot()
+        self.objects[oid] = new
+        self._touch()
+        res = {"id": oid, "bbox": self.object_bbox(new)}
+        if warnings:
+            res["constraint_warnings"] = warnings
+        return res
+
+    def instance(self, name: str) -> dict | None:
+        for o in self.objects.values():
+            if o["type"] == "inst" and o["name"] == name:
+                return o
+        return None
+
+    def instances(self) -> list[dict]:
+        return [o for o in self.objects.values() if o["type"] == "inst"]
+
+    # --------------------------------------------------------- constraints
+    def add_constraint(self, kind: str, bbox: list[float], layers="all", mode: str = "notify",
+                       note: str = "") -> dict:
+        if self.constraints_frozen:
+            raise LayoutError("constraints are frozen for this session")
+        if kind not in ("keepout", "locked"):
+            raise LayoutError("kind must be 'keepout' or 'locked'")
+        if mode not in ("notify", "enforce"):
+            raise LayoutError("mode must be 'notify' or 'enforce'")
+        x1, y1, x2, y2 = bbox
+        bbox = [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
+        if layers != "all":
+            layers = [layers] if isinstance(layers, str) else list(layers)
+            if layers in (["all"], ["*"]):
+                layers = "all"
+            else:
+                bad = [l for l in layers if l not in self.pdk.layer_names()]
+                if bad:
+                    raise LayoutError(f"unknown layer(s) {bad}")
+        c = {"id": f"C{len(self.constraints) + 1}", "kind": kind, "bbox": bbox, "layers": layers,
+             "mode": mode, "note": note}
+        while any(x["id"] == c["id"] for x in self.constraints):
+            c["id"] += "_"
+        if kind == "locked":
+            # snapshot of the geometry that must stay unchanged
+            box = kdb.Region(kdb.Box(*[self._d(v) for v in bbox]))
+            snap = {}
+            for lay, reg in self.regions().items():
+                if layers == "all" or lay in layers:
+                    snap[lay] = _region_to_pts(reg & box)
+            c["snapshot"] = snap
+        self.constraints.append(c)
+        self._cache.clear()
+        return {k: v for k, v in c.items() if k != "snapshot"}
+
+    def remove_constraint(self, cid: str):
+        if self.constraints_frozen:
+            raise LayoutError("constraints are frozen for this session")
+        n = len(self.constraints)
+        self.constraints = [c for c in self.constraints if c["id"] != cid]
+        if len(self.constraints) == n:
+            raise LayoutError(f"no such constraint: {cid}")
+        self._cache.clear()
+
+    def constraint_violations(self) -> list[dict]:
+        out = []
+        regs = self.regions()
+        for c in self.constraints:
+            box = kdb.Region(kdb.Box(*[self._d(v) for v in c["bbox"]]))
+            lays = sorted(regs) if c["layers"] == "all" else c["layers"]
+            for lay in lays:
+                cur = regs.get(lay, kdb.Region()) & box
+                if c["kind"] == "keepout":
+                    bad = cur
+                else:
+                    bad = cur ^ _pts_to_region(c.get("snapshot", {}).get(lay, []))
+                for p in bad.merged().each():
+                    b = p.bbox()
+                    out.append({"rule": f"{c['kind'].upper()}({c['id']})", "layers": [lay],
+                                "constraint": c["id"], "note": c.get("note", ""),
+                                "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)],
+                                "area_um2": round(p.area() * self.pdk.dbu ** 2, 6)})
+        return out
+
+    # ------------------------------------------------------- klayout build
+    def build(self, only_instances: bool = False) -> tuple[kdb.Layout, kdb.Cell]:
+        key = ("build", only_instances)
+        if key in self._cache:
+            return self._cache[key]
+        pdk = self.pdk
+        lay = kdb.Layout()
+        lay.dbu = pdk.dbu
+        top = lay.create_cell(self.name)
+        lib = pdk.lib_layout
+        masters: dict[str, int] = {}
+        for o in self.objects.values():
+            t = o["type"]
+            if t == "inst":
+                if o["master"] not in masters:
+                    src = lib.cell(o["master"])
+                    if src is None:
+                        raise LayoutError(f"cell '{o['master']}' has no layout in the PDK GDS")
+                    c = lay.create_cell(o["master"])
+                    c.copy_tree(src)
+                    masters[o["master"]] = c.cell_index()
+                top.insert(kdb.CellInstArray(masters[o["master"]], self.trans(o)))
+            elif only_instances:
+                continue
+            elif t == "label":
+                g = pdk.gds_of(o["layer"], "label" if (o["layer"], "label") in pdk.layermap else "drawing")
+                top.shapes(lay.layer(*g)).insert(kdb.Text(o["text"], self._d(o["x"]), self._d(o["y"])))
+            else:
+                for l, pur, poly in self.object_polygons(o):
+                    top.shapes(lay.layer(*pdk.gds_of(l, pur))).insert(poly)
+        self._cache[key] = (lay, top)
+        return lay, top
+
+    def regions(self, only_instances: bool = False, top_only: bool = False) -> dict[str, kdb.Region]:
+        """Merged mask geometry per tech layer name (flattened)."""
+        key = ("regions", only_instances, top_only)
+        if key in self._cache:
+            return self._cache[key]
+        lay, top = self.build(only_instances)
+        out: dict[str, kdb.Region] = {}
+        for li in lay.layer_indexes():
+            info = lay.get_info(li)
+            lpp = self.pdk.gds_to_lpp.get((info.layer, info.datatype))
+            if not lpp or lpp[1] not in self.pdk.geometry_purposes:
+                continue
+            r = kdb.Region(top.shapes(li)) if top_only else kdb.Region(top.begin_shapes_rec(li))
+            if not r.is_empty():
+                out.setdefault(lpp[0], kdb.Region()).insert(r)
+        out = {k: v.merged() for k, v in out.items()}
+        self._cache[key] = out
+        return out
+
+    def bbox(self) -> list[float] | None:
+        lay, top = self.build()
+        b = top.bbox()
+        if b.empty():
+            return None
+        return [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)]
+
+    # ------------------------------------------------------ pins of instances
+    def instance_pins(self, inst: dict) -> dict[str, list[dict]]:
+        """Absolute pin shapes: pin -> [{layer, bbox, points}]"""
+        m = self.pdk.lef.macros.get(inst["master"])
+        if not m:
+            return {}
+        tr = self.trans(inst)
+        out: dict[str, list[dict]] = {}
+        for p in m.pins.values():
+            for layer, pts in p.shapes:
+                poly = kdb.Polygon([kdb.Point(self._d(x), self._d(y)) for x, y in pts]).transformed(tr)
+                b = poly.bbox()
+                out.setdefault(p.name, []).append({
+                    "layer": layer,
+                    "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)],
+                    "points": [[self._u(q.x), self._u(q.y)] for q in poly.each_point_hull()],
+                })
+        return out
+
+    def pin_region(self, inst: dict, pin: str) -> dict[str, kdb.Region]:
+        m = self.pdk.lef.macros[inst["master"]]
+        tr = self.trans(inst)
+        out: dict[str, kdb.Region] = {}
+        for layer, pts in m.pins[pin].shapes:
+            poly = kdb.Polygon([kdb.Point(self._d(x), self._d(y)) for x, y in pts]).transformed(tr)
+            out.setdefault(layer, kdb.Region()).insert(poly)
+        return {k: v.merged() for k, v in out.items()}
+
+    # --------------------------------------------------------------- I/O
+    def to_json(self) -> dict:
+        return {"format": "virtmock-layout-1", "name": self.name, "next": self._next,
+                "objects": list(self.objects.values()), "constraints": self.constraints,
+                "constraints_frozen": self.constraints_frozen}
+
+    @classmethod
+    def from_json(cls, pdk: Pdk, data: dict) -> "Layout":
+        l = cls(pdk, data.get("name", "top"))
+        l.objects = {o["id"]: o for o in data.get("objects", [])}
+        l.constraints = data.get("constraints", [])
+        l.constraints_frozen = data.get("constraints_frozen", False)
+        l._next = data.get("next", len(l.objects) + 1)
+        return l
+
+    def save(self, path: str | Path):
+        Path(path).write_text(json.dumps(self.to_json(), indent=1))
+
+    def export_gds(self, path: str | Path) -> str:
+        lay, _ = self.build()
+        lay.write(str(path))
+        return str(path)
+
+    def clone(self) -> "Layout":
+        return Layout.from_json(self.pdk, copy.deepcopy(self.to_json()))
+
+
+def _region_to_pts(r: kdb.Region) -> list[list[list[int]]]:
+    if r.is_empty():
+        return []
+    # trapezoid decomposition so that polygons with holes survive the round trip
+    return [[[p.x, p.y] for p in poly.each_point_hull()]
+            for poly in r.merged().decompose_trapezoids_to_region().each()]
+
+
+def _pts_to_region(pts) -> kdb.Region:
+    r = kdb.Region()
+    for poly in pts:
+        r.insert(kdb.Polygon([kdb.Point(x, y) for x, y in poly]))
+    return r.merged()

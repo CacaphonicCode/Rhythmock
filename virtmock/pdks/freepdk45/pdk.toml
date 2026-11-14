@@ -1,0 +1,39 @@
+# PDK description for virtmock.  Every path is relative to this file.
+# To use your own kit: copy this file next to your kit files and edit the
+# paths / names below.  Nothing in the Python code is specific to FreePDK45.
+name = "FreePDK45 + Nangate Open Cell Library"
+
+[files]
+techfile = "FreePDK45.tf"            # Virtuoso ASCII technology file (required)
+layermap = "layers.map"              # Virtuoso stream layer map (optional if the .tf has streamLayers)
+display  = "display.drf"             # optional, kept for reference only
+liberty  = "NangateOpenCellLibrary_typical.lib"      # used for synthesis mapping
+lef      = ["NangateOpenCellLibrary.tech.lef", "NangateOpenCellLibrary.macro.lef"]
+gds      = ["NangateOpenCellLibrary.gds"]            # cell layouts
+cdl      = ["NangateOpenCellLibrary.cdl"]            # transistor-level cell netlists (optional)
+
+[tech]
+dbu = 0.0005                 # database unit in microns
+mfg_grid = 0.0025            # manufacturing grid; overrides the .tf / LEF value if set
+drc_groups = ["foundry"]     # constraint groups of the .tf that are checked by DRC
+geometry_purposes = ["drawing"]   # purposes that count as mask geometry
+
+[stdcell]
+power_net  = "VDD"
+ground_net = "VSS"
+fillers    = ["FILLCELL_X32", "FILLCELL_X16", "FILLCELL_X8", "FILLCELL_X4", "FILLCELL_X2", "FILLCELL_X1"]
+tie_high   = ["LOGIC1_X1", "Z"]      # cell, output pin
+tie_low    = ["LOGIC0_X1", "Z"]
+dont_use   = ["ANTENNA_X1", "FILLCELL_*"]
+
+[routing]
+# Layers used by the built-in helper router, bottom to top.  Pitch comes
+# from the .tf routingGrids section; direction from routingDirections.
+layers = ["metal2", "metal3"]
+pin_layer = "metal1"
+track_offset = 0.095         # offset of the first track from the layout origin
+
+[lvs]
+# Layers used for connectivity extraction (cell-level LVS).  Empty = derive
+# from the via definitions between "metal" function layers in the .tf.
+layers = []
