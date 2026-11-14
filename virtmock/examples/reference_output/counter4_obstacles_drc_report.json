@@ -1,0 +1,21 @@
+{
+ "clean": true,
+ "n_violations": 0,
+ "n_constraint_violations": 0,
+ "summary": {},
+ "violations": [],
+ "truncated": false,
+ "constraint_violations": [],
+ "library_internal": {
+  "count": 535,
+  "summary": {
+   "minEnclosure(nimplant,contact)": 58,
+   "minEnclosure(pimplant,contact)": 58,
+   "minSpacing(poly,contact)": 419
+  },
+  "note": "already present inside unmodified library cells checked standalone; not counted against the design"
+ },
+ "rules_checked": 98,
+ "unsupported_rules": [],
+ "region": null
+}
