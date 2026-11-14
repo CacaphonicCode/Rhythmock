@@ -135,3 +135,147 @@ def test_rule_swap_changes_result(pdk, tmp_path):
     a, b = Layout(pdk), Layout(other)
     a.add(shape), b.add(shape)
     assert run_drc(a)["clean"] and rules(b) == {"minWidth(metal2)": 1}
+
+
+# ---------------------------------------------------------------- constraint kinds added for commercial kits
+import contextlib
+
+
+@contextlib.contextmanager
+def groups(pdk, names):
+    old = pdk.drc_groups
+    pdk.drc_groups = names
+    try:
+        yield
+    finally:
+        pdk.drc_groups = old
+
+
+def test_min_extension_distance(minipdk):
+    with groups(minipdk, ["g_ext"]):
+        l = Layout(minipdk)
+        l.add(rect("M2", 0, 0, 1, 1))
+        l.add(rect("V1", 0.03, 0.4, 0.13, 0.5))           # exactly 0.03: fine
+        assert run_drc(l)["clean"]
+        l.add(rect("V1", 0.5, 0.01, 0.6, 0.11))           # 0.01 from the bottom edge
+        l.add(rect("V1", 0.95, 0.7, 1.05, 0.8))           # cut sticks out of the metal
+        assert rules(l) == {"minExtensionDistance(M2,V1)": 2}
+
+
+def test_min_extension_direction_and_coincident(minipdk):
+    with groups(minipdk, ["g_ext"]):
+        l = Layout(minipdk)
+        l.add(rect("OD", 0, 0, 1, 0.5))
+        l.add(rect("PO", 0.4, -0.1, 0.5, 0.6))            # vertical end-caps 0.1: fine
+        assert run_drc(l)["clean"]
+        l.add(rect("PO", 0.7, -0.05, 0.8, 0.6))           # bottom end-cap only 0.05
+        l.add(rect("PO", -0.02, 0.2, 1.02, 0.3))          # horizontal gate: 'vertical ignores its 0.02 side caps
+        v = run_drc(l)["violations"]
+        assert [x["rule"] for x in v] == ["minExtensionDistance(PO,OD)"] and v[0]["ref"] == "PO.EX.1"
+        l = Layout(minipdk)
+        l.add(rect("M1", 0, 0, 1, 0.3))
+        l.add(rect("CO", 0.0, 0.1, 0.1, 0.2))             # edge coincident with the metal edge: allowed
+        l.add(rect("CO", 0.5, 0.1, 0.6, 0.2))
+        assert run_drc(l)["clean"]
+        l.add(rect("CO", 0.89, 0.1, 0.99, 0.2))           # 0.01 from the edge: neither coincident nor >= 0.02
+        assert rules(l) == {"minExtensionDistance(M1,CO)": 1}
+
+
+def test_min_opp_extension(minipdk):
+    with groups(minipdk, ["g_ext"]):
+        l = Layout(minipdk)
+        l.add(rect("M1", 0, 0, 2, 0.1))                   # horizontal wire as wide as the cut
+        l.add(rect("V1", 0.05, 0, 0.15, 0.1))             # 0 above/below, 0.05 at the line end: fine
+        l.add(rect("M1", 3, 0, 3.1, 2))                   # vertical wire, the other orientation
+        l.add(rect("V1", 3, 0.05, 3.1, 0.15))
+        assert run_drc(l)["clean"]
+        l.add(rect("V1", 1.96, 0, 2.06, 0.1))             # pokes out of the line end
+        l.add(rect("M1", 5, 0, 5.14, 0.14))               # 0.02 all round: no side pair reaches 0.05
+        l.add(rect("V1", 5.02, 0.02, 5.12, 0.12))
+        assert rules(l) == {"minOppExtension(M1,V1)": 2}
+
+
+def test_via_spacing_num_cuts(minipdk):
+    def cuts(n, pitch):
+        l = Layout(minipdk)
+        for i in range(n):
+            l.add(rect("V1", i * pitch, 0, i * pitch + 0.1, 0.1))
+        return l
+    with groups(minipdk, ["g_via"]):
+        r = run_drc(cuts(2, 0.25))                        # a pair 0.15 apart: only minSpacing applies
+        assert r["clean"] and r["unsupported_rules"] == ["viaSpacing(CO) [parameters: cutClass]"]
+        l = Layout(minipdk)                               # 2 x 2 array, 0.15 apart: each cut has 3 neighbours
+        for x in (0, 0.25):
+            for y in (0, 0.25):
+                l.add(rect("V1", x, y, x + 0.1, y + 0.1))
+        s = rules(l)
+        assert s == {"viaSpacing(V1)": 4}                 # the four orthogonal pairs (diagonals are 0.212 apart)
+        l = Layout(minipdk)                               # same array at 0.2 spacing: fine
+        for x in (0, 0.3):
+            for y in (0, 0.3):
+                l.add(rect("V1", x, y, x + 0.1, y + 0.1))
+        assert run_drc(l)["clean"]
+
+
+def test_layer_purpose_rules(minipdk):
+    hv = lambda *b: {"type": "rect", "layer": "M1", "purpose": "hv", "bbox": list(b)}
+    with groups(minipdk, ["g_lpp"]):
+        l = Layout(minipdk)
+        l.add(rect("M1", 0, 0, 1, 0.2))                   # drawing: the hv width rule (0.4) does not apply to it
+        l.add(hv(0, 0.5, 1, 0.9))                         # 0.3 from the drawing shape
+        assert run_drc(l)["clean"]
+        l.add(hv(2, 0, 3, 0.3))                           # hv shape narrower than 0.4
+        l.add(hv(0, -0.55, 1, -0.15))                     # 0.15 below the drawing shape (< 0.2)
+        assert rules(l) == {"minWidth(M1:hv)": 1, "minSameNetSpacing(M1:drawing,M1:hv)": 1}
+        l = Layout(minipdk)                               # U shape on hv with a 0.2 notch (< 0.3)
+        l.add(hv(0, 0, 1.0, 0.4)), l.add(hv(0, 0, 0.4, 1.2)), l.add(hv(0.6, 0, 1.0, 1.2))
+        assert rules(l) == {"minSameNetSpacing(M1:hv)": 1}
+
+
+def test_stub_influence_spacing(minipdk):
+    with groups(minipdk, ["g_stub"]):
+        l = Layout(minipdk)
+        l.add(rect("M2", 0, 0, 1, 1))                     # wide shape
+        l.add(rect("M2", 1, 0.45, 3, 0.55))               # stub leaving it to the right
+        l.add(rect("M2", 2.0, 0.75, 2.5, 0.85))           # 0.2 above the stub, far from the wide shape: fine
+        assert run_drc(l)["clean"]
+        l.add(rect("M2", 1.1, 0.75, 1.3, 0.85))           # 0.2 above the stub within 0.4 of the wide shape
+        r = run_drc(l)
+        assert r["summary"] == {"minStubInfluenceSpacing(M2)": 1}
+        assert abs(r["violations"][0]["measured"] - 0.2) < 1e-6
+
+
+def test_group_precedence_and_operators(minipdk):
+    l = Layout(minipdk)
+    l.add(rect("M1", 0, 0, 2, 0.3))
+    with groups(minipdk, ["g_prec"]):
+        r = run_drc(l)
+        assert r["clean"] and len(r["shadowed_rules"]) == 1 and "minWidth(M1) = 0.5" in r["shadowed_rules"][0]
+    with groups(minipdk, ["g_and"]):
+        assert rules(l) == {"minWidth(M1)": 1}            # both members apply: 0.3 < 0.5
+    with groups(minipdk, ["g_or"]):
+        assert run_drc(l)["unsupported_rules"] == ["minWidth(M1) [or-group]"]
+
+
+def test_antenna(minipdk):
+    def build(m1_len, m2_len=0.0, diode=False):
+        l = Layout(minipdk)
+        l.add(rect("OD", 0, 0, 0.5, 0.2))
+        l.add(rect("PO", 0.2, -0.1, 0.3, 0.5))            # gate 0.1 x 0.2 = 0.02 um2
+        l.add(rect("CO", 0.2, 0.38, 0.3, 0.48))
+        l.add(rect("M1", 0.15, 0.35, 0.35, 0.35 + m1_len))
+        if m2_len:
+            l.add(rect("V1", 0.2, 0.4, 0.3, 0.5))
+            l.add(rect("M2", 0.15, 0.35, 0.35, 0.35 + m2_len))
+        if diode:
+            l.add(rect("OD", 1, 1, 2, 2))                 # 1 um2 of diffusion on the same net
+            l.add(rect("CO", 1.4, 1.4, 1.5, 1.5))
+            l.add(rect("M1", 0.15, 1.35, 1.6, 1.55))
+        return l
+    with groups(minipdk, ["g_ant"]):
+        assert run_drc(build(4.0))["clean"]               # ratio 0.8 / 0.02 = 40
+        r = run_drc(build(6.0))                           # ratio 60 > 50
+        assert r["summary"] == {"antennaModel()": 1} and r["violations"][0]["measured"] == 60.0
+        assert run_drc(build(6.0, diode=True))["clean"]   # with 1 um2 of diffusion the limit is 200
+        r = run_drc(build(4.0, m2_len=4.5))               # poly 3 + metal1 40 + metal2 45 = 88 > 80 cumulative
+        assert r["summary"] == {"antennaModel()": 1} and r["violations"][0]["measured"] == 88.0

@@ -370,24 +370,43 @@ class Layout:
         self._cache[key] = (lay, top)
         return lay, top
 
-    def regions(self, only_instances: bool = False, top_only: bool = False) -> dict[str, kdb.Region]:
-        """Merged mask geometry per tech layer name (flattened)."""
-        key = ("regions", only_instances, top_only)
+    def regions_lpp(self, only_instances: bool = False, top_only: bool = False) -> dict[tuple[str, str], kdb.Region]:
+        """Merged geometry per (layer, purpose) for every mapped layer-purpose pair (flattened)."""
+        key = ("regions_lpp", only_instances, top_only)
         if key in self._cache:
             return self._cache[key]
         lay, top = self.build(only_instances)
-        out: dict[str, kdb.Region] = {}
+        out: dict[tuple[str, str], kdb.Region] = {}
         for li in lay.layer_indexes():
             info = lay.get_info(li)
             lpp = self.pdk.gds_to_lpp.get((info.layer, info.datatype))
-            if not lpp or lpp[1] not in self.pdk.geometry_purposes:
+            if not lpp:
                 continue
             r = kdb.Region(top.shapes(li)) if top_only else kdb.Region(top.begin_shapes_rec(li))
             if not r.is_empty():
-                out.setdefault(lpp[0], kdb.Region()).insert(r)
+                out.setdefault(lpp, kdb.Region()).insert(r)
         out = {k: v.merged() for k, v in out.items()}
         self._cache[key] = out
         return out
+
+    def regions(self, only_instances: bool = False, top_only: bool = False) -> dict[str, kdb.Region]:
+        """Merged mask geometry per tech layer name (flattened; geometry purposes only)."""
+        key = ("regions", only_instances, top_only)
+        if key in self._cache:
+            return self._cache[key]
+        out: dict[str, kdb.Region] = {}
+        for (layer, purpose), r in self.regions_lpp(only_instances, top_only).items():
+            if purpose in self.pdk.geometry_purposes:
+                out.setdefault(layer, kdb.Region()).insert(r)
+        out = {k: v.merged() for k, v in out.items()}
+        self._cache[key] = out
+        return out
+
+    def region_of(self, layer: str, purpose: str | None = None) -> kdb.Region:
+        """Geometry a rule refers to: one layer-purpose pair, or (purpose None) all geometry purposes."""
+        if purpose is None:
+            return self.regions().get(layer, kdb.Region())
+        return self.regions_lpp().get((layer, purpose), kdb.Region())
 
     def bbox(self) -> list[float] | None:
         lay, top = self.build()

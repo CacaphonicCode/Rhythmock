@@ -29,7 +29,8 @@ def test_minipdk_constructs(minipdk):
     assert minipdk.layermap[("M2", "drawing")] == (6, 0)  # streamLayers from the tf
     rules = {r.id: r for r in t.rules_for(["foundry"])}
     assert rules["minSpacing(OD,PO)"].params["ref"] == "PO.S.2"
-    assert rules["minWidth(V1)"].value == 0.1             # ("V1" "drawing") layer-purpose form
+    assert rules["minWidth(V1:drawing)"].value == 0.1     # ("V1" "drawing") layer-purpose form
+    assert rules["minWidth(V1:drawing)"].lpps == [("V1", "drawing")]
     table = [r for r in t.rules if "Table" in r.section][0]
     assert table.value == [[[0.0], 0.1], [[0.5], 0.3]] and table.params["index"] == ["width"]
     assert "other" in t.groups and len(t.rules_for(["other"])) == 1
@@ -42,3 +43,24 @@ def test_lef_and_cdl(pdk):
     assert pdk.supply_pins("NAND2_X1") == {"VDD": "POWER", "VSS": "GROUND"}
     assert len(pdk.cdl["NAND2_X1"].devices) == 4
     assert pdk.lef.sites["FreePDK45_38x28_10R_NP_162NW_34O"] == (0.19, 1.4)
+
+
+def test_new_constructs(minipdk):
+    t = minipdk.tech
+    by = {(r.group, r.id): r for r in t.rules}
+    assert t.group_operators["g_and"] == "and" and t.group_operators["g_or"] == "or" and t.group_operators["foundry"] == "precedence"
+    assert t.custom_via_defs["M1_M2_ring"] == {"lib": "someLib", "cell": "ringVia", "view": "layout", "layer1": "M1", "layer2": "M2"}
+    r = by[("g_ext", "minExtensionDistance(PO,OD)")]
+    assert r.value == 0.1 and r.params == {"vertical": True, "ref": "PO.EX.1"}          # flag does not swallow the value
+    assert by[("g_ext", "minExtensionDistance(M1,CO)")].params == {"coincidentAllowed": True}
+    assert by[("g_ext", "minOppExtension(M1,V1)")].value == [0.0, 0.05]
+    v = by[("g_via", "viaSpacing(V1)")]
+    assert v.value == 0.2 and v.params["numCuts"] == 3 and v.params["distance"] == 0.25
+    assert by[("g_lpp", "minSameNetSpacing(M1:drawing,M1:hv)")].lpps == [("M1", "drawing"), ("M1", "hv")]
+    s = by[("g_stub", "minStubInfluenceSpacing(M2)")]
+    assert s.params["index"] == ["width", "distance"] and s.value == [[[0.5, 0.4], 0.3]]
+    assert by[("g_prec", "minWidth(M2)")].value == 0.1                                      # techParam("wmin") resolved
+    a = by[("g_ant", "antennaModel()")].value
+    assert a["layers"]["M1"]["areaRatio"] == {"value": 50.0, "side": False}
+    assert a["layers"]["M1"]["diffAreaRatio"]["value"] == [[0.0, 50.0], [1.0, 200.0]]
+    assert a["cumulativeMetal"]["areaRatio"]["value"] == 80.0 and a["cumulativeVia"]["areaRatio"]["value"] == 20.0
