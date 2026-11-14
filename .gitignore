@@ -1,4 +1,3 @@
-# the mock environment is its own git repository
 virtmock/
 virtmock.zip
 __pycache__/
