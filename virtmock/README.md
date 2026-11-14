@@ -1,0 +1,134 @@
+# virtmock
+
+A mock Cadence-Virtuoso-style environment in Python. It takes a Verilog file,
+turns it into a schematic, and gives AI agents (or you) a layout canvas that is
+checked against the design rules of a real Virtuoso technology file. It runs as
+an MCP server, as a command line tool, or as a Python library.
+
+    Verilog --Yosys--> schematic (library cells / transistors)
+                          |
+                          v
+            layout canvas (cells, rects, paths, vias, labels)
+                          |
+       DRC from the .tf constraint groups + user keep-out / locked regions
+       LVS at cell level and at transistor level (device extraction)
+                          |
+                          v
+                     GDSII, PNG, reports
+
+The bundled PDK is FreePDK45 (NCSU's open 45 nm kit, real Virtuoso tech file)
+with the Nangate Open Cell Library. The PDK is a folder plus one `pdk.toml`;
+swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
+
+## Install
+
+Python 3.11 or newer.
+
+    python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+    pip install -e ".[dev]"
+    pytest                     # 32 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+
+Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
+GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
+instead if present), `mcp` (server SDK, 1.x or 2.x).
+
+## Quick start
+
+    virtmock flow examples/counter4.v --top counter4
+
+    synthesis : {"AND3_X1": 1, "AND4_X1": 2, ... "DFF_X1": 4, ...}
+    placement : 16 cells, 6 rows, core [0.0, 0.0, 7.6, 8.4]
+    routing   : 20 nets routed, 0 failed
+    DRC       : clean {} constraint violations: 0 (library-internal, not counted: 535)
+    LVS       : match {}
+    GDS       : workspace/counter4/counter4.gds
+    picture   : workspace/counter4/counter4.png
+
+With obstacles:
+
+    virtmock flow examples/counter4.v --top counter4 --design c4_obstacles \
+             --constraints examples/constraints_example.json
+
+Other commands: `virtmock info`, `virtmock status <design>`, `virtmock drc <design>`,
+`virtmock lvs <design>`, `virtmock render <design>`,
+`virtmock constrain <design> keepout --x 150 350 --y 0 500 [--layers metal2 metal3]`.
+
+## MCP server
+
+    virtmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio
+    virtmock-mcp --transport streamable-http --port 8765               # HTTP
+
+Claude Code:
+
+    claude mcp add virtmock -- /abs/path/.venv/bin/virtmock-mcp --pdk /abs/path/pdks/freepdk45 --workspace /abs/path/workspace
+
+Generic client config (Claude Desktop, Cursor, ...):
+
+    {"mcpServers": {"virtmock": {
+        "command": "/abs/path/.venv/bin/virtmock-mcp",
+        "args": ["--pdk", "/abs/path/pdks/freepdk45", "--workspace", "/abs/path/workspace"]}}}
+
+Options for agent experiments:
+
+| option | effect |
+|---|---|
+| `--no-auto` | hides `auto_place`, `add_power_straps`, `auto_route`: the agent must do the layout itself |
+| `--constraints file.json` | region constraints applied to every new layout |
+| `--freeze-constraints` | hides `constraint_add` / `constraint_remove`: the agent cannot change the obstacles |
+
+Tools (all coordinates in microns):
+
+| group | tools |
+|---|---|
+| PDK | `pdk_info`, `pdk_rules`, `pdk_via_defs`, `pdk_list_cells`, `pdk_cell_info` |
+| schematic | `synthesize`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
+| layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_delete`, `layout_undo`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
+| helpers | `auto_place`, `add_power_straps`, `auto_route` |
+| checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
+| obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |
+| output | `export_gds`, `render`, `list_designs` |
+
+`docs/AGENT_GUIDE.md` is a walkthrough written for the agent that will use them.
+
+## Region constraints (obstacles)
+
+    {"kind": "keepout", "layers": "all",              "x": [150, 350], "y": [0, 500]}
+    {"kind": "locked",  "layers": ["metal1","poly"],  "bbox": [x1, y1, x2, y2], "mode": "enforce"}
+
+* `keepout`: no geometry on the listed layers may overlap the region.
+* `locked`: geometry on the listed layers inside the region is frozen as it
+  was when the constraint was added; adding, changing or deleting is refused,
+  and DRC compares against a stored snapshot.
+* `mode: notify` (default) lets a keep-out edit through with a warning and
+  reports it in DRC, so you can measure whether an agent avoids obstacles.
+  `mode: enforce` rejects the edit.
+
+Add them from a file (`--constraints`), the CLI (`virtmock constrain`), the
+MCP tool `constraint_add`, or Python (`Layout.add_constraint`).
+
+## Is Verilog-to-schematic automated?
+
+Yes. Logic synthesis and technology mapping are a solved, deterministic
+problem, so Yosys does it: the result is correct by construction and
+repeatable, which an LLM cannot promise. Agents can still edit the schematic
+(`schematic_edit`) or build one from scratch, including primitive transistors
+for full-custom work.
+
+## How faithful is the DRC?
+
+Read `docs/LIMITATIONS.md` before relying on it. In short: rule values and
+layers come straight from the constraint groups of the Virtuoso `.tf`, each
+rule type has a documented geometric interpretation, and rules that are not
+understood are listed in every report under `unsupported_rules`. It has not
+been compared against a real Virtuoso or sign-off run, and sign-off decks
+(Calibre, PVS, Assura) contain rules a tech file does not.
+
+## Layout of this repository
+
+    src/virtmock/      the package (see HANDOFF.md for a module map)
+    pdks/freepdk45/    bundled PDK + pdk.toml + licences
+    examples/          Verilog examples, constraint file
+    tests/             pytest suite, miniature test PDK
+    docs/              PDK_GUIDE, AGENT_GUIDE, LIMITATIONS
+    HANDOFF.md         project state, decisions, next steps (start here to continue the work)
+    THIRD_PARTY.md     where the bundled files came from and their licences

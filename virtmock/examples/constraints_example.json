@@ -1,0 +1,8 @@
+{
+  "constraints": [
+    {"kind": "keepout", "layers": "all", "x": [2.0, 3.5], "y": [2.0, 5.0], "mode": "notify",
+     "note": "reserved for an analog block: nothing may be drawn here"},
+    {"kind": "keepout", "layers": ["metal3"], "bbox": [0.0, 6.0, 8.0, 7.0],
+     "note": "metal3 channel reserved for a bus"}
+  ]
+}
