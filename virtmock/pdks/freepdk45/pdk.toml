@@ -29,7 +29,7 @@ dont_use   = ["ANTENNA_X1", "FILLCELL_*"]
 [routing]
 # Layers used by the built-in helper router, bottom to top.  Pitch comes
 # from the .tf routingGrids section; direction from routingDirections.
-layers = ["metal2", "metal3"]
+layers = ["metal2", "metal3", "metal4", "metal5"]
 pin_layer = "metal1"
 track_offset = 0.095         # offset of the first track from the layout origin
 

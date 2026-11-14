@@ -1,0 +1,98 @@
+"""Verilog -> schematic using Yosys (conventional logic synthesis).
+
+Uses a native `yosys` binary if one is on PATH, otherwise the pip-installed
+WebAssembly build (yowasp-yosys).  The design is flattened and mapped onto
+the PDK's Liberty library; the result is a Schematic of library cells.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .pdk import Pdk
+from .schematic import Schematic
+
+
+class SynthError(Exception):
+    pass
+
+
+def _run_yosys(script: Path, cwd: Path) -> str:
+    exe = shutil.which("yosys")
+    cmd = [exe, "-q", "-s", script.name] if exe else \
+        [sys.executable, "-c", "import sys,yowasp_yosys; sys.exit(yowasp_yosys.run_yosys(sys.argv[1:]))",
+         "-q", "-s", script.name]
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    log = (p.stdout + p.stderr).strip()
+    if p.returncode != 0:
+        raise SynthError(f"yosys failed:\n{log[-3000:]}")
+    return log
+
+
+def synthesize(pdk: Pdk, verilog: str | Path, top: str, is_source_text: bool = False,
+               extra_passes: list[str] | None = None) -> Schematic:
+    if pdk.liberty is None:
+        raise SynthError("PDK has no liberty file ([files].liberty in pdk.toml)")
+    with tempfile.TemporaryDirectory() as td:
+        tdp = Path(td)
+        if is_source_text:
+            (tdp / "design.v").write_text(str(verilog))
+            src_name = "<inline>"
+        else:
+            vp = Path(verilog)
+            if not vp.exists():
+                raise SynthError(f"verilog file not found: {vp}")
+            shutil.copy(vp, tdp / "design.v")
+            src_name = str(vp)
+        shutil.copy(pdk.liberty, tdp / "cells.lib")
+        dont = " ".join(f"-dont_use {c}" for c in pdk.stdcell.get("dont_use", []))
+        hi, lo = pdk.stdcell.get("tie_high"), pdk.stdcell.get("tie_low")
+        s = ["read_verilog -sv design.v", f"hierarchy -check -top {top}", f"synth -top {top} -flatten",
+             f"dfflibmap -liberty cells.lib {dont}", f"abc -liberty cells.lib {dont}"]
+        if hi and lo:
+            s.append(f"hilomap -hicell {hi[0]} {hi[1]} -locell {lo[0]} {lo[1]}")
+        s += (extra_passes or []) + ["opt_clean -purge", "write_json out.json"]
+        (tdp / "synth.ys").write_text("\n".join(s) + "\n")
+        _run_yosys(tdp / "synth.ys", tdp)
+        data = json.loads((tdp / "out.json").read_text())
+    if top not in data["modules"]:
+        raise SynthError(f"top module '{top}' not produced; modules: {list(data['modules'])}")
+    return schematic_from_yosys(pdk, data["modules"][top], top, {"verilog": src_name, "script": s})
+
+
+def schematic_from_yosys(pdk: Pdk, mod: dict, top: str, source: dict | None = None) -> Schematic:
+    sch = Schematic(pdk, top)
+    sch.source = source or {}
+    bitname: dict = {}
+    for pname, p in mod["ports"].items():
+        wide = len(p["bits"]) > 1
+        for k, b in enumerate(p["bits"]):
+            name = f"{pname}[{k + p.get('offset', 0)}]" if wide else pname
+            if isinstance(b, str):
+                raise SynthError(f"port bit {name} is tied to constant {b}; not supported without tie cells")
+            bitname.setdefault(b, name)
+            sch.add_port(name, p["direction"], bitname[b])
+    for nname, n in sorted(mod.get("netnames", {}).items()):
+        if n.get("hide_name"):
+            continue
+        wide = len(n["bits"]) > 1
+        for k, b in enumerate(n["bits"]):
+            if not isinstance(b, str):
+                bitname.setdefault(b, f"{nname}[{k}]" if wide else nname)
+    unmapped = sorted({c["type"] for c in mod["cells"].values() if c["type"] not in pdk.lef.macros})
+    if unmapped:
+        raise SynthError(f"synthesis left cells that are not in the library: {unmapped}")
+    order = sorted(mod["cells"].items(), key=lambda kv: (kv[1]["type"], kv[0]))
+    for k, (cname, c) in enumerate(order, 1):
+        conns = {}
+        for pin, bits in c["connections"].items():
+            b = bits[0]
+            if isinstance(b, str):
+                raise SynthError(f"cell {cname} pin {pin} tied to constant '{b}' (no tie cells configured)")
+            conns[pin] = bitname.setdefault(b, f"n{b}")
+        sch.add_instance(f"U{k}", c["type"], conns)
+    return sch
