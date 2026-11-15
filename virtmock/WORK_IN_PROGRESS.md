@@ -65,6 +65,14 @@ The agent's complaints, and what is being changed for each (tick when committed)
       and the `layout_add_shapes` description.
 * [x] F8 (bridge only) `virtmock tools` listed names without parameters. -> show the signature.
 
+## Run 2 (step 4, in progress)
+
+Task `t5_freeform_inverter` (draw NMOS + PMOS from polygons, transistor-level LVS), Sonnet, medium effort,
+cap of about 80 calls, workspace `/tmp/agent_ws5`, agent directory `/home/claude/agent_run/t5`.
+Reference solution for comparison: `tests/test_tasks.py`. Small fix made while preparing it:
+`design_status` now has an `lvs` entry ("nothing to compare yet: the layout is empty") instead of no entry.
+Findings will be listed here as G1, G2, ... before they are fixed.
+
 ## Log
 
 (newest first; one line per step with the commit that contains it)

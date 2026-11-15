@@ -600,6 +600,11 @@ class Session:
         if v is not None:
             v.pop("errors", None)
             out["lvs"] = v
+        elif has_sch:                   # say why there is no verdict instead of leaving the key out
+            s = self.sch(design)
+            out["lvs"] = {"level": "transistor" if s.devices else "cell", "match": False,
+                          "note": "nothing to compare yet: " + ("the layout is empty" if not l.objects else
+                                                                "no schematic instance is placed")}
         out["done"] = bool(out["drc"]["clean"] and out.get("lvs", {}).get("match"))
         return out
 
