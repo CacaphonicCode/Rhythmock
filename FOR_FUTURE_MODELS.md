@@ -342,6 +342,9 @@ Each of these has happened in this project or nearly happened.
 * **Asking the owner to choose between technical options.**
 * **Giving bash commands for the VM.** It is csh: `set R = ...`, not `R=...`;
   no `$(...)`; redirect stderr with `>&`.
+  Hide permission errors with `|& grep -v 'Permission denied'`. To put a
+  script on the PATH: `~/bin`, `chmod +x`, `set path = ( $HOME/bin $path )`
+  at the end of `~/.cshrc`, then `source ~/.cshrc` and `rehash`.
 * **Assuming a Virtuoso or Calibre detail.** You have no access to those
   programs. Say "this is the usual menu name; I could not check it on your
   version".
