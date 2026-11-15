@@ -115,8 +115,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
     goes only inside the zip**, never as a separate file sent to the owner
     (the owner's explicit wish). Documents written for the owner
     (`OWNER_GUIDE.md`, `FILES_TO_COLLECT.md`) may also be sent on their own.
-13. **Do not change `kit_summary.py`, the file-transfer helper or
-    the sweep helper unless the owner asks.** They run on the
+13. **Do not change `kit_summary.py` unless the owner asks.** It runs on the
     university machine, where a mistake costs the owner a lot of time. The
     one planned change is written out in `REMINDERS.md`.
 14. **Agents used for testing:** standard models (Sonnet, Haiku, Opus) at
@@ -186,7 +185,8 @@ project (a list of "open" items that were long finished).
   itself cannot run there. Commands for the VM must be csh, and scripts for
   it must use only the standard library and Python 3.6 syntax. The owner
   pastes scripts into `nano` (not `vim`) and copies out with Ctrl+Shift+C.
-  Files travel with the file-transfer helper (`HelperUtilities/`), which turns them into
+  Files travel with the file-transfer helper (its own repository,
+  cloned next to this one), which turns them into
   pasteable text.
 * **The owner's PC**: Windows with **WSL Ubuntu**; Python 3, git and csh
   there; Windows itself has no Python. virtmock is developed and run in WSL.
