@@ -7,7 +7,13 @@ moves to `HANDOFF.md` (state) and the git history (what and why).
 
 Order of reading for a newcomer: `RESTART_GUIDE.md`, `HANDOFF.md`, this file.
 
-## Current goal (started 2026-11-15, after v0.7.0): documentation for the owner and for the models that follow
+## Status: nothing is half-finished (2026-11-15, v0.7.0 + documentation)
+
+All goals recorded below are complete and committed. **What to do next is in `docs/BACKLOG.md`.**
+Pick an item, write its goal and plan at the top of this file, commit that, then start. The rules
+for working on this project are in `../FOR_FUTURE_MODELS.md` (restart kit's top folder).
+
+## Finished goal (2026-11-15): documentation for the owner and for the models that follow
 
 **Why.** The owner said plainly that they do not understand most of what has been asked of them or
 reported to them, and that the models continuing this work will be less capable. They asked for
@@ -23,7 +29,7 @@ models on developing and supervising the project. No code changes are planned.
 3. [x] `FOR_FUTURE_MODELS.md`: rules, reading order, session checklists, how to supervise, known ways to
        go wrong. `CLAUDE.md` / `AGENTS.md` (both levels) point to it.
 4. [x] Remove statements in `START_HERE.md` that are no longer true; list the new documents there.
-5. [ ] Zip, verify, send.
+5. [x] Zip (`make_zip.sh`), verify from a clean extract, send.
 
 ## Finished goal (2026-11-15, v0.7.0): make every remaining task finishable by a less capable model
 
@@ -170,7 +176,8 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
   uncommitted state, excludes pdks/private/, kit_export/, kit_manual/, via_export/ and checks the zip;
   tested with decoy private files); CLAUDE.md/AGENTS.md at both levels point to FOR_FUTURE_MODELS.md;
   START_HERE/REMINDERS stale statements fixed; RESTART_GUIDE start prompt; BACKLOG A3 cross-reference
-  and the library-cell observation. Step 5 (zip) next.
+  and the library-cell observation.
+* 2026-11-15: step 5 done: zip built with make_zip.sh, verified from a clean extract, sent.
 * 2026-11-15: documentation goal written down (see top). Nothing of it started.
 * 2026-11-15: steps 1, 5, 6 done: `docs/BACKLOG.md` (replaces the old lists in HANDOFF and RESTART_GUIDE),
   `task prepare-run`, bulk = "extract" tested (works; placer does not insert tap cells: BACKLOG A6).
