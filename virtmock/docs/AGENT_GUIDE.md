@@ -53,6 +53,22 @@ connectivity always comes from the geometry.
 If the helper tools `auto_place`, `add_power_straps`, `auto_route` are
 present you may use them and then repair what they report as failed.
 
+## Things earlier agents tripped over
+
+* Every design tool takes `design`. An unknown argument name is an error.
+* `pdk_rules(layer="metal2")` is short; the unfiltered list is long. It shows
+  the tech-file rules and the rule-deck rules; a layout has to pass both.
+* A via's own metal pad can be narrower than the minimum width of its layer.
+  `pdk_via_defs` and the answer of `layout_add_shapes` carry a `hint` with the
+  enclosure to use, or cover the whole pad with wire. A path reaches only
+  `width/2` beyond its last point.
+* A pin's `bbox` is a bounding box. For L- or U-shaped pins use `rects` or
+  `anchor` to find a spot that is really on the pin.
+* Labels go on the layer of the shape they name (pin layer + `anchor`).
+* Every contact or via cut must lie completely inside the layers it connects.
+* Full custom: `pdk_info` -> `devices` says how a transistor is recognised.
+* One defect is usually listed twice in `run_drc` (tech file and deck).
+
 ## Reading the reports
 
 * Rules named `<deck>:<rule>` (for example `FreePDK45:METAL1.4`) come from a

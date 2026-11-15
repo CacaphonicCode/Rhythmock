@@ -7,11 +7,21 @@ moves to `HANDOFF.md` (state) and the git history (what and why).
 
 Order of reading for a newcomer: `RESTART_GUIDE.md`, `HANDOFF.md`, this file.
 
-## Current goal (started 2026-11-15): first runs of a real AI agent against the MCP server
+## Status: nothing is half-finished (2026-11-15, v0.6.0)
+
+The goal below (first runs of real AI agents against the MCP server) is **complete**: all six steps are
+ticked, the tests pass (89), everything is committed. The summary is in `HANDOFF.md`, section "Agent runs".
+This file is kept as the record of how the runs were done and as the template for the next goal:
+write the goal and plan here first, tick as you go, move the result to `HANDOFF.md` at the end.
+
+Sensible next goals (none started): an agent run on a larger task (t2-t4); a run through a native MCP
+client; the real-kit items listed in `HANDOFF.md` under "Things worth doing next".
+
+## Finished goal (2026-11-15): first runs of a real AI agent against the MCP server
 
 **Why.** Everything so far was tested with scripted clients. No language-model
-agent has used the tools, so the tool descriptions, error messages and
-`docs/AGENT_GUIDE.md` are untuned. The owner wants to know that the
+agent had used the tools, so the tool descriptions, error messages and
+`docs/AGENT_GUIDE.md` were untuned. The owner wants to know that the
 **software works** when an agent drives it. This is not a test of the models:
 when an agent stumbles, the question is always "what in our tool output or
 documentation misled it, or what is broken?", and the fix goes into virtmock.
@@ -23,15 +33,13 @@ documentation misled it, or what is broken?", and the fix goes into virtmock.
 
 **Plan.**
 1. [x] Command-line bridge to a running server: `virtmock call <tool> '<json args>' --url ...` and
-       `virtmock tools --url ...` (an MCP client over HTTP). Needed because a sub-agent in this
-       sandbox cannot attach an MCP server natively; it also is a useful scripting tool. Test it.
-2. [x] Run 1: task `t1_connect_two_cells`, server started with `--no-auto --freeze-constraints`,
-       agent = Sonnet, medium effort, at most about 60 tool calls, told to use only the bridge.
-3. [x] Read its report and `activity.jsonl`; list every point where the software misled it or failed;
-       fix those (tool docs, error texts, AGENT_GUIDE, bugs); add tests where a bug was found.
-4. [x] Run 2 and its fix list G0-G8: task `t5_freeform_inverter` (full custom), same conditions; same analysis and fixes.
-5. [x] Run 3: Haiku on a new small obstacle task (t1b). Its fix list H1-H7 is in the section below.
-6. [ ] Record the outcome (scores, calls, what was changed) in `HANDOFF.md`, update docs, commit, send the zip.
+       `virtmock tools --url ...` (an MCP client over HTTP). Needed because a sub-agent in the development
+       sandbox cannot attach an MCP server natively; it also is a useful scripting tool.
+2. [x] Run 1: task `t1_connect_two_cells`, server with `--no-auto --freeze-constraints`, Sonnet, medium effort.
+3. [x] Read its report and `activity.jsonl`; fix what misled it (F1-F8 below); tests.
+4. [x] Run 2: task `t5_freeform_inverter` (full custom), same conditions; fixes G0-G8 below.
+5. [x] Run 3: Haiku on a new small obstacle task (t1b); fixes H1-H7 below.
+6. [x] Outcome recorded in `HANDOFF.md`, docs updated, version 0.6.0, committed, zip sent.
 
 **How to reproduce a run by hand.**
 
@@ -109,6 +117,7 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: step 6 done: HANDOFF.md ("Agent runs"), README, AGENT_GUIDE, RESTART_GUIDE updated, v0.6.0.
 * 2026-11-15: run 3 (Haiku, obstacle task t1b) done=true; H1-H7 fixed; 89 tests pass. Next: step 6
   (HANDOFF/README/AGENT_GUIDE, version 0.6.0, zip).
 * 2026-11-15: G0-G8 fixed, 88 tests pass. G6 only partly: deck violations now name their layers, but the

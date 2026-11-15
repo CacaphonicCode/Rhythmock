@@ -95,7 +95,7 @@ The exported GDS also opens in KLayout or Virtuoso if you prefer those.
     virtmock-mcp --workspace ws --no-auto --freeze-constraints --ui-port 8800
     virtmock --workspace ws score t3_route_counter_obstacles           # after the agent has finished
 
-`tasks/` holds five graded starting points, from connecting two placed cells
+`tasks/` holds six graded starting points, from connecting two placed cells
 to drawing an inverter from individual transistors with no library cells.
 Each has a solution in `tests/test_tasks.py`, so every task is known to be
 solvable. `TASK.md` is the text to hand to the agent. Every tool call made
@@ -169,6 +169,23 @@ Notes:
   standard-cell library plus rectangles, polygons and labels (vias are
   written as their shapes). It was generated from the documented `db*`
   functions but has not been run in Virtuoso.
+
+Three such runs were made with Claude Sonnet and Haiku (connect two cells;
+the same around a keep-out; draw an inverter from polygons). All three finished
+in 9 to 14 tool calls; their records are in `examples/agent_runs/`, and what
+they revealed about the software, including one hole in the DRC, is in
+`HANDOFF.md` under "Agent runs".
+
+An agent that cannot attach an MCP server itself (or a shell script) can use
+the same tools through a running HTTP server:
+
+    virtmock-mcp --workspace ws --no-auto --transport streamable-http --port 8765 &
+    virtmock tools --url http://127.0.0.1:8765/mcp                  # usage notes and tool list
+    virtmock tools run_drc --url ...                                # one tool in full
+    virtmock call design_status '{"design": "t1_connect_two_cells"}' --url ...
+
+(`VIRTMOCK_URL` can replace `--url`; arguments may be `@file.json`; pictures
+are saved to `--out-dir`.)
 
 ## MCP server
 

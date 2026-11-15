@@ -16,9 +16,9 @@ A mock Python environment that
    only with standard cells;
 6. ships as one zip from which a new agent can continue.
 
-## State (v0.5.0): all of the above works
+## State (v0.6.0): all of the above works
 
-Verified by `pytest` (73 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:
+Verified by `pytest` (89 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:
 
 | design | cells | transistors | result of `virtmock flow` |
 |---|---|---|---|
@@ -29,6 +29,52 @@ Verified by `pytest` (73 tests, Python 3.10 and 3.13, with ngspice, klayout and 
 
 Transistor-level LVS matches on all of them. The MCP server was exercised
 with the official Python client over stdio with SDK 2.3.0 and 1.30.0.
+
+Added in v0.6.0 (first runs of real AI agents; details in the next section):
+
+* `virtmock tools` / `virtmock call` (`client.py`): command-line client of a
+  running server over HTTP, for agents and scripts that cannot attach an MCP
+  server natively.
+* DRC: every cut must be covered by the layers it connects (`cutNotCovered`),
+  and an enclosure value of 0 means "inside". Found by an agent's layout.
+* Tool answers are compact JSON text; argument errors say how to call the tool;
+  `pdk_rules` lists the deck rules; `pdk_info` explains device recognition;
+  vias report their pads; a sixth task (`t1b`, obstacle between two pins).
+
+## Agent runs (2026-11-15)
+
+Purpose: check that the **software** works when a language model drives it,
+not to rate the models. Each agent got only `TASK.md` and a wrapper around
+`virtmock tools` / `virtmock call` (so: the server's usage notes, the tool
+descriptions and the tool answers; no source code, no docs). Server flags
+`--no-auto --freeze-constraints`. Results were verified with `virtmock score`
+and, for the inverter, by simulation and by looking at the picture.
+
+| run | task | model, effort | outcome | logged calls |
+|---|---|---|---|---|
+| 1 | `t1_connect_two_cells` | Sonnet, medium | done | 11 |
+| 2 | `t5_freeform_inverter` (full custom) | Sonnet, medium | reported done, LVS and simulation right, **but two contacts were half outside metal1 and DRC had not noticed** | 9 |
+| 3 | `t1b_connect_two_cells_obstacle` | Haiku, medium | done, route over the keep-out on metal3 | 14 |
+
+Records: `examples/agent_runs/` (call logs, layouts, pictures). What each run
+changed in the software is listed as F1-F8, G0-G8 and H1-H7 in the three
+commits after `eec4650` and pinned by `tests/test_agent_feedback.py` and
+`tests/test_client_http.py`. The important ones:
+
+* **G0, a hole in the checker.** `minEnclosure(metal1 contact) 0.0` was read as
+  "no check", and the open deck has no "contact inside metal1" rule. Fixed
+  (see above). Lesson: an agent's "done" is only as good as the checks; look at
+  the picture of anything an agent declares finished.
+* A misspelt design name used to be answered with an empty, "DRC clean" layout.
+* With MCP SDK 2.x the server ignored `--port` (listened on 8000).
+* Answers were pretty-printed with one number per line and got cut off in the
+  agent's context; a missing argument produced validation-library text.
+
+Not yet tried: the larger tasks (t2-t4: place and route 4 to 16 cells by
+hand), which need many more calls; a native MCP client (Claude Code with
+`claude mcp add`) instead of the bridge; models other than Claude.
+
+To repeat a run: `WORK_IN_PROGRESS.md`, section "How to reproduce a run by hand".
 
 Added in v0.5.0 (refinement pass):
 
@@ -134,9 +180,8 @@ Added in v0.2.0 on the user's request:
 Not done / not verified:
 
 * No comparison against real Cadence or Calibre results (no licence here).
-* No LLM agent has driven the server yet; only scripted clients
-  (`tests/test_mcp.py`, `tests/test_flow.py::test_manual_agent_style_layout`).
-  Tool descriptions and `docs/AGENT_GUIDE.md` are therefore untuned.
+* Three short runs of real agents were made (section "Agent runs"); the larger tasks
+  (t2-t4) have not been tried with an agent.
 * Only the FreePDK45 tech file and the hand-written `tests/data/minipdk/mini.tf`
   have been parsed. A commercial `.tf` will contain constraint kinds that end
   up in `unsupported_rules`; that list is the to-do list for a new kit.
@@ -191,7 +236,9 @@ Not done / not verified:
 | `interop.py` | GDSII/OASIS import and export, SKILL export, instance-name matching |
 | `ui.py` | local web UI (stdlib HTTP server + one HTML page) |
 | `api.py` | `Session`: every user-facing operation, returns plain dicts, persists to the workspace |
-| `server.py` | registers the functions of `tools.py` with the MCP SDK |
+| `server.py` | registers the functions of `tools.py` with the MCP SDK; answers as compact JSON text; checks argument names before the SDK does (`_guard_arguments`) and logs every call |
+| `client.py` | `virtmock tools` / `virtmock call`: MCP client over HTTP for shells and for agents without native MCP |
+| `jsonfmt.py` | `compact()`: JSON with short lists and objects on one line |
 | `cli.py` | `virtmock` command |
 
 To add a tool: add a method to `Session` in `api.py` and a wrapper in `tools.py`;
@@ -228,7 +275,7 @@ Real-kit items (see the restart kit's `START_HERE.md` and `kit_data/<confidentia
 
 1. Run a real agent on the tasks in `tasks/` (setup, score and the activity log
    exist now) and tune tool descriptions and `docs/AGENT_GUIDE.md` from what it
-   gets wrong. No LLM agent has used the server yet.
+   gets wrong. Done for t1, t1b and t5 (section "Agent runs"); t2-t4 are open.
 2. Try a commercial or Cadence GPDK `.tf` and work through `unsupported_rules`
    (likely: `minNumCut`, `minViaSpacing`, `minEndOfLineSpacing`, `minStep`,
    `viaStackingLimits`, one-/two-dimensional tables with other indices, antenna).

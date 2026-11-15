@@ -174,7 +174,7 @@ Not verified, in rough order of risk:
 1. Agreement of DRC and LVS with real Cadence or Calibre results. Never compared.
 2. Any technology file other than FreePDK45 and the synthetic `mini.tf`. A commercial file will use constructs the parser or checker has not seen.
 3. The SKILL export has never been loaded in Virtuoso. No file written by Virtuoso has been imported.
-4. No LLM agent has used the MCP tools; descriptions are untuned.
+4. Real agents have only done the three small tasks (HANDOFF.md, "Agent runs"); the larger tasks t2-t4 are untried.
 5. Native Windows and macOS.
 6. The web UI's mouse interaction (only a screenshot and its HTTP endpoints were checked).
 
