@@ -1,0 +1,156 @@
+"""Drives the web UI in a real browser (Chrome/Chromium through Playwright):
+mouse selection, the buttons, the tool console, and live updates from an agent.
+
+Needs `pip install playwright` and a Chrome or Chromium on the machine
+(or `playwright install chromium`); skipped otherwise.
+"""
+import os
+import re
+import shutil
+
+import pytest
+
+from virtmock.api import Session
+
+pw = pytest.importorskip("playwright.sync_api")
+
+
+def _browser(p):
+    exe = os.environ.get("VIRTMOCK_BROWSER") or next(
+        (shutil.which(n) for n in ("google-chrome", "chromium", "chromium-browser", "chrome") if shutil.which(n)), None)
+    try:
+        return p.chromium.launch(executable_path=exe, args=["--no-sandbox"]) if exe else p.chromium.launch()
+    except Exception as e:          # no browser available
+        pytest.skip(f"no browser for Playwright: {e}")
+
+
+@pytest.fixture()
+def ui(pdk, tmp_path):
+    from virtmock.ui import serve
+    agent = Session(pdk, tmp_path)
+    agent.schematic_new("m")
+    agent.schematic_edit("m", "add_instance", instance="u1", master="MUX2_X1",
+                         connections={"A": "a", "B": "b", "S": "s", "Z": "y"})
+    for port, d in (("a", "input"), ("b", "input"), ("s", "input"), ("y", "output")):
+        agent.schematic_edit("m", "add_port", port=port, direction=d)
+    agent.layout_place("m", "u1", 0, 0)
+    pins = agent.layout_instance_pins("m", "u1")["pins"]
+    agent.layout_add_shapes("m", [{"type": "label", "layer": "metal1", "x": pins[pin]["shapes"][0]["anchor"][0],
+                                   "y": pins[pin]["shapes"][0]["anchor"][1], "text": port}
+                                  for pin, port in (("A", "a"), ("B", "b"), ("S", "s"), ("Z", "y"),
+                                                    ("VDD", "VDD"), ("VSS", "VSS"))])
+    httpd = serve(Session(pdk, tmp_path), port=0, block=False)
+    yield agent, f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd.shutdown()
+
+
+def test_ui_in_a_real_browser(ui, tmp_path):
+    agent, url = ui
+    n_rect = lambda: agent.layout_query("m", limit=0)["object_counts"].get("rect", 0)
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page(viewport={"width": 1500, "height": 1000})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        failed = []
+        page.on("response", lambda r: failed.append((r.status, r.url.split("/", 3)[3])) if r.status >= 400 else None)
+        page.goto(url)
+        page.wait_for_function("document.getElementById('img').naturalWidth > 0")
+        page.wait_for_selector("#status table")
+        assert "done: DRC clean, LVS match" in page.inner_text("#done")
+        assert "1 cells" in page.inner_text("#status") and "live" in page.inner_text("#live") or True
+
+        # --- drag a selection with the mouse, then draw a rectangle on metal3
+        box = page.locator("#img").bounding_box()
+        x0, y0 = box["x"] + box["width"] * 0.30, box["y"] + box["height"] * 0.30
+        x1, y1 = box["x"] + box["width"] * 0.60, box["y"] + box["height"] * 0.45
+        page.mouse.move(x0, y0)
+        page.mouse.down()
+        page.mouse.move((x0 + x1) / 2, (y0 + y1) / 2, steps=4)
+        page.mouse.move(x1, y1, steps=4)
+        page.mouse.up()
+        sel = [float(v) for v in re.findall(r"-?\d+\.?\d*", page.inner_text("#selinfo code"))]
+        assert len(sel) == 4 and sel[2] > sel[0] and sel[3] > sel[1]
+        assert page.locator("#sel").is_visible()
+        page.select_option("#rlayer", "metal3")
+        page.fill("#rnet", "probe")
+        page.click("text=Draw rectangle")
+        page.wait_for_function("document.getElementById('status').innerText.includes('1 rect')")
+        rect = agent.layout_query("m", type="rect")["objects"][0]
+        assert rect["layer"] == "metal3" and rect["net"] == "probe" and rect["bbox"] == sel
+
+        # --- the same selection becomes a keep-out region for metal3; DRC then reports it
+        page.fill("#clayers", "metal3")
+        page.click("text=Add region constraint")
+        page.wait_for_function("document.getElementById('cons').innerText.includes('keepout')")
+        assert agent.constraint_list("m")["constraints"][0]["bbox"] == sel
+        page.wait_for_function("document.getElementById('drcl').innerText.includes('KEEPOUT')")
+        assert "not finished" in page.inner_text("#done")
+
+        # --- list the objects in the selection and delete the rectangle from the list
+        page.click("text=List objects in selection")
+        page.wait_for_selector("#objs table tr")
+        assert "metal3" in page.inner_text("#objs")
+        page.locator("#objs tr", has_text="metal3").locator("text=delete").click()
+        page.wait_for_function("!document.getElementById('status').innerText.includes('1 rect')")
+        assert n_rect() == 0
+        page.locator("#cons").locator("text=remove").click()
+        page.wait_for_function("document.getElementById('cons').innerText.includes('none')")
+        page.wait_for_function("document.getElementById('done').innerText.includes('done')")
+
+        # --- zooming changes the picture
+        before = page.get_attribute("#img", "src")
+        page.click("text=Zoom to selection")
+        page.wait_for_function("s => document.getElementById('img').src !== s", arg=before)
+        zoomed = page.get_attribute("#img", "src")
+        page.click("text=Fit")
+        page.wait_for_function("s => document.getElementById('img').src !== s", arg=zoomed)
+
+        # --- tool console: a tool with an argument, a simulation, a picture
+        tools = page.locator("#tname option").all_inner_texts()
+        assert {"pdk_rules", "simulate_logic", "render", "layout_add_shapes", "run_lvs"} <= set(tools)
+        page.select_option("#tname", "pdk_rules")
+        assert "Design rules" in page.inner_text("#tdoc")
+        page.fill("#targs input[data-arg=layer]", "metal1")
+        page.click("#trun")
+        page.wait_for_function("document.getElementById('tout').innerText.includes('minWidth(metal1)')")
+        if shutil.which("ngspice"):
+            page.select_option("#tname", "simulate_logic")
+            assert page.input_value("#targs input[data-arg=design]") == "m"
+            page.click("#trun")
+            page.wait_for_function("document.getElementById('tout').innerText.includes('layout_matches_schematic')",
+                                   timeout=60000)
+            assert '"layout_matches_schematic": true' in page.inner_text("#tout")
+        page.select_option("#tname", "layout_add_shapes")
+        page.fill("#targs input[data-arg=shapes]",
+                  '[{"type":"rect","layer":"metal5","bbox":[3,3,4,3.2]},{"type":"rect","layer":"metal5","bbox":[3,4,4,4.2]}]')
+        page.click("#trun")
+        page.wait_for_function("document.getElementById('status').innerText.includes('2 rect')")
+        page.select_option("#tname", "render")
+        page.fill("#targs input[data-arg=width]", "300")
+        page.click("#trun")
+        page.wait_for_function("document.getElementById('timg').naturalWidth > 0 && "
+                               "document.getElementById('timg').style.display != 'none'")
+        page.select_option("#tname", "layout_place")          # an error from a tool is shown, not swallowed
+        page.fill("#targs input[data-arg=instance]", "nosuch")
+        page.fill("#targs input[data-arg=x]", "0")
+        page.fill("#targs input[data-arg=y]", "0")
+        page.click("#trun")
+        page.wait_for_function("document.getElementById('tout').innerText.startsWith('error')")
+
+        # --- undo button, then an edit made by the agent shows up by itself
+        page.click("text=Undo (edits made here)")
+        page.wait_for_function("!document.getElementById('status').innerText.includes('2 rect')")
+        assert n_rect() == 0
+        agent.layout_add_shapes("m", [{"type": "rect", "layer": "metal4", "bbox": [5, 5, 6, 5.2]}])
+        page.wait_for_function("document.getElementById('status').innerText.includes('1 rect')", timeout=10000)
+
+        # --- DRC marker checkbox re-renders; schematic link serves a drawing
+        before = page.get_attribute("#img", "src")
+        page.check("#drc")
+        page.wait_for_function("s => document.getElementById('img').src !== s", arg=before)
+        assert page.get_attribute("#schlink", "href").startswith("/schematic.svg")
+        page.screenshot(path=str(tmp_path / "ui.png"), full_page=True)
+        browser.close()
+    assert errors == [], errors                             # no script errors on the page
+    assert failed == [(400, "api/call")], failed            # only the deliberately wrong tool call

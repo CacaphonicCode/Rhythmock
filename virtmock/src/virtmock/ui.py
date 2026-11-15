@@ -89,6 +89,8 @@ def make_handler(S: Session, lock: threading.Lock):
             try:
                 if u.path == "/":
                     return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
+                if u.path == "/favicon.ico":
+                    return self._send(204, b"", "image/x-icon")
                 with lock:
                     if u.path == "/api/designs":
                         return self._json({**S.list_designs(), "pdk": S.pdk.name})
@@ -238,7 +240,7 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
  <h3>DRC</h3><div id="drcl"></div>
  <h3>LVS</h3><div id="lvsl"></div>
  <h3>All tools (same set as the MCP server)</h3>
- <div class="row"><select id="tname" onchange="pickTool()"></select><button onclick="runTool()">Run</button></div>
+ <div class="row"><select id="tname" onchange="pickTool()"></select><button id="trun" onclick="runTool()">Run</button></div>
  <div id="tdoc" class="muted" style="white-space:pre-wrap"></div>
  <div id="targs"></div>
  <img id="timg" style="max-width:100%;display:none">
