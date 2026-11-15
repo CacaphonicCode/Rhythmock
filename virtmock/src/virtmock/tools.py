@@ -54,27 +54,34 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
     @tool
     def pdk_info() -> dict:
         """Overview of the loaded PDK: drawable layers, layer functions, routing
-        directions and grids, via definitions, standard-cell site, config."""
+        directions and grids, via definitions, standard-cell site, config, and
+        `devices`: how hand-drawn transistors (and other devices) are recognised
+        by transistor-level LVS - which layers make a device, how W and L are
+        measured, how the bulk is treated."""
         return S.pdk_info()
 
     @tool
     def pdk_rules(layer: str | None = None, detail: bool = False) -> dict:
-        """Design rules from the Virtuoso tech file constraint groups, one per line as
-        {"id": "minSpacing(metal1)", "value": 0.065}. Give `layer` (e.g. "metal2") to get
-        only the rules that mention it - the full list is long. detail=true adds each
-        rule's constraint group and section and a text on how every rule kind is checked."""
+        """Everything DRC checks. `rules`: the Virtuoso tech file constraints, one per
+        line as {"id": "minSpacing(metal1)", "value": 0.065}. `deck_rules`: the rules of
+        the PDK's rule deck (id and text), checked in addition - a layout must pass both.
+        Give `layer` (e.g. "metal2") to get only the rules that mention it; the full list
+        is long. detail=true adds each rule's constraint group and section and a text on
+        how every rule kind is checked."""
         return S.pdk_rules(layer, detail)
 
     @tool
-    def pdk_via_defs() -> dict:
+    def pdk_via_defs(layer: str | None = None) -> dict:
         """Vias that can be placed with layout_add_shapes type="via".
         `via_defs`: standard vias of the tech file (cut size and spacing, default metal
         enclosures enc1/enc2 = [x, y], rows/cols selectable); `pads` is the size of the
         metal pads of a 1x1 via and `hint` says when a default pad is narrower than the
         layer's minimum width. `fixed_via_defs`: fixed-geometry vias with their shapes
         relative to the via origin. `not_placeable`: vias the tech file names but whose
-        geometry is not part of the PDK files."""
-        return S.pdk_via_defs()
+        geometry is not part of the PDK files. Give `layer` (e.g. "contact" or "metal1")
+        to list only the vias that touch it. A via is only a shorthand for rectangles on
+        its layers; drawing those yourself is equivalent."""
+        return S.pdk_via_defs(layer)
 
     @tool
     def pdk_list_cells(pattern: str = "*") -> dict:

@@ -96,3 +96,64 @@ def test_f6_non_rectangular_pins_come_with_rectangles(S):
 def test_f7_usage_notes_say_where_labels_go():
     from virtmock.server import INSTRUCTIONS
     assert "on the layer of that shape" in INSTRUCTIONS and "takes `design`" in INSTRUCTIONS
+
+
+# ---------------------------------------------------------------- second run (full-custom inverter)
+
+def test_g0_the_inverter_that_passed_wrongly_now_fails_on_its_contacts(tmp_path):
+    """The agent's layout (kept in examples/agent_runs/) has two contacts half outside
+    metal1. LVS and simulation are fine with that; DRC must not be."""
+    import shutil
+    s = Session("pdks/freepdk45", tmp_path / "ws")
+    tasks.setup(s, "t5_freeform_inverter", "inv")
+    shutil.copy("examples/agent_runs/t5_sonnet_layout.json", tmp_path / "ws" / "inv" / "layout.json")
+    d = s.run_drc("inv")
+    assert not d["clean"] and d["summary"] == {"minEnclosure(metal1,contact)": 2}      # reported once per contact
+    assert s.run_lvs("inv", "transistor")["match"] and not s.design_status("inv")["done"]
+    # widen the two metal1 shapes over their contacts: clean again (the task stays solvable)
+    for o in s.layout_query("inv", layer="metal1", type="rect")["objects"]:
+        if o["bbox"] == [0.01, 1.07, 0.075, 1.5]:
+            s.layout_modify("inv", o["id"], {"bbox": [0.01, 1.0075, 0.075, 1.5]})
+        if o["bbox"] == [0.1, 0.6, 0.2, 0.7]:
+            s.layout_modify("inv", o["id"], {"bbox": [0.1, 0.5825, 0.24, 0.7175]})
+    d = s.run_drc("inv")
+    assert d["clean"], (d["summary"], d["violations"][:3])
+    assert s.design_status("inv")["done"]
+
+
+def test_g0_a_cut_with_nothing_above_or_below_is_reported(tmp_path):
+    s = Session("pdks/freepdk45", tmp_path / "ws")
+    s.layout_add_shapes("d", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 0.3, 0.3]},
+                              {"type": "rect", "layer": "via1", "bbox": [0.1, 0.1, 0.165, 0.165]},       # no metal2
+                              {"type": "rect", "layer": "metal2", "bbox": [1, 0, 1.3, 0.3]},
+                              {"type": "rect", "layer": "via1", "bbox": [1.1, 0.1, 1.165, 0.165]},       # no metal1
+                              {"type": "rect", "layer": "metal1", "bbox": [2, 0, 2.3, 0.3]},
+                              {"type": "rect", "layer": "metal2", "bbox": [2, 0, 2.3, 0.3]},
+                              {"type": "rect", "layer": "via1", "bbox": [2.1, 0.1, 2.165, 0.165]}])      # fine
+    v = [m for m in s.run_drc("d")["violations"] if m["rule"].startswith("cutNotCovered")]
+    assert sorted((m["rule"], m["bbox"][0]) for m in v) == [("cutNotCovered(metal1,via1)", 1.1),
+                                                           ("cutNotCovered(metal2,via1)", 0.1)]
+
+
+def test_g1_g3_g4_rule_deck_rules_via_filter_and_device_notes(S):
+    r = S.pdk_rules("metal1")
+    assert any(x["id"] == "FreePDK45:METAL1.3" and "two opposite sides" in x["text"] for x in r["deck_rules"])
+    assert not any("METAL10" in x["id"] for x in r["deck_rules"])          # metal1 does not match metal10
+    assert S.pdk_rules()["deck_rules"]["n"] > 50 and len(compact(S.pdk_rules())) < 8000
+    assert {"id": "minEnclosure(nwell,active)", "value": 0.0, "shadowed": True} in S.pdk_rules("nwell")["rules"]
+    v = S.pdk_via_defs("contact")
+    assert v["via_defs"] and all("contact" in (d["cut_layer"], d["layer1"], d["layer2"]) for d in v["via_defs"])
+    assert "not_placeable" not in v and len(compact(v)) < 4000
+    dev = S.pdk_info()["devices"]["mos"]
+    assert "poly crosses active" in dev["gate"] and "NMOS_VTL" in dev["n_channel"] and "no well taps" in dev["bulk"]
+
+
+def test_g7_g8_added_shapes_say_what_they_are_and_status_has_no_null_counts(tmp_path):
+    s = Session("pdks/freepdk45", tmp_path / "ws")
+    tasks.setup(s, "t5_freeform_inverter", "inv")
+    r = s.layout_add_shapes("inv", [{"type": "rect", "layer": "poly", "bbox": [0, 0, 0.05, 0.5]},
+                                    {"type": "label", "layer": "metal1", "x": 0, "y": 0, "text": "in"}])
+    assert [(a["id"], a["type"], a.get("layer"), a.get("text")) for a in r["added"]] == \
+        [("S1", "rect", "poly", None), ("L2", "label", "metal1", "in")]
+    lvs = s.design_status("inv")["lvs"]
+    assert lvs["level"] == "transistor" and "nets_ok" not in lvs

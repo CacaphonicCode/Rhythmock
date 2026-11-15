@@ -131,7 +131,7 @@ def test_ui_in_a_real_browser(ui, tmp_path):
         tools = page.locator("#tname option").all_inner_texts()
         assert {"pdk_rules", "simulate_logic", "render", "layout_add_shapes", "run_lvs"} <= set(tools)
         page.select_option("#tname", "pdk_rules")
-        assert "Design rules" in page.inner_text("#tdoc")
+        assert "Everything DRC checks" in page.inner_text("#tdoc")
         page.fill("#targs input[data-arg=layer]", "metal1")
         page.click("#trun")
         page.wait_for_function("document.getElementById('tout').innerText.includes('minWidth(metal1)')")

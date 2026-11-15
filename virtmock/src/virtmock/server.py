@@ -56,6 +56,10 @@ Rules of the canvas:
    shape of its net, on the layer of that shape; the supply nets need labels
    too. For a cell pin use the pin's layer and its `anchor` point from
    layout_instance_pins.
+ * Full custom: with no library cells you draw devices from rectangles on the
+   mask layers; pdk_info `devices` says how a transistor is recognised. A via
+   or contact is just rectangles too (cut layer plus the layers it connects);
+   every cut must be completely covered by those layers.
  * A via brings its own metal pads, which can be narrower than the minimum
    width of the layer; pdk_via_defs and the answer of layout_add_shapes say
    so (`hint`) and how to avoid the DRC violation.

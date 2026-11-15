@@ -14,7 +14,8 @@ file. Old-style `physicalRules` sections are read too.
 | `minSameNetSpacing L`, `minNotch L` | notch inside one merged polygon |
 | `minSameNetSpacing L1 L2` | separation of non-overlapping L1 / L2 shapes, applied to all pairs whatever their nets (DRC has no connectivity), so it can flag different-net pairs the real tool would leave to `minSpacing` |
 | `minSpacing L1 L2` | separation of non-overlapping L1 / L2 shapes |
-| `minEnclosure OUT IN` | margin where IN lies in OUT, plus IN shapes straddling the OUT edge; value 0 is skipped |
+| `minEnclosure OUT IN` | margin where IN lies in OUT, plus IN shapes straddling the OUT edge (also when the value is 0: "must be inside") |
+| `cutNotCovered(...)` (not a tech-file name) | every shape on a cut layer must lie completely inside the stack layers above it and below it for which the file has an enclosure/extension rule with that cut (below: any one of them, e.g. active or poly under a contact). Added after an agent's inverter passed with contacts half outside metal1 |
 | `minExtension L1 L2`, `minExtensionDistance L1 L2` | L1 must extend past L2 by the value on every side where L2 lies in or crosses L1 (via enclosure, poly end-cap). `'horizontal`, `'vertical`, `'coincidentAllowed` are honoured. If L2 is a cut layer, cuts sticking out of L1 are flagged too |
 | `minOppExtension L1 L2 (a b)` | each L2 shape on L1 needs at least `a` on one pair of opposite sides and `b` on the other pair, in either orientation; `'horizontal` / `'vertical` fix the orientation |
 | `viaSpacing L 'numCuts n 'distance d` | a cut with at least `n` other cuts closer than `d` must keep the given spacing to them, edge to edge or `'centerToCenter` |

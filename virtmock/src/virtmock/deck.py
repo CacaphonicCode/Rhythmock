@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -33,6 +34,34 @@ from .layout import Layout
 
 def deck_configs(pdk) -> list[dict]:
     return list(pdk.cfg.get("drc", {}).get("decks", []))
+
+
+def layers_in_text(pdk, text: str) -> list[str]:
+    """PDK layers named in a deck rule's name or description (METAL1.3 -> metal1)."""
+    return [l for l in pdk.layer_names() if re.search(rf"(?<![A-Za-z0-9]){re.escape(l)}(?![A-Za-z0-9])", text, re.I)]
+
+
+def deck_rules(pdk) -> list[dict]:
+    """[{id, text, layers}] of the rules in the configured KLayout decks, read from the
+    deck source (`.output("NAME", "description")` lines that are not commented out), so
+    that an agent can see them before it meets them as violations."""
+    out = []
+    for cfg in deck_configs(pdk):
+        name = cfg.get("name", Path(cfg["file"]).stem)
+        f = (pdk.dir / cfg["file"]).resolve()
+        try:
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        seen = set()
+        for line in lines:
+            if line.lstrip().startswith("#"):
+                continue
+            for rid, text in re.findall(r'\.output\(\s*"([^"]+)"\s*,\s*"([^"]*)"', line):
+                if rid not in seen:
+                    seen.add(rid)
+                    out.append({"id": f"{name}:{rid}", "text": text, "layers": layers_in_text(pdk, f"{rid} {text}")})
+    return out
 
 
 def _run(pdk, cfg: dict, gds: Path) -> list[tuple[str, str, tuple]]:
@@ -120,8 +149,10 @@ def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
         found, base, err = layout._cache[key]
         n = 0
         for rule, desc, b in found:
-            m = {"rule": f"{name}:{rule}", "source": "deck", "description": desc, "layers": [],
-                 "required": None, "measured": None, "bbox": list(b)}
+            # the deck gives a rule name, a text and a marker; the value is in the text
+            m = {"rule": f"{name}:{rule}", "source": "deck", "description": desc,
+                 "layers": layers_in_text(pdk, f"{rule} {desc}"),
+                 "required": "see description", "measured": None, "bbox": list(b)}
             if (rule, b) in base:
                 baseline.append(m)
             else:

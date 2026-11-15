@@ -135,20 +135,69 @@ class Session:
 
     # ---------------------------------------------------------------- PDK
     def pdk_info(self) -> dict:
-        return self.pdk.info()
+        info = self.pdk.info()
+        info["devices"] = self.device_recognition()
+        return info
+
+    def device_recognition(self) -> dict:
+        """How hand-drawn devices are recognised by transistor-level LVS (from pdk.toml [lvs.devices])."""
+        c = self.pdk.cfg.get("lvs", {}).get("devices", {})
+        if not c.get("active") or not c.get("poly"):
+            return {"note": "this PDK configures no device extraction; only library cells can be compared"}
+        a, po = c["active"], c["poly"]
+        out = {
+            "mos": {
+                "gate": f"where {po} crosses {a}",
+                "L": f"width of the {po} over the {a} (along the current)", "W": f"extent of the {a} under the {po}",
+                "source_drain": f"{a} on either side of the gate, contacted through {c.get('contact', 'the contact layer')}",
+                "n_channel": (f"gate outside {c['nwell']}" if c.get("nwell") else "gate") +
+                             f"; the {a} of its source and drain must be inside {c.get('nplus')} -> model {c.get('nmos')}",
+                "p_channel": (f"gate inside {c['nwell']}" if c.get("nwell") else "gate") +
+                             f"; the {a} of its source and drain must be inside {c.get('pplus')} -> model {c.get('pmos')}",
+                "bulk": ("taken as tied to the supply nets; no well taps or well labels are needed for LVS"
+                         if c.get("bulk", "assume_supply") == "assume_supply"
+                         else "extracted from the drawn wells and substrate: draw well taps"),
+            },
+            "note": "LVS compares model, W and L of each device and the nets; run_lvs level='transistor'. Layers that "
+                    "only mark device flavours are not needed unless listed here. DRC still applies to everything "
+                    "drawn (well and implant enclosures, gate extension, contact coverage).",
+        }
+        for kind in ("resistor", "diode", "capacitor"):
+            devs = c.get(kind) or []
+            if devs:
+                out[kind] = [{k: v for k, v in d.items()} for d in devs]
+        return out
 
     def pdk_rules(self, layer: str | None = None, detail: bool = False) -> dict:
-        rules = [r.to_dict() for r in self.pdk.tech.rules_for(self.pdk.drc_groups)
-                 if layer is None or layer in r.layers]
-        if layer is not None and not rules and layer not in self.pdk.layer_names():
+        from .deck import deck_rules
+        if layer is not None and layer not in self.pdk.layer_names():
             raise ApiError(f"unknown layer '{layer}'. Layers: {self.pdk.layer_names()}")
+        active, _ = _drc.effective_rules(self.pdk)
+        in_force = {id(r) for r in active}
+        rules = []
+        for r in self.pdk.tech.rules_for(self.pdk.drc_groups):
+            if layer is None or layer in r.layers:
+                d = r.to_dict()
+                if id(r) not in in_force:       # an earlier identical constraint wins (group precedence)
+                    d["shadowed"] = True
+                rules.append(d)
+        decks = [r for r in deck_rules(self.pdk) if layer is None or layer in r["layers"]]
         out = {"groups": self.pdk.drc_groups, "mfg_grid_um": self.pdk.mfg_grid, "n": len(rules)}
         if detail:
             out.update(rules=rules, semantics=_drc.__doc__)
         else:       # id says name and layers; value (and parameters, if any) is what an agent needs
-            out["rules"] = [{k: v for k, v in r.items() if k in ("id", "value", "purposes", "params")} for r in rules]
-            out["note"] = ("values in microns. pdk_rules(layer=...) filters; detail=true adds groups, sections "
-                           "and how each rule kind is checked")
+            out["rules"] = [{k: v for k, v in r.items() if k in ("id", "value", "purposes", "params", "shadowed")}
+                            for r in rules]
+        if decks and (layer is not None or detail):
+            out["deck_rules"] = [{"id": r["id"], "text": r["text"]} for r in decks]
+        elif decks:                 # about 150 lines for the open kit: only on request
+            out["deck_rules"] = {"n": len(decks), "note": "listed by pdk_rules(layer=...) for one layer, or with detail=true"}
+        out["note"] = ("values in microns. `rules` are the tech-file constraints (a `shadowed` one is overridden by an "
+                       "earlier rule of the same kind and not checked). `deck_rules` are the rules of the PDK's rule "
+                       "deck, checked in addition; the value is in the text. Also checked: every cut must be covered "
+                       "by the layers it connects (cutNotCovered) and all coordinates must be on the manufacturing "
+                       "grid. pdk_rules(layer=...) filters" + ("" if detail else "; detail=true adds groups, sections "
+                                                                "and how each rule kind is checked"))
         return out
 
     def _pad_hints(self, pads: dict[str, list[float]], vd=None, brief: bool = False) -> list[str]:
@@ -183,9 +232,13 @@ class Session:
         return {lay: [round(tw + 2 * e[0], 6), round(th + 2 * e[1], 6)]
                 for lay, e in ((vd.layer1, enc1 or vd.enc1), (vd.layer2, enc2 or vd.enc2))}
 
-    def pdk_via_defs(self) -> dict:
+    def pdk_via_defs(self, layer: str | None = None) -> dict:
+        if layer is not None and layer not in self.pdk.layer_names():
+            raise ApiError(f"unknown layer '{layer}'. Layers: {self.pdk.layer_names()}")
         standard = []
         for v in self.pdk.tech.via_defs.values():
+            if layer is not None and layer not in (v.layer1, v.layer2, v.cut_layer):
+                continue
             d = {"name": v.name, "layer1": v.layer1, "layer2": v.layer2, "cut_layer": v.cut_layer,
                  "cut": [v.cut_w, v.cut_h], "cut_space": list(v.cut_space),
                  "enc1": list(v.enc1), "enc2": list(v.enc2), "pads": self._via_pads(v)}
@@ -206,6 +259,8 @@ class Session:
                 b = p.bbox()
                 by_layer.setdefault(lay if pur == "drawing" else f"{lay}:{pur}", []).append(
                     [round(v * self.pdk.dbu, 6) for v in (b.left, b.bottom, b.right, b.top)])
+            if layer is not None and layer not in {k.split(":")[0] for k in by_layer}:
+                continue
             entry = {"name": name, "source": c.get("source"), "shapes": by_layer}
             hints = self._pad_hints({lay: [round(max(b[2] for b in bs) - min(b[0] for b in bs), 6),
                                            round(max(b[3] for b in bs) - min(b[1] for b in bs), 6)]
@@ -218,9 +273,10 @@ class Session:
                        "(x, y) is the centre. Standard vias (via_defs: cut size [w, h], enclosures enc = [x, y] per "
                        "side, pads = [w, h] of the metal of a 1x1 via) also take rows, cols, enc1, enc2. Fixed vias "
                        "(fixed_via_defs: shapes = layer -> boxes relative to the centre) take orient. A `hint` "
-                       "marks a pad narrower than the minimum width of its layer.",
+                       "marks a pad narrower than the minimum width of its layer. A via is nothing but "
+                       "rectangles on these layers: drawing the cut and the metal yourself is equivalent.",
                "via_defs": standard, "fixed_via_defs": fixed}
-        if missing:
+        if missing and layer is None:
             out["not_placeable"] = {"names": missing,
                                     "why": "the tech file only names a Virtuoso cellview for these; their geometry is "
                                            "not in the PDK files (add its GDS or a [custom_vias] table to pdk.toml)"}
@@ -386,8 +442,10 @@ class Session:
             raise ApiError(f"nothing added - {type(e).__name__}: {e}") from e
         self._save(design)
         out, hints = {"added": res}, []
-        for r in res:                                   # vias: say what metal they bring along
+        for i, r in enumerate(res):                     # say what each id is; vias: what metal they bring along
             o = l.objects[r["id"]]
+            what = {"type": o["type"], **{k: o[k] for k in ("layer", "viadef", "text", "name") if o.get(k) is not None}}
+            res[i] = r = {"id": r["id"], **what, **{k: v for k, v in r.items() if k != "id"}}
             if o["type"] != "via":
                 continue
             pads = {}
@@ -564,15 +622,15 @@ class Session:
             try:
                 v = self.run_lvs(design, level="transistor")
             except ApiError as e:
-                return {"level": "transistor", "match": False, "summary": {"error": 1}, "nets_ok": None,
-                        "nets_total": None, "errors": [{"type": "error", "detail": str(e)}][:n_errors or 1]}
+                return {"level": "transistor", "match": False, "summary": {"error": 1},
+                        "errors": [{"type": "error", "detail": str(e)}][:n_errors or 1]}
             summary: dict[str, int] = {}
             for e in v.get("errors", []):
                 summary[e["type"]] = summary.get(e["type"], 0) + 1
             if v.get("unlabelled_ports"):
                 summary["unlabelled_port"] = len(v["unlabelled_ports"])
-            return {"level": "transistor", "match": v["match"], "summary": summary, "nets_ok": None,
-                    "nets_total": None, "layout_devices": v.get("layout_devices"),
+            return {"level": "transistor", "match": v["match"], "summary": summary,
+                    "layout_devices": v.get("layout_devices"),
                     "schematic_devices": v.get("schematic_devices"),
                     "unlabelled_ports": v.get("unlabelled_ports", []), "errors": v.get("errors", [])[:n_errors]}
         if not l.instances():

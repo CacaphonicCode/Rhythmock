@@ -24,7 +24,14 @@ Semantics (documented approximations):
                            applied to all pairs whatever their nets.
 * minSpacing(L1,L2)        separation between L1 and L2 shapes that do not overlap.
 * minEnclosure(OUT,IN)     enclosure margin where IN overlaps OUT; IN shapes that
-                           straddle the OUT edge are flagged too. Value 0 = no check.
+                           straddle the OUT edge are flagged too (also for value 0,
+                           which means "must be inside").
+* cutNotCovered(...)       not a tech-file constraint name: every shape on a cut
+                           layer must lie inside the conductors above and below
+                           it for which the file has a minEnclosure / minExtension
+                           / minOppExtension rule with that cut (below: any one of
+                           them, e.g. active or poly under a contact). A real
+                           flow reports such a cut in DRC or as an open in LVS.
 * minExtension(L1,L2), minExtensionDistance(L1,L2)
                            L1 must extend past L2 by the value on every side
                            where L2 lies in / crosses L1 (via enclosure, poly
@@ -243,9 +250,8 @@ def _check_rule(rule: Rule, layout: Layout, has_same_net: set, extent: kdb.Box) 
     if name in ("minSpacing", "minSameNetSpacing"):
         return [_ep_marker(e, dbu) for e in r1.separation_check(r2, d(v)).each()]
     if name == "minEnclosure" and r2 is not None:
-        if v <= 0:
-            return []
-        out = [_ep_marker(e, dbu) for e in r1.enclosing_check(r2, d(v)).each()]
+        # value 0 still means "inside": an IN shape crossing the OUT edge has negative enclosure
+        out = [_ep_marker(e, dbu) for e in r1.enclosing_check(r2, d(v)).each()] if v > 0 else []
         out += [_poly_marker(p) for p in r2.overlapping(r1).not_inside(r1).each()]
         return out
     if name in ("minExtension", "minExtensionDistance") and r2 is not None:
@@ -311,7 +317,49 @@ def _raw_check(layout: Layout) -> tuple[list[dict], list[str], list[str]]:
                         and rule.name != "antennaModel" else ("table" if "Table" in rule.section else "model"),
                         "measured": meas, "_b": bbox,
                         **({"ref": rule.params["ref"]} if isinstance(rule.params.get("ref"), str) else {})})
+    out += _cut_coverage(layout, rules, out)
     return out, unsupported, shadowed
+
+
+_ENCLOSURE_RULES = ("minEnclosure", "minExtension", "minExtensionDistance", "minOppExtension")
+
+
+def _cut_coverage(layout: Layout, rules, found: list[dict]) -> list[dict]:
+    """Cuts that are not completely covered by the layers they connect.
+
+    Found by the second agent run (2026-11-15): a contact half outside its metal1
+    passed, because the enclosure value in the kit is 0 and the open rule deck has
+    no 'contact inside metal1' rule. Which layers a cut connects is taken from the
+    enclosure rules of the tech file; layers that are not part of the layer stack
+    (implants, wells) do not count."""
+    tech, out = layout.pdk.tech, []
+    order = {l: i for i, l in enumerate(tech.function_order)}
+    sides: dict[str, dict[str, set]] = {}
+    for r in rules:
+        if r.name in _ENCLOSURE_RULES and len(r.layers) == 2:
+            outer, cut = r.layers
+            if tech.functions.get(cut) == "cut" and outer in order and cut in order and tech.functions.get(outer) != "cut":
+                sides.setdefault(cut, {"above": set(), "below": set()})["above" if order[outer] > order[cut] else "below"].add(outer)
+    for cut, ab in sides.items():
+        cuts = layout.region_of(cut)
+        if cuts.is_empty():
+            continue
+        for side in ("above", "below"):
+            layers = sorted(ab[side], key=order.get)
+            if not layers:
+                continue
+            cover = kdb.Region()
+            for l in layers:
+                cover += layout.region_of(l)
+            for p in cuts.not_inside(cover.merged()).each():
+                b = p.bbox()
+                if any(m["_b"] == (b.left, b.bottom, b.right, b.top) and m["layers"][-1:] == [cut]
+                       and m["layers"][0] in layers for m in found):
+                    continue            # already reported by that layer's own enclosure rule
+                out.append({"rule": f"cutNotCovered({'|'.join(layers)},{cut})", "layers": [*layers, cut],
+                            "required": f"every {cut} shape completely inside " + " or ".join(layers),
+                            "measured": None, "_b": (b.left, b.bottom, b.right, b.top)})
+    return out
 
 
 def _master_markers(layout: Layout, master: str) -> list[tuple[str, tuple]]:

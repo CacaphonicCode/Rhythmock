@@ -113,6 +113,7 @@ def test_answers_are_compact_json_text(server):
     url, _ = server
     text = client.call_tool(url, "pdk_rules", {"layer": "metal1"})["text"]
     assert '{"id": "minWidth(metal1)", "value": 0.065}' in text        # one rule per line
-    assert json.loads(text)["n"] == text.count('"id"')
+    assert json.loads(text)["n"] == text.count('{"id": "min')              # tech-file rules; deck rules follow
+    assert '{"id": "FreePDK45:METAL1.1", "text": ' in text
     r = _cli(url, "tools")
     assert "schematic_get(design, part=\"summary\")" in r.stdout and "takes `design`" in r.stdout

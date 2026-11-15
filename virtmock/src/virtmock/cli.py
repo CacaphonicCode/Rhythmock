@@ -172,7 +172,8 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "drc":
             show(S.run_drc(a.design))
         elif a.cmd == "lvs":
-            show(S.run_lvs(a.design))
+            # same choice as design_status: transistor level when the schematic has hand-drawn devices
+            show(S.run_lvs(a.design, "transistor" if S.sch(a.design).devices else "cell"))
         elif a.cmd == "status":
             show(S.design_status(a.design))
         elif a.cmd == "render":

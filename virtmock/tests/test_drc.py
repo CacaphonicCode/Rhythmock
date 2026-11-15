@@ -8,7 +8,10 @@ def rect(layer, *bbox):
 
 
 def rules(layout):
-    return run_drc(layout, decks=False)["summary"]         # tech-file rules only (decks: test_crosscheck_deck.py)
+    """Summary of the tech-file rules only (decks: test_crosscheck_deck.py). The tests here look at
+    one rule kind at a time and often draw a cut with only one of its two metals, so the general
+    'cut must be covered' check (tests/test_agent_feedback.py) is left out of this summary."""
+    return {k: v for k, v in run_drc(layout, decks=False)["summary"].items() if not k.startswith("cutNotCovered")}
 
 
 def test_clean_shapes(minipdk):
@@ -156,7 +159,7 @@ def test_min_extension_distance(minipdk):
         l = Layout(minipdk)
         l.add(rect("M2", 0, 0, 1, 1))
         l.add(rect("V1", 0.03, 0.4, 0.13, 0.5))           # exactly 0.03: fine
-        assert run_drc(l)["clean"]
+        assert rules(l) == {}
         l.add(rect("V1", 0.5, 0.01, 0.6, 0.11))           # 0.01 from the bottom edge
         l.add(rect("V1", 0.95, 0.7, 1.05, 0.8))           # cut sticks out of the metal
         assert rules(l) == {"minExtensionDistance(M2,V1)": 2}
@@ -167,7 +170,7 @@ def test_min_extension_direction_and_coincident(minipdk):
         l = Layout(minipdk)
         l.add(rect("OD", 0, 0, 1, 0.5))
         l.add(rect("PO", 0.4, -0.1, 0.5, 0.6))            # vertical end-caps 0.1: fine
-        assert run_drc(l)["clean"]
+        assert rules(l) == {}
         l.add(rect("PO", 0.7, -0.05, 0.8, 0.6))           # bottom end-cap only 0.05
         l.add(rect("PO", -0.02, 0.2, 1.02, 0.3))          # horizontal gate: 'vertical ignores its 0.02 side caps
         v = run_drc(l)["violations"]
@@ -176,7 +179,7 @@ def test_min_extension_direction_and_coincident(minipdk):
         l.add(rect("M1", 0, 0, 1, 0.3))
         l.add(rect("CO", 0.0, 0.1, 0.1, 0.2))             # edge coincident with the metal edge: allowed
         l.add(rect("CO", 0.5, 0.1, 0.6, 0.2))
-        assert run_drc(l)["clean"]
+        assert rules(l) == {}
         l.add(rect("CO", 0.89, 0.1, 0.99, 0.2))           # 0.01 from the edge: neither coincident nor >= 0.02
         assert rules(l) == {"minExtensionDistance(M1,CO)": 1}
 
@@ -188,7 +191,7 @@ def test_min_opp_extension(minipdk):
         l.add(rect("V1", 0.05, 0, 0.15, 0.1))             # 0 above/below, 0.05 at the line end: fine
         l.add(rect("M1", 3, 0, 3.1, 2))                   # vertical wire, the other orientation
         l.add(rect("V1", 3, 0.05, 3.1, 0.15))
-        assert run_drc(l)["clean"]
+        assert rules(l) == {}
         l.add(rect("V1", 1.96, 0, 2.06, 0.1))             # pokes out of the line end
         l.add(rect("M1", 5, 0, 5.14, 0.14))               # 0.02 all round: no side pair reaches 0.05
         l.add(rect("V1", 5.02, 0.02, 5.12, 0.12))

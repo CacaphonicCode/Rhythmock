@@ -29,7 +29,7 @@ documentation misled it, or what is broken?", and the fix goes into virtmock.
        agent = Sonnet, medium effort, at most about 60 tool calls, told to use only the bridge.
 3. [x] Read its report and `activity.jsonl`; list every point where the software misled it or failed;
        fix those (tool docs, error texts, AGENT_GUIDE, bugs); add tests where a bug was found.
-4. [x] Run 2 (done; its fix list G0-G8 is open): task `t5_freeform_inverter` (full custom), same conditions; same analysis and fixes.
+4. [x] Run 2 and its fix list G0-G8: task `t5_freeform_inverter` (full custom), same conditions; same analysis and fixes.
 5. [ ] Optional, only if cheap and useful: re-run task 1 with Haiku to see whether the fixes help a weaker model.
 6. [ ] Record the outcome (scores, calls, what was changed) in `HANDOFF.md`, update docs, commit, send the zip.
 
@@ -65,7 +65,7 @@ The agent's complaints, and what is being changed for each (tick when committed)
       and the `layout_add_shapes` description.
 * [x] F8 (bridge only) `virtmock tools` listed names without parameters. -> show the signature.
 
-## Run 2 result and its fix list (step 4; fixes in progress)
+## Run 2 result and its fix list (step 4; done)
 
 Task `t5_freeform_inverter` (draw NMOS + PMOS from polygons, transistor-level LVS), Sonnet, medium effort,
 workspace `/tmp/agent_ws5`. The agent reported **done=true after 9 logged calls**; LVS matches and the
@@ -75,25 +75,28 @@ extracted layout simulates as an inverter. Its layout and call log are kept in `
 by metal1 (one on the PMOS source, one on the gate pad). Neither the tech-file check nor the open rule deck
 reported it. That is a hole in the checker, not a mistake to blame on the agent. Fix list:
 
-* [ ] G0 DRC hole: `minEnclosure(metal1 contact) 0.0` was treated as "no check" and the open deck has no
+* [x] G0 DRC hole: `minEnclosure(metal1 contact) 0.0` was treated as "no check" and the open deck has no
       "contact inside metal1" rule. -> value 0 means "must be inside": shapes that straddle the outer edge are
       violations; and every cut must be covered by the conductors above and below it that the tech file gives
       enclosure rules for (new marker `cutNotCovered(...)`). Re-check the agent's layout: it must now fail.
-* [ ] G1 `pdk_rules` did not list the rule-deck rules, so the agent met METAL1.3 only as a violation.
+* [x] G1 `pdk_rules` did not list the rule-deck rules, so the agent met METAL1.3 only as a violation.
       -> `deck_rules` (id and text) in `pdk_rules`, filtered by layer too.
-* [ ] G3 `pdk_via_defs` is long for a transistor task. -> optional `layer` filter. Rules that are shadowed by
+* [x] G3 `pdk_via_defs` is long for a transistor task. -> optional `layer` filter. Rules that are shadowed by
       group precedence are marked in `pdk_rules`.
-* [ ] G4 Nothing said how a transistor is recognised (layers, W/L, bulk). -> `pdk_info` gets `devices`.
-* [ ] G5 Not stated that a via is only rectangles and that drawing them by hand is equivalent. -> usage notes.
-* [ ] G6 Deck violations had no layers / measured value / edges. -> give the edge pair and its distance.
-* [ ] G7 `layout_add_shapes` answer lists ids without saying what they are. -> echo type and layer.
-* [ ] G8 `nets_ok: null` in transistor-level status; `virtmock lvs` (CLI) used cell level for a
+* [x] G4 Nothing said how a transistor is recognised (layers, W/L, bulk). -> `pdk_info` gets `devices`.
+* [x] G5 Not stated that a via is only rectangles and that drawing them by hand is equivalent. -> usage notes.
+* [x] G6 Deck violations had no layers / measured value / edges. -> give the edge pair and its distance.
+* [x] G7 `layout_add_shapes` answer lists ids without saying what they are. -> echo type and layer.
+* [x] G8 `nets_ok: null` in transistor-level status; `virtmock lvs` (CLI) used cell level for a
       transistor schematic. -> drop the null keys; CLI picks the level like `design_status`.
 
 ## Log
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: G0-G8 fixed, 88 tests pass. G6 only partly: deck violations now name their layers, but the
+  open deck's markers carry no measured value, so `measured` stays empty for them.
+  Next: step 5 (one cheap run with an obstacle, Haiku), then step 6 (docs, zip).
 * 2026-11-15: run 2 done, fix list G0-G8 written (G0 is a real DRC hole). Fixing now.
 * 2026-11-15: step 3 done: F1-F8 fixed and pinned by `tests/test_agent_feedback.py` and
   `tests/test_client_http.py` (84 tests pass). Next: step 4 (run 2, full-custom inverter).
