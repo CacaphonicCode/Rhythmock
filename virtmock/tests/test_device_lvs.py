@@ -171,3 +171,38 @@ def test_region_expressions():
     assert region_expr("a !~ b | b", names).area() == 130
     with pytest.raises(DeviceLvsError, match="unknown layer"):
         region_expr("a & nosuch", names)
+
+
+def test_bulk_extract_needs_well_taps(tmp_path):
+    """[lvs.devices] bulk = "extract" (kits whose cells rely on tap cells): the bulk of every
+    transistor must reach its supply through a drawn tap. First exercised 2026-11-15."""
+    import shutil
+    from test_tasks import INVERTER, R
+    from virtmock import tasks
+    from virtmock.api import Session
+    kit = tmp_path / "kit"
+    shutil.copytree("pdks/freepdk45", kit)
+    cfg = (kit / "pdk.toml").read_text()
+    assert 'bulk    = "assume_supply"' in cfg
+    (kit / "pdk.toml").write_text(cfg.replace('bulk    = "assume_supply"', 'bulk    = "extract"'))
+    ptap = [R("pimplant", -0.9, -0.1, -0.5, 0.3), R("active", -0.8, 0.0, -0.6, 0.2),
+            R("contact", -0.7325, 0.0675, -0.6675, 0.1325), R("metal1", -0.8, 0.065, -0.6, 0.235),
+            R("metal1", -0.6, 0.17, -0.09, 0.235)]                               # p+ in substrate, joined to VSS
+    ntap = [R("nwell", -0.9, 0.5, -0.3, 1.45), R("nimplant", -0.9, 0.8, -0.5, 1.2), R("active", -0.8, 0.9, -0.6, 1.1),
+            R("contact", -0.7325, 0.9675, -0.6675, 1.0325), R("metal1", -0.8, 0.94, -0.09, 1.005)]   # n+ in the n-well, to VDD
+
+    def lvs(name, shapes):
+        s = Session(kit, tmp_path / name)
+        tasks.setup(s, "t5_freeform_inverter", design="inv")
+        s.layout_add_shapes("inv", shapes)
+        return s.run_lvs("inv", "transistor"), s
+
+    r, s = lvs("both", INVERTER + ptap + ntap)
+    assert r["match"] and r["bulk_handling"] == "extract"
+    assert "draw well taps" in s.pdk_info()["devices"]["mos"]["bulk"]             # agents are told
+    r, _ = lvs("none", INVERTER)
+    assert not r["match"] and {e["model"] for e in r["errors"] if e["type"] == "bulk_not_tied"} == {"NMOS_VTL", "PMOS_VTL"}
+    r, _ = lvs("ntap_only", INVERTER + ntap)
+    first = r["errors"][0]
+    assert not r["match"] and first["type"] == "bulk_not_tied" and first["model"] == "NMOS_VTL"
+    assert "p+ tap: active inside pimplant and outside nwell" in first["hint"] and "VSS" in first["hint"]

@@ -362,12 +362,34 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
 
     missing_labels = [p for p in list(sch.ports) + sorted(sch.supply_nets())
                       if circ.net_by_name(Schematic._sp(p).upper()) is None]
+    errors = list(log.msgs)
+    if not ok and cfg.get("bulk", "assume_supply") != "assume_supply":
+        # bulk = "extract": the usual reason for a mismatch is a well or the substrate without a tap,
+        # which the comparer only reports as nets that do not match. Say it in plain words, first.
+        sp = Schematic._sp
+        want = {cfg.get("nmos"): (sp(pdk.stdcell.get("ground_net", "VSS")).upper(), "the substrate",
+                                  f"a p+ tap: {cfg.get('active')} inside {cfg.get('pplus')} and outside {cfg.get('nwell')}"),
+                cfg.get("pmos"): (sp(pdk.stdcell.get("power_net", "VDD")).upper(), "its n-well",
+                                  f"an n+ tap: {cfg.get('active')} inside {cfg.get('nplus')} and inside the same {cfg.get('nwell')}")}
+        untied: Counter = Counter()
+        for d in circ.each_device():
+            cname = d.device_class().name
+            if cname in want:
+                net = d.net_for_terminal("B")
+                if net is None or (net.name or "").upper() != want[cname][0]:
+                    untied[cname] += 1
+        for cname, n in untied.items():
+            supply, where, tap = want[cname]
+            errors.insert(0, {"type": "bulk_not_tied", "model": cname, "devices": n, "expected_net": supply,
+                              "hint": f"{where} of {n} {cname} device(s) is not connected to {supply}. With bulk = "
+                                      f"\"extract\" every well and the substrate need a tap: draw {tap}, with a contact "
+                                      f"and metal joined to {supply}"})
     return {"match": bool(ok), "level": "transistor",
             "device_kinds_compared": sorted(kinds),
             "schematic_elements_not_compared": dict(skipped),    # kinds with no extraction rule in [lvs.devices]
             "layout_devices": stats(circ), "schematic_devices": stats(rc),
             "layout_pins": circ.pin_count(), "schematic_pins": rc.pin_count(),
             "unlabelled_ports": missing_labels,
-            "n_errors": len(log.msgs), "errors": log.msgs[:limit],
+            "n_errors": len(errors), "errors": errors[:limit],
             "bulk_handling": cfg.get("bulk", "assume_supply"),
             "scope": "devices extracted from geometry and compared with the transistor-level schematic"}
