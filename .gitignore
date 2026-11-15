@@ -1,4 +1,10 @@
-# the mock environment is its own git repository
-virtmock/
+# Hand-over zips are built from this repo by make_zip.sh; they are not source.
 virtmock.zip
+*.zip
 __pycache__/
+
+# NDA: files exported from the university machine never go into git
+# (virtmock/.gitignore also excludes virtmock/pdks/private/).
+kit_export*/
+kit_manual/
+via_export/
