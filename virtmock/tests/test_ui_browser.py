@@ -98,6 +98,27 @@ def test_ui_in_a_real_browser(ui, tmp_path):
         page.wait_for_function("document.getElementById('cons').innerText.includes('none')")
         page.wait_for_function("document.getElementById('done').innerText.includes('done')")
 
+        # --- place a via, a label and a filler cell from the selection
+        page.select_option("#vdef", "via2_0")
+        page.click("text=Place via at centre")
+        page.wait_for_function("document.getElementById('status').innerText.includes('1 via')")
+        via = agent.layout_query("m", type="via")["objects"][0]
+        assert via["viadef"] == "via2_0" and sel[0] < via["x"] < sel[2] and sel[1] < via["y"] < sel[3]
+        page.select_option("#rlayer", "metal3")
+        page.fill("#ltext", "probe_label")
+        page.click("text=Add label at centre")
+        page.wait_for_function("document.getElementById('status').innerText.includes('7 label')")
+        page.fill("#iname", "fill_a")
+        page.fill("#imaster", "FILLCELL_X4")
+        page.select_option("#iorient", "MX")
+        page.click("text=Place at lower-left corner")
+        page.wait_for_function("document.getElementById('status').innerText.includes('2 inst')")
+        inst = agent.lay("m").instance("fill_a")
+        assert inst["master"] == "FILLCELL_X4" and inst["orient"] == "MX" and [inst["x"], inst["y"]] == sel[:2]
+        agent.layout_delete("m", [via["id"], inst["id"]] + [o["id"] for o in agent.layout_query("m", type="label")["objects"]
+                                                            if o["text"] == "probe_label"])
+        page.wait_for_function("!document.getElementById('status').innerText.includes('1 via')", timeout=10000)
+
         # --- zooming changes the picture
         before = page.get_attribute("#img", "src")
         page.click("text=Zoom to selection")

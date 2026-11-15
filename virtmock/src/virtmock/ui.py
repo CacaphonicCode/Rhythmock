@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .api import ApiError, Session
+from .api import ORIENTS, ApiError, Session
 from .tools import build_tools
 
 def tool_table(S: Session) -> dict:
@@ -46,7 +46,9 @@ def _state(S: Session, design: str) -> dict:
     l = S.lay(design)
     d = S.run_drc(design, limit=60)
     out = {"design": design, "rev": S.revision(design), "bbox": l.bbox(), "grid": S.pdk.mfg_grid,
-           "layers": S.pdk.layer_names(), "via_defs": sorted(S.pdk.tech.via_defs),
+           "layers": S.pdk.layer_names(),
+           "via_defs": sorted(S.pdk.tech.via_defs) + sorted(n for n, v in S.pdk.fixed_vias().items() if v["placeable"]),
+           "orients": list(ORIENTS),
            "counts": S.layout_query(design, limit=0)["object_counts"],
            "constraints": [{k: v for k, v in c.items() if k != "snapshot"} for c in l.constraints],
            "frozen": l.constraints_frozen,
@@ -223,6 +225,9 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
  <div class="muted">Drag on the picture to select a region.</div>
  <div id="selinfo" class="row"></div>
  <div class="row"><select id="rlayer"></select><input id="rnet" size="8" placeholder="net (opt.)"><button onclick="addRect()">Draw rectangle</button></div>
+ <div class="row"><select id="vdef"></select><button onclick="addVia()">Place via at centre</button></div>
+ <div class="row"><input id="ltext" size="8" placeholder="port name"><button onclick="addLabel()">Add label at centre</button> <span class="muted">on the layer chosen above</span></div>
+ <div class="row"><input id="iname" size="7" placeholder="instance"><input id="imaster" size="9" placeholder="cell (if not in schematic)"><select id="iorient"></select><button onclick="placeInst()">Place at lower-left corner</button></div>
  <div class="row"><select id="ckind"><option>keepout</option><option>locked</option></select>
   <input id="clayers" size="12" value="all" title="all, or comma-separated layers">
   <select id="cmode"><option>notify</option><option>enforce</option></select>
@@ -292,6 +297,12 @@ function showSel(){const s=$('sel');if(!sel||!view){s.style.display='none';$('se
   $('selinfo').innerHTML=`<code>[${sel.join(', ')}]</code> &nbsp; ${(sel[2]-sel[0]).toFixed(4)} x ${(sel[3]-sel[1]).toFixed(4)} um`}
 function need(){if(!sel){say('Drag a region on the picture first.');return false}return true}
 function addRect(){if(need())call('layout_add_shapes',{shapes:[{type:'rect',layer:$('rlayer').value,bbox:sel,...($('rnet').value?{net:$('rnet').value}:{})}]})}
+function ctr(){return [snap((sel[0]+sel[2])/2),snap((sel[1]+sel[3])/2)]}
+function addVia(){if(!need())return;const c=ctr();call('layout_add_shapes',{shapes:[{type:'via',viadef:$('vdef').value,x:c[0],y:c[1],...($('rnet').value?{net:$('rnet').value}:{})}]})}
+function addLabel(){if(!need())return;const t=$('ltext').value.trim();if(!t){say('Give the port name for the label.');return}
+  const c=ctr();call('layout_add_shapes',{shapes:[{type:'label',layer:$('rlayer').value,x:c[0],y:c[1],text:t}]})}
+function placeInst(){if(!need())return;const n=$('iname').value.trim();if(!n){say('Give the instance name.');return}
+  const a={instance:n,x:sel[0],y:sel[1],orient:$('iorient').value};if($('imaster').value.trim())a.master=$('imaster').value.trim();call('layout_place',a)}
 function addCons(){if(!need())return;const l=$('clayers').value.trim();call('constraint_add',{kind:$('ckind').value,bbox:sel,layers:(!l||l=='all')?'all':l.split(',').map(s=>s.trim()),mode:$('cmode').value})}
 async function listSel(){if(!need())return;const r=await fetch('/api/call',{method:'POST',body:JSON.stringify({method:'layout_query',args:{design:D,bbox:sel,limit:80}})});
   const j=await r.json();if(j.error){say(j.error);return}
@@ -319,6 +330,7 @@ async function loadActivity(){if(!D)return;try{const a=await get('/api/activity?
 function zoomTo(b){const m=Math.max(0.3,(b[2]-b[0]),(b[3]-b[1]));cur=[b[0]-m,b[1]-m,b[2]+m,b[3]+m];$('drc').checked=true;draw()}
 function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';
+  if(!$('vdef').options.length){$('vdef').innerHTML=s.via_defs.map(v=>`<option>${esc(v)}</option>`).join('');$('iorient').innerHTML=s.orients.map(o=>`<option>${o}</option>`).join('')}
   if(!$('rlayer').options.length)$('rlayer').innerHTML=s.layers.map(l=>`<option${l=='metal1'?' selected':''}>${l}</option>`).join('');
   const c=s.counts,sc=s.schematic;
   $('status').innerHTML=`<table>
