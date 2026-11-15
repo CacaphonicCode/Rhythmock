@@ -1,0 +1,74 @@
+# Using your own PDK
+
+A PDK is a directory with a `pdk.toml`. Point the tools at it with
+`--pdk <dir>` or the `VIRTMOCK_PDK` environment variable. Start by copying
+`pdks/freepdk45/pdk.toml` and editing it; the comments in that file describe
+every key.
+
+## Files
+
+| key in `[files]` | what | needed for |
+|---|---|---|
+| `techfile` | Virtuoso ASCII technology file (`.tf`) | everything (layers, vias, rules, grids) |
+| `layermap` | Virtuoso stream layer map (`layer purpose gdsLayer gdsDatatype`) | GDS in/out; optional if the `.tf` has `streamLayers` |
+| `liberty` | `.lib` of the cell library | `synthesize` |
+| `lef` | tech LEF + macro LEF | cell sizes, pins, sites, placement, cell-level LVS |
+| `gds` | cell layouts | real cell geometry in DRC and export |
+| `cdl` | transistor netlists of the cells | transistor-level schematic and LVS |
+| `display` | `display.drf` | kept for reference, not read |
+
+Only `techfile` is mandatory: with nothing else you still get a rule-checked
+canvas for freeform drawing (`tests/data/minipdk` is such a kit).
+
+Things to set for a new kit:
+
+* `[tech] drc_groups`: which constraint groups of the `.tf` are enforced.
+  `virtmock --pdk <dir> info` lists the groups found.
+* `[tech] dbu`, `mfg_grid`.
+* `[stdcell]`: supply net names, filler cells, tie cells, cells not to use.
+* `[routing]`: layers for the helper router (bottom first), pin layer, track offset.
+* `[lvs.devices]`: layer roles and model names for transistor-level LVS and
+  the antenna check. A role may be one layer name or a list of layers.
+* `[[lvs.devices.resistor]]`, `[[lvs.devices.diode]]`, `[[lvs.devices.capacitor]]`:
+  how to recognise non-MOS devices in the layout (see the header of
+  `src/virtmock/lvs_devices.py` for the keys and the region-expression syntax).
+* `[[drc.decks]]`: KLayout rule decks to run besides the tech-file rules
+  (`file`, `name`, the deck's input and report variable names, `counts`).
+* `[custom_vias.<name>]`: shapes for a `customViaDef` (`shapes = [["layer",
+  [x1, y1, x2, y2]], ...]`, or `lef_via = "<LEF via name>"`, or `cell = "<GDS
+  cell name>"`). Without one of these, or a GDS/LEF via of the same name, a
+  custom via cannot be placed.
+* `[spice]`: simulator command, model files (`models` are `.include`d,
+  `model_libs` are `.lib file section` pairs), supply voltage, temperature,
+  `compat` (ngspice `ngbehavior`, e.g. `"hs"` for HSPICE-style model files).
+* `[tech] geometry_purposes`: the purposes that are mask geometry. Kits with
+  many custom purposes need this list filled in; rules written for a specific
+  `("layer" "purpose")` pair are checked on that pair regardless.
+* LEF layer names must match the tech-file layer names.
+
+Check a new kit with `virtmock --pdk <dir> doctor` (it names what is missing and
+how to fix it; `docs/BACKLOG.md` A1), then `virtmock --pdk <dir> info`, then run `virtmock flow` on
+a small example and look at `unsupported_rules` in `drc_report.json`.
+
+## Where to get the files
+
+* **From an existing Virtuoso installation.** The technology library holds
+  the tech file in binary form (`tech.db`). Dump it to ASCII from the CIW:
+  Tools, Technology File Manager, Dump (or the SKILL technology-file dump
+  function). The stream layer map is usually shipped in the PDK as
+  `*.layermap` or `*.map`; LEF, Liberty, GDS and CDL come with the standard
+  cell library.
+* **Cadence generic PDKs** (GPDK045, GPDK090, GPDK180 and the matching
+  `gsclib` cell libraries) are made for teaching and tool evaluation and
+  ship Virtuoso tech files plus Assura/PVS decks. They are downloaded from
+  Cadence Support with an account tied to a licence, typically through an
+  employer or a university programme.
+* **Open kits**: FreePDK45 (bundled; full kit from NCSU EDA), FreePDK15,
+  ASAP7 (Arizona State), SkyWater SKY130 and GlobalFoundries GF180MCU
+  (Google open PDKs; these come with KLayout/Magic tech rather than a
+  Virtuoso `.tf`).
+* **Foundry PDKs** (TSMC, GlobalFoundries, Samsung, ...) are under NDA.
+  Keep them on machines covered by that agreement; this tool runs fully
+  offline, so nothing has to leave them.
+
+Sign-off decks (Calibre SVRF, PVS, Assura) are not read; see `LIMITATIONS.md`.

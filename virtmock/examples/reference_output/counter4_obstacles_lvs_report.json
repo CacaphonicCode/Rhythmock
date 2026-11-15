@@ -1,0 +1,10 @@
+{
+ "match": true,
+ "n_errors": 0,
+ "summary": {},
+ "nets_total": 25,
+ "nets_ok": 25,
+ "physical_only_instances": 45,
+ "errors": [],
+ "scope": "cell-level connectivity over layers metal1, via1, metal2, via2, metal3, via3, metal4, via4, metal5, via5, metal6, via6, metal7, via7, metal8, via8, metal9, via9, metal10"
+}

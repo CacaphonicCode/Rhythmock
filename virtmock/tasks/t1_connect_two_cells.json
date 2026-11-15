@@ -1,0 +1,67 @@
+{
+ "name": "t1_connect_two_cells",
+ "title": "Connect two placed cells",
+ "level": 1,
+ "goal": "Two cells are already placed side by side: u1 (NAND2_X1) and u2 (INV_X1). Connect net 'n' (u1.ZN to u2.A) and add a label for every port (a, b, y) and for the supply nets VDD and VSS. The supply rails of the two cells already abut.",
+ "schematic": {
+  "ops": [
+   {
+    "op": "add_instance",
+    "instance": "u1",
+    "master": "NAND2_X1",
+    "connections": {
+     "A1": "a",
+     "A2": "b",
+     "ZN": "n"
+    }
+   },
+   {
+    "op": "add_instance",
+    "instance": "u2",
+    "master": "INV_X1",
+    "connections": {
+     "A": "n",
+     "ZN": "y"
+    }
+   },
+   {
+    "op": "add_port",
+    "port": "a",
+    "direction": "input"
+   },
+   {
+    "op": "add_port",
+    "port": "b",
+    "direction": "input"
+   },
+   {
+    "op": "add_port",
+    "port": "y",
+    "direction": "output"
+   }
+  ]
+ },
+ "prepare": [
+  [
+   "layout_place",
+   {
+    "instance": "u1",
+    "x": 0.0,
+    "y": 0.0
+   }
+  ],
+  [
+   "layout_place",
+   {
+    "instance": "u2",
+    "x": 0.57,
+    "y": 0.0
+   }
+  ]
+ ],
+ "constraints": [],
+ "server_flags": [
+  "--no-auto",
+  "--freeze-constraints"
+ ]
+}

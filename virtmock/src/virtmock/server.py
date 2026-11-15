@@ -1,0 +1,208 @@
+"""MCP server exposing the virtmock session API as tools.
+
+    virtmock-mcp --pdk pdks/freepdk45 --workspace workspace
+    python -m virtmock.server --transport streamable-http --port 8765
+"""
+from __future__ import annotations
+
+import argparse
+import contextvars
+import functools
+import inspect
+import sys
+import time
+from typing import Any
+
+try:                                   # mcp >= 2
+    from mcp.server.mcpserver import Image, MCPServer as _Server
+    from mcp.server.mcpserver.exceptions import ToolError
+except ImportError:                    # mcp 1.x
+    from mcp.server.fastmcp import FastMCP as _Server, Image
+    from mcp.server.fastmcp.exceptions import ToolError
+
+from .api import ApiError, Session, load_constraint_file
+from .pdk import find_default_pdk
+from .jsonfmt import compact
+from .tools import build_tools, check_arguments, usage
+
+INSTRUCTIONS = """\
+virtmock is a mock Cadence-Virtuoso-like environment. It turns Verilog into a
+schematic of library cells and gives you a layout canvas that is checked
+against the design rules of the loaded PDK's Virtuoso technology file.
+
+Units are microns. Typical flow:
+ 1. pdk_info / pdk_rules / pdk_via_defs      learn layers, rules, grids
+ 2. synthesize                               Verilog -> schematic (Yosys)
+    or schematic_import                      existing SPICE/CDL or gate-level Verilog netlist
+ 3. schematic_get                            instances and nets to implement
+ 4. layout_place (or auto_place)             put every schematic instance down
+ 5. layout_instance_pins / layout_net        find pin geometry
+ 6. layout_add_shapes                        draw rects / paths / vias / labels
+ 7. run_drc, run_lvs, design_status          iterate until clean and matching
+    simulate, simulate_logic                 SPICE check of schematic and of the extracted layout
+ 8. export_gds, render
+
+Calling conventions:
+ * Every tool that works on a design takes `design`, the design name
+   (list_designs shows the existing ones). Answers are JSON text; errors say
+   what to change.
+ * pdk_rules(layer="metal1") returns only the rules of one layer; the full
+   list is long. Coordinates must be multiples of the manufacturing grid.
+
+Rules of the canvas:
+ * A design is finished when design_status reports done=true (DRC clean,
+   no constraint violations, LVS match).
+ * Every schematic port needs a `label` object (text = port name) placed on a
+   shape of its net, on the layer of that shape; the supply nets need labels
+   too. For a cell pin use the pin's layer and its `anchor` point from
+   layout_instance_pins.
+ * Full custom: with no library cells you draw devices from rectangles on the
+   mask layers; pdk_info `devices` says how a transistor is recognised. A via
+   or contact is just rectangles too (cut layer plus the layers it connects);
+   every cut must be completely covered by those layers.
+ * A via brings its own metal pads, which can be narrower than the minimum
+   width of the layer; pdk_via_defs and the answer of layout_add_shapes say
+   so (`hint`) and how to avoid the DRC violation.
+ * The tech-file rules and a rule deck (if the PDK has one) both check the
+   layout, so one defect is often listed twice in run_drc.
+ * constraint_list shows user keep-out / locked regions. Keep-out: no geometry
+   on the listed layers inside the region. Locked: geometry on the listed
+   layers inside the region must not be changed.
+ * Library cells may be placed in any orientation; standard-cell rows normally
+   alternate R0 and MX so that supply rails abut.
+"""
+
+
+# Set by the code below around each call so that a call the SDK rejects before it reaches
+# our wrapper (wrong argument types) is still written to the activity log.
+_ENTERED: contextvars.ContextVar = contextvars.ContextVar("virtmock_entered", default=None)
+
+
+def _guard_arguments(mcp: Any, fn, S: Session) -> bool:
+    """Check argument names before the SDK validates the call, and log rejected calls.
+
+    The SDK reports a missing argument in the words of its validation library and
+    ignores unknown argument names; both mislead an agent (found in the first agent
+    run, see WORK_IN_PROGRESS.md / HANDOFF.md). The check is put in front of the
+    registered tool's `run`. It reaches into the SDK's tool manager, which is not a
+    public interface: if a future SDK is built differently this returns False and the
+    server works as before, only with the SDK's own messages.
+    """
+    name = fn.__name__
+    try:
+        tool = mcp._tool_manager.get_tool(name)
+        orig = tool.run
+    except Exception:
+        return False
+
+    async def run(arguments, *a, **kw):
+        arguments = arguments or {}
+        msg = check_arguments(fn, arguments)
+        if msg:
+            S.log_call("mcp", name, dict(arguments), False, msg, 0.0)
+            raise ToolError(f"Error executing tool {name}: {msg}")
+        entered = [False]
+        token = _ENTERED.set(entered)
+        try:
+            return await orig(arguments, *a, **kw)
+        except Exception as e:
+            if not entered[0]:          # rejected by the SDK's type validation: never reached the wrapper
+                first = " ".join(str(e).split())[:300]
+                S.log_call("mcp", name, dict(arguments), False, first, 0.0)
+                raise ToolError(f"{' '.join(str(e).split(chr(10))[:3])}. Usage: {usage(fn)}") from None
+            raise
+        finally:
+            _ENTERED.reset(token)
+
+    try:
+        object.__setattr__(tool, "run", run)
+    except Exception:
+        return False
+    return True
+
+
+def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) -> Any:
+    # mcp 1.x takes the network address in the constructor, mcp 2.x in run() (see main)
+    try:
+        mcp = _Server("virtmock", instructions=INSTRUCTIONS, host=host, port=port)
+        mcp._virtmock_addr_in_run = False
+    except TypeError:
+        mcp = _Server("virtmock", instructions=INSTRUCTIONS)
+        mcp._virtmock_addr_in_run = True
+    S = session
+
+    def register(fn):
+        image = getattr(fn, "returns_image", False)
+        name = fn.__name__
+        names = list(inspect.signature(fn).parameters)
+
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            entered = _ENTERED.get(None)
+            if entered is not None:
+                entered[0] = True
+            args = {**dict(zip(names, a)), **kw}
+            t0 = time.perf_counter()
+            try:
+                res = fn(*a, **kw)
+            except ApiError as e:
+                S.log_call("mcp", name, args, False, str(e), (time.perf_counter() - t0) * 1000)
+                raise ToolError(str(e)) from None
+            except Exception as e:      # still tell the agent what went wrong
+                S.log_call("mcp", name, args, False, f"{type(e).__name__}: {e}", (time.perf_counter() - t0) * 1000)
+                raise ToolError(f"internal error - {type(e).__name__}: {e}") from e
+            S.log_call("mcp", name, args, True, None, (time.perf_counter() - t0) * 1000)
+            # Answers go out as compact JSON text (see jsonfmt): the SDK's own rendering
+            # of a dict puts every number on its own line, which costs an agent a lot.
+            return Image(path=res) if image else compact(res)
+        # advertise the real return type to the SDK
+        del wrapper.__wrapped__
+        ret = Image if image else str
+        wrapper.__signature__ = inspect.signature(fn).replace(return_annotation=ret)
+        wrapper.__annotations__ = {**fn.__annotations__, "return": ret}
+        try:                            # text only; no second copy of the answer as "structured content"
+            mcp.tool(structured_output=False)(wrapper)
+        except TypeError:               # older SDK without that option
+            mcp.tool()(wrapper)
+        _guard_arguments(mcp, fn, S)
+
+    for fn in build_tools(S, S.allow_auto, not S.freeze):
+        register(fn)
+    return mcp
+
+
+def main(argv: list[str] | None = None):
+    ap = argparse.ArgumentParser(description="virtmock MCP server")
+    ap.add_argument("--pdk", help="PDK directory or pdk.toml (default: $VIRTMOCK_PDK or bundled FreePDK45)")
+    ap.add_argument("--workspace", default="workspace", help="directory for designs (default ./workspace)")
+    ap.add_argument("--transport", default="stdio", choices=["stdio", "sse", "streamable-http"])
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--constraints", help="JSON file with region constraints applied to every new layout")
+    ap.add_argument("--freeze-constraints", action="store_true",
+                    help="agents cannot add or remove region constraints")
+    ap.add_argument("--ui-port", type=int, help="also serve the web UI on this port (http://127.0.0.1:PORT)")
+    ap.add_argument("--no-auto", action="store_true",
+                    help="hide the auto_place / add_power_straps / auto_route helper tools")
+    a = ap.parse_args(argv)
+    preset = load_constraint_file(a.constraints) if a.constraints else None
+    session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto)
+    print(f"virtmock: PDK '{session.pdk.name}', workspace {session.ws}", file=sys.stderr)
+    if a.ui_port:
+        from .ui import serve
+        # the UI gets its own session; both sides re-read the workspace files when they change
+        serve(Session(session.pdk, a.workspace), "127.0.0.1", a.ui_port, block=False)
+        print(f"virtmock: web UI at http://127.0.0.1:{a.ui_port}", file=sys.stderr)
+    server = build_server(session, a.host, a.port)
+    if a.transport != "stdio":
+        path = "/sse" if a.transport == "sse" else "/mcp"
+        print(f"virtmock: MCP server ({a.transport}) at http://{a.host}:{a.port}{path}", file=sys.stderr)
+    if a.transport != "stdio" and server._virtmock_addr_in_run:
+        # mcp 2.x: without these the server silently listens on its own default port (8000)
+        server.run(transport=a.transport, host=a.host, port=a.port)
+    else:
+        server.run(transport=a.transport)
+
+
+if __name__ == "__main__":
+    main()

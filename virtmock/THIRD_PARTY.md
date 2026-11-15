@@ -1,0 +1,21 @@
+# Bundled third-party files
+
+Everything under `pdks/freepdk45/` is redistributed unmodified.
+
+| file | origin | licence |
+|---|---|---|
+| `FreePDK45.tf`, `display.drf`, `layers.map` | FreePDK45 v1.4 (NCSU), as carried in https://github.com/VLSIDA/OpenRAM `technology/freepdk45/tf/` at commit 2f7b3866 | Apache 2.0 (`licenses/APACHE-LICENSE-2.0.txt`, `licenses/FreePDK45_README.txt`) |
+| `NangateOpenCellLibrary_typical.lib`, `.tech.lef`, `.macro.lef`, `.gds`, `.cdl` | Nangate Open Cell Library PDKv1.3_v2010_12, as carried in https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts `flow/platforms/nangate45/` at commit 73c804d4 | Apache 2.0 (`licenses/NangateOpenCellLibrary_LICENSE.txt`, `licenses/Nangate_README.md`) |
+
+| `models/NMOS_VTL.inc`, `models/PMOS_VTL.inc` | FreePDK45 nominal transistor models (PTM based), from https://github.com/VLSIDA/OpenRAM `technology/freepdk45/models/tran_models/models_nom/` at commit 2f7b3866 | Apache 2.0 (`licenses/models_APACHE-LICENSE-2.0.txt`) |
+
+| `FreePDK45.lydrc` | KLayout DRC deck for FreePDK45, from https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts `flow/platforms/nangate45/drc/` at commit 73c804d4; derived from https://github.com/klayoutmatthias/FreePDK45_for_KLayout | GPLv3 (stated in the file header). It is a separate data file that the `klayout` program interprets; virtmock's code does not include or link it |
+
+Not bundled on purpose: the FreePDK45 Calibre DRC/LVS decks. They are
+covered by Mentor Graphics' SVRF Technology License Agreement, which limits
+their use to Calibre and restricts disclosure. They can be found in the
+FreePDK45 distribution (NCSU EDA wiki) and in
+https://github.com/mflowgen/freepdk-45nm for reference under those terms.
+
+Python dependencies (installed from PyPI, not bundled): klayout (GPL-3.0),
+yowasp-yosys (ISC), mcp (MIT), pytest (MIT). Optional external programs: ngspice (BSD), KLayout (GPL), Playwright (Apache 2.0) with Chrome or Chromium.

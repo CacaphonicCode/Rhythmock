@@ -1,0 +1,78 @@
+# PDK description for virtmock.  Every path is relative to this file.
+# To use your own kit: copy this file next to your kit files and edit the
+# paths / names below.  Nothing in the Python code is specific to FreePDK45.
+name = "FreePDK45 + Nangate Open Cell Library"
+
+[files]
+techfile = "FreePDK45.tf"            # Virtuoso ASCII technology file (required)
+layermap = "layers.map"              # Virtuoso stream layer map (optional if the .tf has streamLayers)
+display  = "display.drf"             # optional, kept for reference only
+liberty  = "NangateOpenCellLibrary_typical.lib"      # used for synthesis mapping
+lef      = ["NangateOpenCellLibrary.tech.lef", "NangateOpenCellLibrary.macro.lef"]
+gds      = ["NangateOpenCellLibrary.gds"]            # cell layouts
+cdl      = ["NangateOpenCellLibrary.cdl"]            # transistor-level cell netlists (optional)
+
+[tech]
+dbu = 0.0005                 # database unit in microns
+mfg_grid = 0.0025            # manufacturing grid; overrides the .tf / LEF value if set
+drc_groups = ["foundry"]     # constraint groups of the .tf that are checked by DRC
+geometry_purposes = ["drawing"]   # purposes that count as mask geometry
+
+[stdcell]
+power_net  = "VDD"
+ground_net = "VSS"
+fillers    = ["FILLCELL_X32", "FILLCELL_X16", "FILLCELL_X8", "FILLCELL_X4", "FILLCELL_X2", "FILLCELL_X1"]
+tie_high   = ["LOGIC1_X1", "Z"]      # cell, output pin
+tie_low    = ["LOGIC0_X1", "Z"]
+dont_use   = ["ANTENNA_X1", "FILLCELL_*"]
+
+[routing]
+# Layers used by the built-in helper router, bottom to top.  Pitch comes
+# from the .tf routingGrids section; direction from routingDirections.
+layers = ["metal2", "metal3", "metal4", "metal5"]
+pin_layer = "metal1"
+track_offset = 0.095         # offset of the first track from the layout origin
+
+[lvs]
+# Layers used for connectivity extraction (cell-level LVS).  Empty = derive
+# from the via definitions between "metal" function layers in the .tf.
+layers = []
+
+[lvs.devices]
+# Layer roles for transistor-level LVS (device extraction from geometry).
+active  = "active"
+poly    = "poly"
+contact = "contact"
+nplus   = "nimplant"
+pplus   = "pimplant"
+nwell   = "nwell"
+nmos    = "NMOS_VTL"         # model name given to extracted n-channel devices
+pmos    = "PMOS_VTL"
+nmos_aliases = []            # other schematic model names to treat as the same device
+pmos_aliases = []
+# "assume_supply": bulk terminals are taken as tied to the supply nets (the
+# Nangate library has no well taps inside the cells). "extract": use the
+# well/substrate connectivity that is actually drawn (needs tap cells).
+bulk    = "assume_supply"
+
+[spice]
+# Simulation (tools simulate / simulate_logic). The simulator is an external program.
+simulator   = "ngspice"                                          # looked up on PATH
+models      = ["models/NMOS_VTL.inc", "models/PMOS_VTL.inc"]     # files that are .include'd
+# model_libs = [["corners.lib", "tt"]]                           # or: .lib file section
+vdd         = 1.1
+temperature = 27
+compat      = ""             # ngspice 'ngbehavior' (e.g. "hs" for HSPICE-style model files)
+options     = []             # raw lines copied into every deck
+timeout_s   = 120
+
+# Rule decks checked in addition to the tech-file constraints. This one is an
+# independent KLayout deck for FreePDK45 (GPLv3, see THIRD_PARTY.md); it needs
+# the `klayout` program on PATH and is skipped with a note when that is missing.
+[[drc.decks]]
+name       = "FreePDK45"
+file       = "FreePDK45.lydrc"
+engine     = "klayout"
+input_var  = "in_gds"
+report_var = "report_file"
+counts     = true

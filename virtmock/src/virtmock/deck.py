@@ -1,0 +1,165 @@
+"""Rule decks as a second source of design rules.
+
+A Virtuoso tech file holds only part of a kit's rules; the rest live in
+sign-off decks.  Decks written for KLayout's DRC engine (.lydrc / .drc, an
+open language) can be run here through the KLayout application.  Calibre,
+PVS and Assura decks cannot.
+
+pdk.toml:
+
+    [[drc.decks]]
+    name       = "FreePDK45"            # prefix of the rule names in reports
+    file       = "FreePDK45.lydrc"
+    engine     = "klayout"              # the only engine so far
+    input_var  = "in_gds"               # deck variable that receives the layout file
+    report_var = "report_file"          # deck variable that receives the report file
+    counts     = true                   # false: report only, do not make the design dirty
+    timeout_s  = 600
+
+Needs the `klayout` program on PATH (Debian/Ubuntu/WSL: sudo apt install klayout).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .layout import Layout
+
+
+def deck_configs(pdk) -> list[dict]:
+    return list(pdk.cfg.get("drc", {}).get("decks", []))
+
+
+def layers_in_text(pdk, text: str) -> list[str]:
+    """PDK layers named in a deck rule's name or description (METAL1.3 -> metal1)."""
+    return [l for l in pdk.layer_names() if re.search(rf"(?<![A-Za-z0-9]){re.escape(l)}(?![A-Za-z0-9])", text, re.I)]
+
+
+def deck_rules(pdk) -> list[dict]:
+    """[{id, text, layers}] of the rules in the configured KLayout decks, read from the
+    deck source (`.output("NAME", "description")` lines that are not commented out), so
+    that an agent can see them before it meets them as violations."""
+    out = []
+    for cfg in deck_configs(pdk):
+        name = cfg.get("name", Path(cfg["file"]).stem)
+        f = (pdk.dir / cfg["file"]).resolve()
+        try:
+            lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        seen = set()
+        for line in lines:
+            if line.lstrip().startswith("#"):
+                continue
+            for rid, text in re.findall(r'\.output\(\s*"([^"]+)"\s*,\s*"([^"]*)"', line):
+                if rid not in seen:
+                    seen.add(rid)
+                    out.append({"id": f"{name}:{rid}", "text": text, "layers": layers_in_text(pdk, f"{rid} {text}")})
+    return out
+
+
+def _run(pdk, cfg: dict, gds: Path) -> list[tuple[str, str, tuple]]:
+    """[(rule, description, bbox in microns)]"""
+    import klayout.rdb as rdb
+    deck = (pdk.dir / cfg["file"]).resolve()
+    if not deck.exists():
+        raise RuntimeError(f"deck file not found: {deck}")
+    exe = shutil.which(cfg.get("program", "klayout"))
+    if not exe:
+        raise RuntimeError("the 'klayout' program is not on PATH (Debian/Ubuntu/WSL: sudo apt install klayout)")
+    with tempfile.TemporaryDirectory() as td:
+        rep = Path(td) / "report.lyrdb"
+        cmd = [exe, "-b", "-r", str(deck), "-rd", f"{cfg.get('input_var', 'in_gds')}={gds}",
+               "-rd", f"{cfg.get('report_var', 'report_file')}={rep}"]
+        for k, v in cfg.get("variables", {}).items():
+            cmd += ["-rd", f"{k}={v}"]
+        env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+        try:
+            p = subprocess.run(cmd, cwd=td, capture_output=True, text=True, env=env,
+                               timeout=float(cfg.get("timeout_s", 600)))
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("deck run timed out") from None
+        if not rep.exists():
+            raise RuntimeError("deck produced no report: " + (p.stdout + p.stderr).strip()[-400:])
+        db = rdb.ReportDatabase("deck")
+        db.load(str(rep))
+        out = []
+        for cat in db.each_category():
+            if not cat.num_items():
+                continue
+            desc = cat.description or ""
+            for item in db.each_item_per_category(cat.rdb_id()):
+                box = None
+                for val in item.each_value():
+                    b = None
+                    if val.is_polygon():
+                        b = val.polygon().bbox()
+                    elif val.is_box():
+                        b = val.box()
+                    elif val.is_edge_pair():
+                        b = val.edge_pair().bbox()
+                    elif val.is_edge():
+                        b = val.edge().bbox()
+                    if b is not None:
+                        box = b if box is None else box + b
+                if box is not None:
+                    out.append((cat.name(), desc, (round(box.left, 6), round(box.bottom, 6),
+                                                   round(box.right, 6), round(box.top, 6))))
+        return out
+
+
+def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
+    """Run every configured deck.  Returns (design violations, violations that
+    exist with the placed cells alone, status per deck)."""
+    pdk = layout.pdk
+    design, baseline, status = [], [], []
+    for cfg in deck_configs(pdk):
+        name = cfg.get("name", Path(cfg["file"]).stem)
+        key = ("deck", name)
+        if key not in layout._cache:
+            try:
+                if cfg.get("engine", "klayout") != "klayout":
+                    raise RuntimeError(f"unknown deck engine '{cfg.get('engine')}'")
+                with tempfile.TemporaryDirectory() as td:
+                    full = Path(td) / "full.gds"
+                    layout.build()[0].write(str(full))
+                    found = _run(pdk, cfg, full)
+                    # the same placement without any drawn shapes: what the cells alone give
+                    insts = sorted((o["master"], o["x"], o["y"], o.get("orient", "R0")) for o in layout.instances())
+                    h = hashlib.sha1(json.dumps([name, insts]).encode()).hexdigest()
+                    cache = pdk.__dict__.setdefault("_deck_baseline_cache", {})
+                    if h not in cache:
+                        if insts and len(layout.objects) > len(insts):
+                            base = Path(td) / "base.gds"
+                            layout.build(only_instances=True)[0].write(str(base))
+                            cache[h] = {(r, b) for r, _, b in _run(pdk, cfg, base)}
+                        else:
+                            cache[h] = set()
+                        while len(cache) > 8:
+                            cache.pop(next(iter(cache)))
+                    layout._cache[key] = (found, cache[h], None)
+            except RuntimeError as e:
+                layout._cache[key] = ([], set(), str(e))
+        found, base, err = layout._cache[key]
+        n = 0
+        for rule, desc, b in found:
+            # the deck gives a rule name, a text and a marker; the value is in the text
+            m = {"rule": f"{name}:{rule}", "source": "deck", "description": desc,
+                 "layers": layers_in_text(pdk, f"{rule} {desc}"),
+                 "required": "see description", "measured": None, "bbox": list(b)}
+            if (rule, b) in base:
+                baseline.append(m)
+            else:
+                m["counts"] = bool(cfg.get("counts", True))
+                design.append(m)
+                n += 1
+        status.append({"name": name, "file": cfg["file"], "available": err is None,
+                       **({"reason": err} if err else {"n_violations": n}),
+                       "counts": bool(cfg.get("counts", True))})
+    return design, baseline, status

@@ -1,0 +1,11 @@
+name = "miniature test PDK (tech file only, no cell library)"
+[files]
+techfile = "mini.tf"
+[tech]
+dbu = 0.001
+drc_groups = ["foundry"]
+
+[lvs.devices]
+active = "OD"
+poly = "PO"
+contact = "CO"

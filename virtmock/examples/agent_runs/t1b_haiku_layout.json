@@ -1,0 +1,163 @@
+{
+ "format": "virtmock-layout-1",
+ "name": "t1b_connect_two_cells_obstacle",
+ "next": 15,
+ "objects": [
+  {
+   "type": "inst",
+   "name": "u1",
+   "master": "NAND2_X1",
+   "x": 0.0,
+   "y": 0.0,
+   "orient": "R0",
+   "id": "I1"
+  },
+  {
+   "type": "inst",
+   "name": "u2",
+   "master": "INV_X1",
+   "x": 0.57,
+   "y": 0.0,
+   "orient": "R0",
+   "id": "I2"
+  },
+  {
+   "type": "via",
+   "viadef": "M2_M1",
+   "x": 0.465,
+   "y": 0.25,
+   "id": "V3"
+  },
+  {
+   "type": "path",
+   "layer": "metal2",
+   "points": [
+    [
+     0.465,
+     0.2
+    ],
+    [
+     0.465,
+     0.9
+    ]
+   ],
+   "width": 0.07,
+   "net": "n",
+   "id": "S4"
+  },
+  {
+   "type": "via",
+   "viadef": "M3_M2",
+   "x": 0.465,
+   "y": 0.9,
+   "id": "V5"
+  },
+  {
+   "type": "path",
+   "layer": "metal3",
+   "points": [
+    [
+     0.465,
+     0.9
+    ],
+    [
+     0.68,
+     0.9
+    ]
+   ],
+   "width": 0.07,
+   "net": "n",
+   "id": "S6"
+  },
+  {
+   "type": "via",
+   "viadef": "M3_M2",
+   "x": 0.68,
+   "y": 0.9,
+   "id": "V7"
+  },
+  {
+   "type": "path",
+   "layer": "metal2",
+   "points": [
+    [
+     0.68,
+     0.9
+    ],
+    [
+     0.68,
+     0.55
+    ]
+   ],
+   "width": 0.07,
+   "net": "n",
+   "id": "S8"
+  },
+  {
+   "type": "via",
+   "viadef": "M2_M1",
+   "x": 0.68,
+   "y": 0.6,
+   "id": "V9"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.4475,
+   "y": 0.6125,
+   "text": "a",
+   "id": "L10"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.1225,
+   "y": 0.6125,
+   "text": "b",
+   "id": "L11"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.8475,
+   "y": 0.7,
+   "text": "y",
+   "id": "L12"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.09,
+   "y": 1.145,
+   "text": "VDD",
+   "id": "L13"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.285,
+   "y": 0.0,
+   "text": "VSS",
+   "id": "L14"
+  }
+ ],
+ "constraints": [
+  {
+   "id": "C1",
+   "kind": "keepout",
+   "bbox": [
+    0.52,
+    0.2,
+    0.6,
+    0.8
+   ],
+   "layers": [
+    "metal1",
+    "metal2"
+   ],
+   "mode": "notify",
+   "note": "reserved channel between the cells"
+  }
+ ],
+ "constraints_frozen": true
+}

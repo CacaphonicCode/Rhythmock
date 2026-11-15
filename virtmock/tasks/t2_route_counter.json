@@ -1,0 +1,25 @@
+{
+ "name": "t2_route_counter",
+ "title": "Route a placed 4-bit counter",
+ "level": 2,
+ "goal": "A 4-bit counter (16 cells) is placed in rows and its supply rails are strapped and labelled. Route the 20 signal nets and add a label for every port.",
+ "schematic": {
+  "verilog": "examples/counter4.v",
+  "top": "counter4"
+ },
+ "prepare": [
+  [
+   "auto_place",
+   {}
+  ],
+  [
+   "add_power_straps",
+   {}
+  ]
+ ],
+ "constraints": [],
+ "server_flags": [
+  "--no-auto",
+  "--freeze-constraints"
+ ]
+}
