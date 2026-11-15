@@ -97,7 +97,9 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         connections{pin: net}) | remove_instance | connect (instance, pin, net)
         | add_port (port, direction, net) | remove_port
         | add_device (instance=name, master=model, connections={"d","g","s","b": nets,
-          "w","l": microns}) for a primitive MOS transistor | remove_device."""
+          "w","l": microns}) for a primitive MOS transistor, or connections=
+          {"kind": "R"|"C"|"D", "nodes": [a, b], "value": ohms | farads | um2}
+          for a resistor, capacitor or diode (anode, cathode) | remove_device."""
         return S.schematic_edit(design, op, instance, master, connections, pin, net, port, direction)
 
     # ---- layout editing ------------------------------------------------

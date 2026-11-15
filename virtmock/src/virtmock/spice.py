@@ -89,6 +89,10 @@ def schematic_devices(sch: Schematic) -> list[tuple]:
         netmap = {p: inst["conns"].get(p, f"{iname}/{p}_nc") for p in sub.pins}
         _expand(pdk, sub, iname + "/", netmap, out)
     for dname, dev in sorted(sch.devices.items()):
+        if "nodes" in dev:
+            out.append((dev["kind"], dname, list(dev["nodes"]), dev["model"],
+                        {} if dev["value"] is None else {"value": f"{dev['value']:g}" + ("P" if dev["kind"] == "D" else "")}))
+            continue
         out.append(("M", dname, [dev["d"], dev["g"], dev["s"], dev["b"]], dev["model"],
                     {"W": f"{dev['w']:.6f}U", "L": f"{dev['l']:.6f}U"}))
     return out
@@ -136,9 +140,17 @@ def layout_devices(layout: Layout, sch: Schematic) -> tuple[list[tuple], list[st
 def subckt_text(name: str, ports: list[str], devices: list[tuple], names: _Names) -> str:
     lines = [f".subckt {names('subckt:' + name)} {' '.join(names(p) for p in ports)}"]
     for kind, dname, nodes, model, params in devices:
+        params = dict(params)
+        value = params.pop("value", None)
         par = " ".join(f"{k}={v}" for k, v in params.items())
         inst = kind.lower() + names("inst:" + dname)
-        lines.append(f"{inst} {' '.join(names(n) for n in nodes)} {model} {par}".rstrip())
+        if kind in ("R", "C", "L"):             # value first, then an optional model
+            body = f"{value or ''} {model}"
+        elif kind == "D":                       # model, then the area
+            body = f"{model} {'area=' + value if value else ''}"
+        else:
+            body = model
+        lines.append(f"{inst} {' '.join(names(n) for n in nodes)} {body.strip()} {par}".rstrip())
     lines.append(".ends")
     return "\n".join(lines)
 

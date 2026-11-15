@@ -253,7 +253,10 @@ class Session:
                 s.connect(instance, pin, net)
             elif op == "add_device":
                 c = connections or {}
-                s.add_device(instance, master, c["d"], c["g"], c["s"], c["b"], c["w"], c["l"])
+                if "nodes" in c:            # two-terminal element
+                    s.add_element(instance, c.get("kind", "R"), master or "", c["nodes"], c.get("value"))
+                else:
+                    s.add_device(instance, master, c["d"], c["g"], c["s"], c["b"], c["w"], c["l"])
             elif op == "remove_device":
                 del s.devices[instance]
             elif op == "add_port":

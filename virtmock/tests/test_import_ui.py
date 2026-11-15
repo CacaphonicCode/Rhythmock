@@ -185,15 +185,21 @@ def test_cdl_dialect(pdk, tmp_path):
     kinds = {d.name: d for d in sub.devices}
     assert kinds["MM0"].params == {"W": "0.415000U", "L": "0.050000U"} and kinds["MM1"].params["W"] == "0.630000U"
     assert kinds["RR0"].nodes == ["y", "y2"] and kinds["DD0"].nodes == ["VSS", "a"] and kinds["DD0"].model == "NDIO"
-    # as a schematic: directions come from *.PININFO; R and D elements are refused with a clear message
+    assert kinds["RR0"].model == "RPOLY" and kinds["RR0"].params["value"] == "100"
+    assert kinds["DD0"].params["value"] == "1e-12"
+    # as a schematic: directions come from *.PININFO; R and D lines become primitive elements
     S = Session(pdk, tmp_path / "ws")
-    with pytest.raises(ApiError, match="only X .* and M"):
-        S.schematic_import("t", str(f))
-    f.write_text("\n".join(l for l in CDL_DIALECT.splitlines() if not l.startswith(("RR0", "DD0"))))
     S.schematic_import("t", str(f))
     s = S.sch("t")
     assert {p: d["direction"] for p, d in s.ports.items()} == {"a": "input", "b": "input", "y": "output"}
     assert s.devices["MM1"]["w"] == 0.63 and s.instances["U1"]["master"] == "NAND2_X1"
+    assert s.devices["RR0"] == {"kind": "R", "model": "RPOLY", "nodes": ["y", "y2"], "value": 100.0}
+    assert s.devices["DD0"] == {"kind": "D", "model": "NDIO", "nodes": ["VSS", "a"], "value": 1.0}     # 1e-12 m2 = 1 um2
+    sp = s.to_spice(transistor_level=True)
+    assert "RRR0 y y2 100 RPOLY" in sp and "DDD0 VSS a NDIO AREA=1P" in sp
+    f.write_text(CDL_DIALECT.replace("RR0 y y2 100 $[RPOLY]", "LL0 y y2 1n"))
+    with pytest.raises(ApiError, match="element type 'L' is not supported"):
+        S.schematic_import("t2", str(f))
 
 
 def test_liberty_with_scan_test_cells(pdk, tmp_path):

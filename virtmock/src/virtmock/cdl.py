@@ -22,6 +22,23 @@ class Subckt:
     pin_dirs: dict[str, str] = field(default_factory=dict)    # from *.PININFO: input / output / inout
 
 
+_SUFFIX = (("MEG", 1e6), ("MIL", 25.4e-6), ("T", 1e12), ("G", 1e9), ("K", 1e3), ("M", 1e-3), ("U", 1e-6),
+           ("N", 1e-9), ("P", 1e-12), ("F", 1e-15))
+
+
+def spice_number(text) -> float | None:
+    """'4.7K', '100', '1e-12', '0.5U' -> float; None if it is not a number."""
+    import re
+    m = re.fullmatch(r"\s*([-+]?[0-9]*\.?[0-9]+(?:[eE][-+]?[0-9]+)?)([A-Za-z]*)\s*", str(text))
+    if not m:
+        return None
+    val, suf = float(m.group(1)), m.group(2).upper()
+    for key, scale in _SUFFIX:
+        if suf.startswith(key):
+            return val * scale
+    return val
+
+
 _NODES = {"M": 4, "Q": 3, "J": 3}          # node count by element letter (default 2)
 _DIRS = {"I": "input", "O": "output", "B": "inout"}
 
@@ -87,7 +104,17 @@ def load_cdl(path: str | Path, into: dict[str, Subckt] | None = None) -> dict[st
                 nodes, model = pos[:-1], pos[-1] if pos else ""
             else:
                 n = _NODES.get(kind, 2)
-                nodes, model = pos[:n], pos[n] if len(pos) > n else ""
+                nodes, rest = pos[:n], pos[n:]
+                model = ""
+                if kind in ("R", "C", "D", "L"):
+                    # after the nodes: a model name and/or a bare value (resistance, capacitance, diode area)
+                    for tok in rest:
+                        if spice_number(tok) is not None and "value" not in params:
+                            params["value"] = tok
+                        elif not model:
+                            model = tok
+                else:
+                    model = rest[0] if rest else ""
             if scale != 1.0 and kind == "M":
                 params = {k: _to_microns(v, scale) if k.upper() in ("W", "L") else v for k, v in params.items()}
             cur.devices.append(Device(p[0], kind, nodes, model, params))

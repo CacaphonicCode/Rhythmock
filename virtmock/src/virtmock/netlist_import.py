@@ -111,8 +111,17 @@ def import_spice(pdk: Pdk, path: str | Path, top: str | None = None, name: str |
                     expand(child, dname + "/", {p: net(n) for p, n in zip(child.pins, d.nodes)}, depth + 1)
                 else:
                     raise SchematicError(f"{dname}: '{d.model}' is neither a library cell nor a subcircuit in the file")
+            elif d.kind in ("R", "C", "D"):
+                from .cdl import spice_number
+                par = {k.upper(): v for k, v in d.params.items()}
+                raw = par.get("VALUE") or par.get(d.kind) or par.get("AREA") or par.get("A")
+                val = spice_number(raw) if raw is not None else None
+                if d.kind == "D" and val is not None and val < 1e-3:
+                    val *= 1e12                 # a diode area given in m2 -> um2
+                sch.add_element(dname, d.kind, d.model, [net(n) for n in d.nodes[:2]], val)
             else:
-                raise SchematicError(f"{dname}: only X (cells/subcircuits) and M (MOS) elements are supported")
+                raise SchematicError(f"{dname}: element type '{d.kind}' is not supported "
+                                     f"(X cells/subcircuits, M, R, C and D are)")
 
     expand(subs[top], "", {p: p for p in subs[top].pins})
     if not sch.instances and not sch.devices:

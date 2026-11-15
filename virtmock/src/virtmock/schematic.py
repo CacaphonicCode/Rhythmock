@@ -20,7 +20,10 @@ class Schematic:
         self.ports: dict[str, dict] = {}        # port name -> {direction, net}
         self.instances: dict[str, dict] = {}    # inst name -> {master, conns{pin: net}}
         self.source: dict = {}                  # provenance (verilog file, yosys stats)
-        self.devices: dict[str, dict] = {}      # primitive MOS: name -> {model, d, g, s, b, w, l} (um)
+        # primitive devices. MOS: name -> {model, d, g, s, b, w, l} (um).
+        # Others: name -> {kind: "R"|"C"|"D", model, nodes: [a, b], value}
+        #   value = ohms (R), farads (C), junction area in um2 (D; nodes are anode, cathode); may be None
+        self.devices: dict[str, dict] = {}
 
     # ----------------------------------------------------------- queries
     def nets(self, include_supplies: bool = True) -> dict[str, list[tuple[str, str]]]:
@@ -32,9 +35,11 @@ class Schematic:
                 if include_supplies or net not in sup:
                     out[net].append((iname, pin))
         for dname, dev in self.devices.items():
-            for t in "dgsb":
-                if include_supplies or dev[t] not in sup:
-                    out[dev[t]].append((dname, t.upper()))
+            terms = [(t.upper(), dev[t]) for t in "dgsb"] if "nodes" not in dev else \
+                list(zip(("A", "C") if dev["kind"] == "D" else ("A", "B"), dev["nodes"]))
+            for t, net in terms:
+                if include_supplies or net not in sup:
+                    out[net].append((dname, t))
         for p in self.ports.values():
             out.setdefault(p["net"], [])
         return dict(out)
@@ -94,6 +99,18 @@ class Schematic:
             raise SchematicError(f"'{name}' exists")
         self.devices[name] = {"model": model, "d": d, "g": g, "s": s, "b": b, "w": float(w), "l": float(l)}
 
+    def add_element(self, name: str, kind: str, model: str, nodes: list[str], value: float | None = None):
+        """Primitive two-terminal device: kind R (ohms), C (farads) or D (anode, cathode; area in um2)."""
+        kind = kind.upper()
+        if kind not in ("R", "C", "D"):
+            raise SchematicError("kind must be R, C or D (use add_device for MOS transistors)")
+        if name in self.devices or name in self.instances:
+            raise SchematicError(f"'{name}' exists")
+        if len(nodes) != 2:
+            raise SchematicError(f"a {kind} element has two nodes, got {nodes}")
+        self.devices[name] = {"kind": kind, "model": model or "", "nodes": [str(n) for n in nodes],
+                              "value": None if value is None else float(value)}
+
     def add_port(self, name: str, direction: str, net: str | None = None):
         self.ports[name] = {"direction": direction, "net": net or name}
 
@@ -150,6 +167,15 @@ class Schematic:
                 nodes = [sp(inst["conns"].get(p, f"{iname}_{p}_NC")) for p in order]
                 lines.append(f"X{iname} {' '.join(nodes)} {inst['master']}")
         for dname, dev in sorted(self.devices.items()):
+            if "nodes" in dev:
+                if elements is not None and dev["kind"] not in elements:
+                    continue
+                val = "" if dev["value"] is None else (f"AREA={dev['value']:g}P" if dev["kind"] == "D"
+                                                       else f"{dev['value']:g}")
+                a, b = (sp(n) for n in dev["nodes"])
+                order = f"{dev['model']} {val}" if dev["kind"] == "D" else f"{val} {dev['model']}"
+                lines.append(f"{dev['kind']}{dname} {a} {b} {order}".rstrip())
+                continue
             lines.append(f"M{dname} {sp(dev['d'])} {sp(dev['g'])} {sp(dev['s'])} {sp(dev['b'])} {dev['model']} "
                          f"W={dev['w']:.6f}U L={dev['l']:.6f}U")
         lines.append(".ENDS")
