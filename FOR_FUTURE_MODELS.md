@@ -62,7 +62,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    into: git commits, commit messages, tests, documents inside `virtmock/`,
    your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
-   * Inside `virtmock/` do not even write the kit's name. The outer folder's
+   * Inside `virtmock/` do not even write the kit's name. The top folder's
      documents (`README.md`, `KIT_SUMMARY.md`, `REMINDERS.md`,
      `FILES_TO_COLLECT.md`, `kit_data/`) may name the kit and its file paths,
      because the owner already shared those; they may not contain values.

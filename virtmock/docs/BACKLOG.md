@@ -53,7 +53,7 @@ names the fix for each problem.
 
 **Steps.**
 1. `mkdir -p pdks/private/<kit>`; start from the `pdk.toml` template in the
-   restart kit's `kit_data/` folder (or copy `pdks/freepdk45/pdk.toml`); set
+   top folder's `kit_data/` (or copy `pdks/freepdk45/pdk.toml`); set
    every path and name. `docs/PDK_GUIDE.md` explains each key,
    `docs/FILES_NEEDED.md` says which files are needed and where they usually are.
 2. `virtmock --pdk pdks/private/<kit> doctor`. Fix every `FAIL` it prints,
@@ -104,8 +104,8 @@ file**. Against an independent *open* deck for FreePDK45, virtmock agrees
 (`docs/LIMITATIONS.md`, `tests/test_crosscheck_deck.py`).
 
 **What the owner makes in Virtuoso** (the owner's step-by-step version, with
-every click, is items B1 to B4 of `FILES_TO_COLLECT.md` in the restart kit's
-top folder; keep the two in agreement). Three small layouts are enough:
+every click, is items B1 to B4 of `FILES_TO_COLLECT.md` in the top
+folder; keep the two in agreement). Three small layouts are enough:
 an inverter and a NAND that pass sign-off, and one layout with deliberate
 errors: a wire below minimum width, two wires too close, a via with too little
 metal around it, a contact partly outside its metal, a shape off the
@@ -240,9 +240,9 @@ message: unsupported model levels cannot be fixed here; say so to the owner.
 
 ### A8. Rule decks and the kit export script — the owner first
 
-The export script in the restart kit (`kit_summary.py --nda-ok`) does not find
+The export script in the top folder (`kit_summary.py --nda-ok`) does not find
 the sign-off decks yet. That waits for two things from the owner (deck path,
-NDA clearance); the exact change is described in the restart kit's
+NDA clearance); the exact change is described in the top folder's
 `REMINDERS.md`. Do not change that script before the owner says so.
 
 ---

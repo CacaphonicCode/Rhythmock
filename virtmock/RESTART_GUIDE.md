@@ -1,9 +1,9 @@
 # Restart guide
 
-For a new agent (or person) continuing this project on a machine where the
-real design-kit files can stay private. Read this file first, then
-`HANDOFF.md`. Everything you need is in this repository; nothing depends on
-the conversation that produced it.
+For a new agent (or person) setting this project up on a machine: what it
+is, how to install it, how it is organised. The rules for working on it are
+in `../FOR_FUTURE_MODELS.md` and win over this file. Everything you need is in
+this repository; nothing depends on the conversation that produced it.
 
 ## 1. What this is and what the owner wants
 
@@ -24,22 +24,12 @@ Why you are here: the bundled kit is open (FreePDK45). The owner has, or can
 get, real kit files that must not be uploaded to an online chat. Your job is
 to make virtmock accurate for that kit, locally.
 
-Working agreements:
+## 2. Rules, including those for private kit files
 
-* Git identity `Local Dev <local@localhost>` (already in `.git/config`). Commit in small, described steps.
-* The owner likes major changes documented: goal, what changed, why, open ideas. Keep `HANDOFF.md` current instead of separate snapshot folders, since git is in use.
-* Be plain about what is verified and what is not. Several things below are untested; say so until you have tested them.
-
-## 2. Rules for private kit files
-
-These override convenience.
-
-* Put private kits under `pdks/private/<name>/`. That path is in `.gitignore`. Never `git add -f` it.
-* Do not copy rule values, layer names, cell names or file excerpts from a private kit into code, tests, docs, commit messages, or anything sent off the machine. Refer to constraint **kinds** (`minEndOfLineSpacing`), not values.
-* Tests for new rule kinds use the synthetic `tests/data/minipdk/mini.tf` (invent layers and numbers), never the private file.
-* Do not send kit content to web tools, pastebins or issue trackers. If you need outside documentation, search for the generic Cadence constraint name only.
-* Sign-off decks (Calibre SVRF, PVS, Assura) are not read by virtmock and carry their own licences. Listing their names and sizes is fine; do not parse or transcribe them without the owner's say-so.
-* Third-party files under `pdks/freepdk45/` stay unmodified.
+`../FOR_FUTURE_MODELS.md`, section 2 (confidential kit) and section 5 (how to
+work). In short: private kits live in `pdks/private/<name>/` (git-ignored) and
+nothing from them goes into code, tests, documents, commits or off the
+machine; tests for new rule kinds use the invented kit `tests/data/minipdk/`.
 
 ## 3. Setup
 
@@ -58,7 +48,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/virtmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 73 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 96 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -147,7 +137,8 @@ Watch either at `http://127.0.0.1:8800` (`virtmock ui` or `--ui-port`).
 | file | what it gives you |
 |---|---|
 | `RESTART_GUIDE.md` | this file |
-| `HANDOFF.md` | state, design decisions, module map, backlog |
+| `HANDOFF.md` | state, design decisions, module map, agent-run record |
+| `docs/BACKLOG.md` | everything left to do, with steps and checks |
 | `README.md` | user manual: commands, tools, UI, exchange formats |
 | `docs/FILES_NEEDED.md` | which kit files to collect and how to find them |
 | `docs/PDK_GUIDE.md` | how a kit is described in `pdk.toml` |
@@ -190,7 +181,7 @@ Details are in the module map in `HANDOFF.md`. The short version:
 * `Pdk` (`pdk.py`) holds everything read from the kit. `Session` (`api.py`) holds designs and is the only layer the MCP server, CLI and UI call.
 * A design is two JSON files in `workspace/<design>/`: `schematic.json` and `layout.json`. Sessions reload them when another process changes them.
 * `Layout.objects` is the source of truth; `Layout.build()` and `Layout.regions()` compile it to KLayout geometry, cached until the next edit.
-* To add a user-facing operation: method on `Session`, wrapper in `server.py`, optionally a CLI subcommand and a name in `ui.ALLOWED`, and a test.
+* To add a user-facing operation: method on `Session` (`api.py`), wrapper in `tools.py` (which feeds both the MCP server and the web UI), optionally a CLI subcommand, and a test.
 
 Things learned the hard way:
 
@@ -218,20 +209,10 @@ Things learned the hard way:
 
 ## 10. Prompt to start the next agent
 
-If the repository sits inside the restart kit, open the session in the kit's
-top folder and paste:
+Open the session in the repository's top folder (`Rhythmock/`) and paste:
 
 > Read FOR_FUTURE_MODELS.md first and follow it. Then tell me, in plain
 > language and in five sentences or fewer, what state the project is in and
 > what you suggest doing next. I am not a chip designer: explain every term
 > you use, give me exact commands to copy, and do not ask me to decide
 > technical questions you can decide yourself.
-
-If only this repository is at hand, open the session in its root and paste:
-
-> Read CLAUDE.md, RESTART_GUIDE.md, WORK_IN_PROGRESS.md and docs/BACKLOG.md.
-> Set up the environment for this machine as described in section 3 and
-> confirm that pytest passes and the counter4 flow is clean. Then propose the
-> next backlog item. Follow the rules for private kit files in section 2
-> throughout: nothing from the kit goes into git, tests, docs, or off this
-> machine.
