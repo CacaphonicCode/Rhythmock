@@ -7,10 +7,23 @@ moves to `HANDOFF.md` (state) and the git history (what and why).
 
 Order of reading for a newcomer: `RESTART_GUIDE.md`, `HANDOFF.md`, this file.
 
-## Status: nothing is half-finished (2026-11-15, v0.7.0)
+## Current goal (started 2026-11-15, after v0.7.0): documentation for the owner and for the models that follow
 
-Both goals recorded below are complete, tested (96 tests) and committed. **What to do next is in
-`docs/BACKLOG.md`**: pick an item, write its goal and plan at the top of this file, commit that, then start.
+**Why.** The owner said plainly that they do not understand most of what has been asked of them or
+reported to them, and that the models continuing this work will be less capable. They asked for
+(1) an exhaustive list of every file they might have to fetch by hand from the Cadence machine if the
+collection script fails, with extension, purpose and how to find it, and (2) instructions for future
+models on developing and supervising the project. No code changes are planned.
+
+**Plan** (documents live in the restart kit's top folder, where the real kit may be named; tick when committed):
+
+1. [ ] `FILES_TO_COLLECT.md`: every file or fact to obtain by hand, in plain language, with commands.
+2. [ ] `OWNER_GUIDE.md`: what the project is, a glossary of the terms used, what each open item means
+       and what to do, how to start a new model on the project.
+3. [ ] `FOR_FUTURE_MODELS.md`: rules, reading order, session checklists, how to supervise, known ways to
+       go wrong. `CLAUDE.md` / `AGENTS.md` (both levels) point to it.
+4. [ ] Remove statements in `START_HERE.md` that are no longer true; list the new documents there.
+5. [ ] Zip, verify, send.
 
 ## Finished goal (2026-11-15, v0.7.0): make every remaining task finishable by a less capable model
 
@@ -152,6 +165,7 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: documentation goal written down (see top). Nothing of it started.
 * 2026-11-15: steps 1, 5, 6 done: `docs/BACKLOG.md` (replaces the old lists in HANDOFF and RESTART_GUIDE),
   `task prepare-run`, bulk = "extract" tested (works; placer does not insert tap cells: BACKLOG A6).
   Step 7 done: v0.7.0, wrapper documents (REMINDERS has the export script's deck fix written out), zip sent.
