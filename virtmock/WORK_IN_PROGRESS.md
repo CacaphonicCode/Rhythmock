@@ -22,7 +22,7 @@ command does the judging and prints the next action.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `docs/BACKLOG.md`: one list of everything that is left, replacing the outdated
+1. [x] `docs/BACKLOG.md`: one list of everything that is left, replacing the outdated
        "Things worth doing next" in `HANDOFF.md` (several of its entries are already done).
 2. [x] `virtmock doctor`: checks a kit (`pdk.toml`) and prints what is missing or unsupported and
        what to do about each point. Makes bringing up the real kit a checklist.
@@ -30,9 +30,9 @@ command does the judging and prints the next action.
        and the instructions to export them from Virtuoso (the owner's open item 4).
 4. [x] `virtmock compare` (planned as compare-drc; it does LVS verdicts too): reads a Calibre ASCII DRC results file and compares it with virtmock's
        DRC of the same GDS, by location (the owner's open item 3: proof against the real tools).
-5. [ ] `virtmock task prepare-run`: sets up directory, wrapper and prompt for an agent run the way the
+5. [x] `virtmock task prepare-run`: sets up directory, wrapper and prompt for an agent run the way the
        three runs of 2026-11-15 were done, so the larger tasks can be run without re-inventing it.
-6. [ ] `bulk = "extract"` (well taps in transistor LVS) has never been exercised: test it on the
+6. [x] `bulk = "extract"` (well taps in transistor LVS) has never been exercised: test it on the
        full-custom inverter with taps, fix what breaks, or write down exactly what is missing.
 7. [ ] Update HANDOFF/RESTART_GUIDE/README, the wrapper kit's documents and REMINDERS; version 0.7.0;
        zip; verify from a clean extract; send.
@@ -147,6 +147,9 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: steps 1, 5, 6 done: `docs/BACKLOG.md` (replaces the old lists in HANDOFF and RESTART_GUIDE),
+  `task prepare-run`, bulk = "extract" tested (works; placer does not insert tap cells: BACKLOG A6).
+  Step 7 (version 0.7.0, wrapper documents, zip) in progress.
 * 2026-11-15: steps 2-4 done: `doctor.py` (doctor, via-cells), `compare.py`, `tests/test_doctor_compare.py`.
   The Calibre results parser and the SKILL script are untested against the real tools (said so in the files).
 * 2026-11-15: new goal written down (see top). Nothing of it started.

@@ -46,7 +46,8 @@ Things to set for a new kit:
   `("layer" "purpose")` pair are checked on that pair regardless.
 * LEF layer names must match the tech-file layer names.
 
-Check a new kit with `virtmock --pdk <dir> info`, then run `virtmock flow` on
+Check a new kit with `virtmock --pdk <dir> doctor` (it names what is missing and
+how to fix it; `docs/BACKLOG.md` A1), then `virtmock --pdk <dir> info`, then run `virtmock flow` on
 a small example and look at `unsupported_rules` in `drc_report.json`.
 
 ## Where to get the files

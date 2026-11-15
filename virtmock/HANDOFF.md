@@ -16,9 +16,9 @@ A mock Python environment that
    only with standard cells;
 6. ships as one zip from which a new agent can continue.
 
-## State (v0.6.0): all of the above works
+## State (v0.7.0): all of the above works
 
-Verified by `pytest` (89 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:
+Verified by `pytest` (96 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:
 
 | design | cells | transistors | result of `virtmock flow` |
 |---|---|---|---|
@@ -29,6 +29,22 @@ Verified by `pytest` (89 tests, Python 3.10 and 3.13, with ngspice, klayout and 
 
 Transistor-level LVS matches on all of them. The MCP server was exercised
 with the official Python client over stdio with SDK 2.3.0 and 1.30.0.
+
+Added in v0.7.0 (making the remaining work finishable by someone else):
+
+* **`docs/BACKLOG.md`**: every remaining task with its state, steps, a check
+  that says when it is done, and the known traps. Start there.
+* `virtmock doctor` (`doctor.py`): checks a kit and names the fix for each
+  finding. `virtmock via-cells`: script and steps to export custom vias from
+  Virtuoso. `virtmock compare` (`compare.py`): compares virtmock DRC/LVS with
+  Calibre's results for a reference layout, by location.
+  `virtmock task prepare-run`: sets up an agent run the way the recorded runs
+  were made.
+* Transistor LVS with `bulk = "extract"` exercised for the first time (works;
+  a missing tap is reported as `bulk_not_tied` with the tap to draw).
+* Not verified, and said so in the files: the Calibre results parser has only
+  read files written by the tests; the SKILL script of `via-cells` has not run
+  in Virtuoso.
 
 Added in v0.6.0 (first runs of real AI agents; details in the next section):
 
@@ -237,6 +253,8 @@ Not done / not verified:
 | `ui.py` | local web UI (stdlib HTTP server + one HTML page) |
 | `api.py` | `Session`: every user-facing operation, returns plain dicts, persists to the workspace |
 | `server.py` | registers the functions of `tools.py` with the MCP SDK; answers as compact JSON text; checks argument names before the SDK does (`_guard_arguments`) and logs every call |
+| `doctor.py` | `virtmock doctor` (kit check with a fix per finding) and `virtmock via-cells` (export kit for custom vias) |
+| `compare.py` | `virtmock compare`: Calibre ASCII DRC results and LVS report against virtmock's own run, matched by location |
 | `client.py` | `virtmock tools` / `virtmock call`: MCP client over HTTP for shells and for agents without native MCP |
 | `jsonfmt.py` | `compact()`: JSON with short lists and objects on one line |
 | `cli.py` | `virtmock` command |
@@ -248,49 +266,11 @@ name to `SUPPORTED`, add a case to `tests/test_drc.py` using `mini.tf`.
 
 ## Things worth doing next
 
-Real-kit items (see the restart kit's `START_HERE.md` and `kit_data/<confidential kit>_pdk.toml.template`):
-
-* The kit has `customViaDefs`. They become placeable once the user streams
-  those via cells out of the Virtuoso technology library (GDS) or their shapes
-  are written into `[custom_vias]`; a kit without a technology LEF has nothing else to take them from.
-* A kit's cell netlists can contain diodes and resistors. They are compared
-  in transistor LVS once `[[lvs.devices.diode]]` / `[[lvs.devices.resistor]]`
-  say which layers form them; that needs the real layer names.
-* Sign-off decks written for Calibre cannot be run here. A
-  KLayout deck for the kit, if one exists or is written, can be.
-* Where a kit library has well-tap cells, `[lvs.devices] bulk = "extract"` is the
-  right setting there; that path has never been exercised.
-* Parasitic extraction for simulation (even area-based capacitance) is not started.
-* Simulation of the real kit needs its device models, which the export script
-  deliberately leaves out.
-
-00. Virtuoso exchange follow-ups: try the SKILL export and a Virtuoso Stream Out
-   in a real session; DEF import/export (keeps instance and net names); a SKILL
-   dumper that writes virtmock JSON from inside Virtuoso; schematic drawing via SKILL.
-
-0. When the user supplies real kit files (see `docs/FILES_NEEDED.md`): merge
-   several tech libraries if the kit uses `refTechLibs`, implement the
-   constraint kinds that show up in `unsupported_rules`, and compare DRC/LVS
-   against their reference reports.
-
-1. Run a real agent on the tasks in `tasks/` (setup, score and the activity log
-   exist now) and tune tool descriptions and `docs/AGENT_GUIDE.md` from what it
-   gets wrong. Done for t1, t1b and t5 (section "Agent runs"); t2-t4 are open.
-2. Try a commercial or Cadence GPDK `.tf` and work through `unsupported_rules`
-   (likely: `minNumCut`, `minViaSpacing`, `minEndOfLineSpacing`, `minStep`,
-   `viaStackingLimits`, one-/two-dimensional tables with other indices, antenna).
-3. Cross-check DRC against an independent engine. The OpenROAD flow scripts
-   carry a KLayout deck for this kit (`flow/platforms/nangate45/drc/FreePDK45.lydrc`);
-   it needs the KLayout application (the pip module has no DRC script engine).
-4. Optional reader for an open rule-deck format so sign-off-style rules can be
-   added without the proprietary languages.
-5. Router: rip-up and re-route, wrong-way jogs, boundary I/O pins, and
-   honouring `net` tags of pre-drawn wires. Placer: wirelength-driven swaps.
-6. Device LVS: several Vt flavours per polarity, resistors/capacitors, real
-   well-tap checking with tap cells (`bulk = "extract"`).
-7. Parameterised transistor generator (pcell-like `add_mos` tool) so agents can
-   do full-custom layout without drawing every contact by hand.
-8. Same-net spacing with real connectivity; density windows.
+**See `docs/BACKLOG.md`.** It lists everything that is left (real kit, agent
+runs on the larger tasks, transistor generator, DEF, router, Virtuoso and
+Windows checks) with steps and acceptance checks, and it says which earlier
+"open" items are in fact finished. The list that used to be here was out of
+date and has been removed.
 
 ## Development conventions
 

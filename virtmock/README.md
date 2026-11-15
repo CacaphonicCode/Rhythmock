@@ -251,6 +251,18 @@ repeatable, which an LLM cannot promise. Agents can still edit the schematic
 (`schematic_edit`) or build one from scratch, including primitive transistors
 for full-custom work.
 
+## Using your own kit
+
+    virtmock --pdk pdks/private/mykit doctor                 # what is missing or unsupported, and what to do
+    virtmock --pdk pdks/private/mykit via-cells --out dir    # script and steps to export custom vias from Virtuoso
+    virtmock --pdk pdks/private/mykit --workspace ws compare --gds ref.gds --calibre ref.drc.results
+
+`doctor` checks a kit configuration (`pdk.toml`, see `docs/PDK_GUIDE.md`) and
+prints a fix for every problem. `compare` takes a reference layout and
+Calibre's ASCII DRC results for it and reports, by location, where virtmock
+and Calibre agree and differ. The order of work for a real kit is in
+`docs/BACKLOG.md`, part A.
+
 ## Rule decks
 
 A tech file holds only part of a kit's rules. `pdk.toml [[drc.decks]]` adds

@@ -156,118 +156,32 @@ Watch either at `http://127.0.0.1:8800` (`virtmock ui` or `--ui-port`).
 | `pdks/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State at handover (v0.2.0)
+## 6. State at handover (v0.7.0)
 
-Working and tested on Linux:
-
-* tech-file parser, layer map, LEF, CDL readers; kit described by `pdk.toml`;
-* synthesis with Yosys; schematic import from SPICE/CDL, gate-level Verilog, JSON; hand-built schematics including primitive transistors;
-* layout canvas with instances, rectangles, paths, polygons, vias, labels, undo;
-* DRC for the constraint kinds listed in `docs/LIMITATIONS.md`, manufacturing grid, keep-out and locked regions; unknown kinds are reported under `unsupported_rules`;
-* LVS at cell level and transistor level;
-* baseline placer, power straps, grid router;
-* MCP server (SDK 1.x and 2.x), CLI, web UI, shared workspace between processes;
-* GDSII/OASIS import and export, SKILL export.
+What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
+whole flow (Verilog or netlist in, placed and routed layout out, DRC against
+the tech file and an open rule deck, LVS at cell and transistor level, SPICE
+simulation, GDS/OASIS/SKILL exchange, MCP server, web UI, command line) works
+on the open kit, and three small tasks were completed by real AI agents.
 
 Not verified, in rough order of risk:
 
-1. Agreement of DRC and LVS with real Cadence or Calibre results. Never compared.
-2. Any technology file other than FreePDK45 and the synthetic `mini.tf`. A commercial file will use constructs the parser or checker has not seen.
-3. The SKILL export has never been loaded in Virtuoso. No file written by Virtuoso has been imported.
-4. Real agents have only done the three small tasks (HANDOFF.md, "Agent runs"); the larger tasks t2-t4 are untried.
+1. Agreement of DRC and LVS with real Cadence or Calibre results. The tool for it exists (`virtmock compare`) but has never read a real results file.
+2. Any technology file other than FreePDK45 and the synthetic `mini.tf`. A commercial file may use constructs the parser or checker has not seen; `virtmock doctor` reports them.
+3. Nothing written by virtmock has been loaded in Virtuoso (GDS, SKILL), and no file written by Virtuoso has been imported.
+4. Real agents have only done the three small tasks; the larger tasks t2-t4 are untried.
 5. Native Windows and macOS.
-6. The web UI's mouse interaction (only a screenshot and its HTTP endpoints were checked).
 
 ## 7. Work plan
 
-Do these in order. Commit after each step and update `HANDOFF.md`.
-
-### Step 1: baseline
-
-Install, run `pytest` and the `counter4` flow (section 3.5). If anything
-fails on this machine, fix that before touching a private kit.
-
-### Step 2: bring in the kit
-
-Follow `docs/FILES_NEEDED.md` with the owner. Then:
-
-```sh
-mkdir -p pdks/private/mykit
-cp pdks/freepdk45/pdk.toml pdks/private/mykit/      # then edit every path and name in it
-virtmock --pdk pdks/private/mykit info
-```
-
-`info` must list sensible `drawable_layers`, `constraint_groups`,
-`via_defs` and a non-zero `n_rules_checked`. Typical problems and where to
-look:
-
-| symptom | likely cause | where |
-|---|---|---|
-| parse error "unbalanced" | a token form the tokenizer does not know | `techfile._TOKEN`, `parse_sexpr` |
-| no rules found | rules live in groups not named `foundry` | set `[tech] drc_groups`; groups are listed by `info` |
-| no rules found, file mentions `refTechLibs` | kit split over several technology libraries | dump each; add merging in `load_techfile` (not implemented) |
-| layers missing | layer map uses other purposes or the `.tf` has no `techLayers` | `pdk.py` layer-map handling, `[tech] geometry_purposes` |
-| via definitions missing | kit uses `customViaDefs` or `viaSpecs` only | `techfile.load_techfile` (only `standardViaDefs` is read) |
-| cells not found | LEF layer names differ from tech-file names | add a name map in `pdk.py` (not implemented) |
-| transistor LVS finds no devices | different layer roles or model names | `[lvs.devices]` in `pdk.toml` |
-
-### Step 3: close the rule gaps
-
-```sh
-virtmock --pdk pdks/private/mykit --workspace ws flow examples/counter4.v --top counter4   # or draw a few shapes if there is no cell library
-python - <<'EOF'
-import json; d = json.load(open("ws/counter4/drc_report.json"))
-print(d["rules_checked"], "checked,", len(d["unsupported_rules"]), "unsupported")
-print(sorted({u.split("(")[0] for u in d["unsupported_rules"]}))
-EOF
-```
-
-For each unsupported constraint kind:
-
-1. Look up its meaning in the Cadence "Virtuoso Technology Data Constraints Reference" (the owner has access through their Cadence documentation).
-2. Add a branch to `drc._check_rule` and the name to `drc.SUPPORTED`. Geometry primitives come from `klayout.db.Region` (`width_check`, `space_check`, `separation_check`, `enclosing_check`, `overlap_check`, `sized`, boolean operators).
-3. If the entry carries parameters (`'key value` pairs, tables), check how `techfile._parse_rule_entry` stored them in `Rule.params` / `Rule.value`.
-4. Add the kind to `tests/data/minipdk/mini.tf` with invented numbers and a passing and a failing case in `tests/test_drc.py`.
-5. Add a row to the table in `docs/LIMITATIONS.md`.
-
-A rule must end up either checked or listed in `unsupported_rules`; never
-silently ignored.
-
-### Step 4: compare with the real tools
-
-With the reference layouts and reports from `docs/FILES_NEEDED.md` item 3:
-
-```sh
-virtmock --pdk pdks/private/mykit --workspace ws import-layout ref1.gds --design ref1
-virtmock --pdk pdks/private/mykit --workspace ws drc ref1 > ref1_virtmock.json
-```
-
-Compare rule by rule and location by location with the real report. For
-each difference decide: wrong interpretation in `_check_rule` (fix it), rule
-exists only in the sign-off deck (record it in `docs/LIMITATIONS.md`), or
-different counting of the same violation (note it). Keep a table of results
-in `HANDOFF.md` using rule kinds, not values. Do the same for LVS with a CDL
-export and `virtmock lvs`.
-
-Violations inside untouched library cells are separated as
-`library_internal`; if the real tool reports the library cells clean, those
-markers point at misinterpreted rules and are the first thing to examine.
-
-### Step 5: Virtuoso exchange
-
-* Load a SKILL export (`virtmock export <design> --format skill --cell-lib <lib>`) in Virtuoso and fix `interop.export_skill` as needed.
-* Import a Virtuoso Stream Out and a CDL export; fix `interop.import_stream` and `netlist_import.py` as needed.
-* Candidates after that: DEF import/export (keeps instance and net names), a SKILL dumper that writes virtmock JSON from inside Virtuoso.
-
-### Step 6: agent experiments
-
-Run a test-subject agent with `--no-auto --freeze-constraints --constraints <file>`
-on `examples/mux2.v`, then `counter4.v`. Record whether it reaches
-`done: true`, how many tool calls it needs and which tools confuse it; then
-improve tool descriptions in `server.py` and `docs/AGENT_GUIDE.md`. A small
-scoring script over `design_status` would make runs comparable.
-
-The rest of the backlog is in `HANDOFF.md` under "Things worth doing next".
+1. **Baseline.** Install, run `pytest` and the `counter4` flow (section 3.5). If
+   anything fails on this machine, fix that before touching a private kit.
+2. **Then follow `docs/BACKLOG.md`.** Part A is the owner's real kit, in order
+   (bring-up with `virtmock doctor`, custom vias, comparison with Calibre, rule
+   gaps); part B is work that needs no kit; part C needs Virtuoso or another
+   operating system. Every item there has steps and a "done when" check.
+3. Before each item write the goal into `WORK_IN_PROGRESS.md`; afterwards
+   commit with a message that says what and why, and update `HANDOFF.md`.
 
 ## 8. How the code is organised
 
