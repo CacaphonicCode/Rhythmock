@@ -121,8 +121,9 @@ Warning signs. If you see one, paste the quoted sentence back to it:
   → "Decide it yourself, tell me what you chose and why, in one sentence."
 * An AI reports that it finished a layout task.
   → "Show me the picture of the layout and the score output." (A model once
-  reported success on a layout whose connections were half missing; only the
-  picture showed it. The check that missed it has been fixed since.)
+  reported success on a layout in which two connection plugs stuck halfway
+  out of their wire; all checks passed and only the picture showed it. The
+  check that missed it has been fixed since.)
 
 ## 6. What the words mean
 
