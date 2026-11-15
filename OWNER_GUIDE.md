@@ -70,14 +70,15 @@ Two rules that override everything else:
 
 * Work that touches the **real kit files** must happen on **your PC**, with an
   AI that runs there and reads files locally (for example Claude Code started
-  inside WSL, in the unpacked kit folder). Never paste or upload kit files
+  inside WSL, in your copy of the Rhythmock repository). Never paste or upload kit files
   into a chat in the browser.
 * Work on the **practice kit only** (new features, experiments with agents,
-  documentation) can happen anywhere, including an online chat with the zip
-  attached.
+  documentation) can happen in any AI session that can reach your GitHub
+  repository.
 
-**What to give it:** the zip `COMPLETE_MOCK_ENVIRONMENT_RESTART_KIT.zip`
-(always the newest one), unpacked.
+**Where it works:** the GitHub repository `CacaphonicCode/Rhythmock-public`.
+To get a copy on a new machine: `git clone git@github.com:CacaphonicCode/Rhythmock-public.git`.
+To bring an existing copy up to date: `git pull` inside it.
 
 **What to type first** (copy this as it is):
 
@@ -87,9 +88,9 @@ Two rules that override everything else:
 > explain every term you use, give me exact commands to copy, and do not ask
 > me to decide technical questions you can decide yourself.
 
-**At the end of each session ask for:** "Run the tests, commit, update the
-documents, and give me the new zip." Keep the newest zip; older ones are
-only backups.
+**At the end of each session ask for:** "Run the tests, update the documents,
+commit, and push to GitHub." GitHub keeps every earlier version, so nothing
+needs to be saved by hand.
 
 ## 5. How to tell whether a model is doing a good job
 
@@ -102,7 +103,7 @@ Good signs:
 * It reports the test result as a line like `96 passed` and the number does
   not go down from one session to the next.
 * Before larger work it writes its plan into `virtmock/WORK_IN_PROGRESS.md`,
-  and at the end it hands you a zip.
+  and at the end it commits and pushes its work to GitHub.
 * When something does not work it says so, and says what it tried.
 * It reminds you of the open requests in section 3.
 
@@ -204,11 +205,12 @@ inside Windows on your PC; where virtmock is developed and run.
 **NDA.** The confidentiality agreement covering the kit.
 
 **git, commit.** The history of all changes to the project, kept inside the
-folder. A commit is one saved step with a note. **zip.** How the whole project,
-history included, is handed to you after each session.
+folder. A commit is one saved step with a note. **GitHub, push.** GitHub is
+the website that keeps a copy of the project with its whole history; your
+repository there is private. Pushing sends new commits to it.
 
 **Tests ("96 passed").** Small automatic checks that virtmock still works.
-They are run before every hand-over. The count should only go up.
+They are run before every commit. The count should only go up.
 
 **`pdk.toml`.** The settings file that tells virtmock where a kit's files are
 and what its layers are called. One exists for the practice kit; a

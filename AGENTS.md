@@ -1,7 +1,7 @@
 # Notes for coding agents
 
 **Read `FOR_FUTURE_MODELS.md` first and follow it.** It holds the rules (confidential kit,
-git, tests, delivery with `make_zip.sh`), the reading order, session checklists and the
+git, tests, delivery by pushing to GitHub), the reading order, session checklists and the
 mistakes that are easy to make in this project.
 
 Then, in this order: `virtmock/WORK_IN_PROGRESS.md` (is something half-finished?),

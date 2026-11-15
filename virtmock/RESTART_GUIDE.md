@@ -18,7 +18,7 @@ The owner's goals, in their words and order of importance:
 2. Verilog (or an existing schematic) to schematic to layout, validated against the same rules as the real environment.
 3. An MCP server other agents drive, to study whether agents can lay out circuits **around obstacles** (keep-out and locked regions), including freeform layout, not only standard cells.
 4. A UI to watch agents and edit by hand; import and export of files Virtuoso can read.
-5. Everything reproducible from the zip.
+5. Everything reproducible from the repository.
 
 Why you are here: the bundled kit is open (FreePDK45). The owner has, or can
 get, real kit files that must not be uploaded to an online chat. Your job is
@@ -55,7 +55,7 @@ Best option when allowed: the kit never moves.
 ```sh
 ldd --version | head -1          # glibc must be 2.28 or newer for the klayout wheel (RHEL/Rocky 8+, Ubuntu 20.04+)
 python3 --version                # need 3.10+
-unzip virtmock.zip && cd virtmock
+git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/virtmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest                           # 73 passed; tests that need ngspice, klayout or a browser are skipped without them
@@ -71,8 +71,8 @@ if the owner's licence allows it.
 
 ```sh
 # inside the WSL distribution (Ubuntu 22.04 or newer has Python 3.10+)
-sudo apt update && sudo apt install -y python3-venv unzip git ngspice klayout
-cp /mnt/c/Users/<you>/Downloads/virtmock.zip ~ && cd ~ && unzip virtmock.zip && cd virtmock
+sudo apt update && sudo apt install -y python3-venv git ngspice klayout
+cd ~ && git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/virtmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]" && pytest
 ```
@@ -156,7 +156,7 @@ Watch either at `http://127.0.0.1:8800` (`virtmock ui` or `--ui-port`).
 | `pdks/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State at handover (v0.7.0)
+## 6. State (v0.7.0)
 
 What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
 whole flow (Verilog or netlist in, placed and routed layout out, DRC against

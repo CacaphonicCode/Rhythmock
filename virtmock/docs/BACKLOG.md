@@ -27,8 +27,8 @@ Who can do an item:
 2. `python -m pytest -q` must pass before every commit (about 4 minutes; install
    `ngspice`, `klayout` and Chrome or tests are skipped). Never write
    `pytest | tail && git commit`: the pipe hides a failure.
-3. Git identity `Local Dev <local@localhost>`. Deliver as a normal zip with
-   `.git` inside.
+3. Commit with the identity already in the repository's git config, then
+   push to GitHub (`../FOR_FUTURE_MODELS.md`, section 6).
 4. Every tool an agent can call is defined once in `src/virtmock/tools.py`; the
    MCP server and the web UI both take their tools from there. A new capability
    goes there, or the owner's rule "whatever MCP can do, the GUI can do" breaks.

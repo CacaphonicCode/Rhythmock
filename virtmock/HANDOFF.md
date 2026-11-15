@@ -14,7 +14,7 @@ A mock Python environment that
 5. lets the user add obstacles ("no layers in region X", "do not modify region X")
    to test whether agents can lay out around them, ideally freeform and not
    only with standard cells;
-6. ships as one zip from which a new agent can continue.
+6. can be picked up by a new agent from the repository alone.
 
 ## State (v0.7.0): all of the above works
 
