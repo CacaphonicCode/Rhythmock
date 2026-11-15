@@ -24,6 +24,8 @@ write:
 * They are **short on time**. Lead with the result. Give exact commands they
   can copy. Do not ask them to make technical decisions you can make
   yourself; decide, and tell them what you chose and why in one sentence.
+  Put new behaviour into the scripts rather than handing them extra one-off
+  commands to type.
 * They cannot check your technical claims. That makes your honesty the only
   quality control. Say what you **ran and saw** separately from what you
   **believe**. If something is untested, say "untested".
@@ -61,7 +63,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
    * Inside `virtmock/` do not even write the kit's name. The outer folder's
-     documents (`START_HERE.md`, `KIT_SUMMARY.md`, `REMINDERS.md`,
+     documents (`README.md`, `KIT_SUMMARY.md`, `REMINDERS.md`,
      `FILES_TO_COLLECT.md`, `kit_data/`) may name the kit and its file paths,
      because the owner already shared those; they may not contain values.
    * Notes about the real kit that need names or values go into a file
@@ -149,7 +151,7 @@ Read in this order at the start of a session:
 1. this file;
 2. `virtmock/WORK_IN_PROGRESS.md` (top section: is something half-finished?);
 3. `REMINDERS.md` (the owner's open items);
-4. `START_HERE.md` (state and the constraints of the owner's setup);
+4. `README.md` (what the project is, where it stands, which file is which);
 5. `virtmock/docs/BACKLOG.md` (everything left to do, with steps);
 6. then, as needed: `virtmock/HANDOFF.md` (technical state, module map,
    record of agent runs), `virtmock/RESTART_GUIDE.md` (installation per

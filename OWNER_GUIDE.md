@@ -227,7 +227,7 @@ sentences, what is missing and how to fix it.
 | `FILES_TO_COLLECT.md` | you | every file and fact to get from the university machine, step by step |
 | `REMINDERS.md` | you and the model | the four open requests, kept short |
 | `FOR_FUTURE_MODELS.md` | the model | rules, checklists, how to work and how to supervise other models |
-| `START_HERE.md` | the model | state of the project and the constraints of your setup |
+| `README.md` | anyone | what the project is, where it stands, which file is which |
 | `KIT_SUMMARY.md` | the model | the collection script and what is known about your kit |
 | `virtmock/docs/BACKLOG.md` | the model | everything left to do, with steps |
 | `virtmock/HANDOFF.md`, `RESTART_GUIDE.md`, `README.md` | the model | technical state, setup, usage |

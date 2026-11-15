@@ -5,7 +5,7 @@ git, tests, delivery by pushing to GitHub), the reading order, session checklist
 mistakes that are easy to make in this project.
 
 Then, in this order: `virtmock/WORK_IN_PROGRESS.md` (is something half-finished?),
-`REMINDERS.md` (the owner's open items), `START_HERE.md` (state and setup),
+`REMINDERS.md` (the owner's open items), `README.md` (what the project is and where it stands),
 `virtmock/docs/BACKLOG.md` (what is left, with steps).
 
 The owner is not a chip designer: `OWNER_GUIDE.md` is written for them and is the glossary
