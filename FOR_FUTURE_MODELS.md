@@ -104,7 +104,10 @@ Each rule has its reason. If you think a rule does not apply, it applies.
     commit as a separate command. Do not delete, skip or weaken a test to
     make it pass; if a test is wrong, say why in the commit message.
 12. **Deliver with `sh make_zip.sh`** (section 6). Never build the zip by
-    hand on a machine that holds private kit files.
+    hand on a machine that holds private kit files. **Text meant for agents
+    goes only inside the zip**, never as a separate file sent to the owner
+    (the owner's explicit wish). Documents written for the owner
+    (`OWNER_GUIDE.md`, `FILES_TO_COLLECT.md`) may also be sent on their own.
 13. **Do not change `kit_summary.py`, the file-transfer helper or
     the sweep helper unless the owner asks.** They run on the
     university machine, where a mistake costs the owner a lot of time. The
@@ -224,6 +227,7 @@ project (a list of "open" items that were long finished).
    exactly what is done, what is not, and what the next command is.
 3. Commit the outer folder if its documents changed.
 4. `sh make_zip.sh` in the outer folder; give the owner the zip it names.
+   Send nothing else, except a document written for the owner that changed.
 5. Tell the owner: what changed (results, not activity), what you verified
    and how, what is not verified, and the open reminders.
 
