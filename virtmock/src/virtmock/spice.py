@@ -2,9 +2,13 @@
 
 source = "schematic"  library cells expanded to transistors through the PDK's
                       CDL netlists, plus primitive devices of the schematic
-source = "layout"     MOS devices and their connections extracted from the
-                      drawn geometry (the same extraction as transistor-level
-                      LVS).  No parasitic R or C is extracted.
+source = "layout"     devices and their connections extracted from the drawn
+                      geometry (the same extraction as transistor-level LVS),
+                      plus one capacitor to ground per net for its wiring:
+                      area x area capacitance + perimeter x edge capacitance
+                      of every layer that has such values (LEF or pdk.toml
+                      [parasitics]).  No wire resistance, no coupling between
+                      nets, no via or diffusion capacitance.
 
 The simulator is an external program (ngspice by default) configured in
 pdk.toml:
@@ -98,12 +102,14 @@ def schematic_devices(sch: Schematic) -> list[tuple]:
     return out
 
 
-def layout_devices(layout: Layout, sch: Schematic) -> tuple[list[tuple], list[str]]:
+def layout_devices(layout: Layout, sch: Schematic, parasitics: bool = True
+                   ) -> tuple[list[tuple], list[str], dict[str, float]]:
     """Devices extracted from the layout, with nets renamed to schematic port
-    names where a label identifies them.  Returns (devices, unlabelled ports)."""
+    names where a label identifies them.  Returns (devices, unlabelled ports,
+    wiring capacitance per net in fF)."""
     from .lvs_devices import DeviceLvsError, extract_devices
     try:
-        _holder, _nl, circ = extract_devices(layout, sch)
+        holder, _nl, circ = extract_devices(layout, sch)
     except DeviceLvsError as e:
         raise SpiceError(str(e)) from e
     if circ is None:
@@ -133,8 +139,25 @@ def layout_devices(layout: Layout, sch: Schematic) -> tuple[list[tuple], list[st
             if par.get(key):
                 params[key] = f"{par[key]:.6f}{unit}"
         out.append(("M", f"X{k}", [t.get("D"), t.get("G"), t.get("S"), t.get("B")], cls.name, params))
+    caps: dict[str, float] = {}
+    if parasitics:
+        pdk = layout.pdk
+        ground = pdk.stdcell.get("ground_net", "VSS")
+        l2n, H = holder["l2n"], holder["layers"]
+        table = {l: c for l, c in pdk.wire_caps().items() if l in H and (c[0] or c[1])}
+        dbu = pdk.dbu
+        for k, net in enumerate(circ.each_net()):
+            total = 0.0
+            for layer, (c_area, c_edge) in table.items():
+                reg = l2n.shapes_of_net(net, H[layer], True)
+                if not reg.is_empty():
+                    total += reg.area() * dbu * dbu * c_area + reg.perimeter() * dbu * c_edge
+            name = net_name(net)
+            if total > 1e-4 and name != ground:
+                caps[name] = caps.get(name, 0.0) + total
+                out.append(("C", f"wire{k}", [name, ground], "", {"value": f"{total:.5f}f"}))
     missing = sorted(set(wanted.values()) - found)
-    return out, missing
+    return out, missing, caps
 
 
 def subckt_text(name: str, ports: list[str], devices: list[tuple], names: _Names) -> str:
@@ -232,19 +255,20 @@ def _model_lines(pdk: Pdk) -> list[str]:
 class Bench:
     """A design wrapped in a test bench."""
 
-    def __init__(self, pdk: Pdk, sch: Schematic, layout: Layout | None, source: str):
+    def __init__(self, pdk: Pdk, sch: Schematic, layout: Layout | None, source: str, parasitics: bool = True):
         if source not in ("schematic", "layout"):
             raise SpiceError("source must be 'schematic' or 'layout'")
         self.pdk, self.sch, self.source = pdk, sch, source
         self.cfg = pdk.cfg.get("spice", {})
         self.vdd = float(self.cfg.get("vdd", 1.0))
         self.unlabelled: list[str] = []
+        self.wire_caps_ff: dict[str, float] = {}
         if source == "schematic":
             self.devices = schematic_devices(sch)
         else:
             if layout is None:
                 raise SpiceError("no layout")
-            self.devices, self.unlabelled = layout_devices(layout, sch)
+            self.devices, self.unlabelled, self.wire_caps_ff = layout_devices(layout, sch, parasitics)
         if not self.devices:
             raise SpiceError(f"the {source} contains no devices to simulate")
         self.power = pdk.stdcell.get("power_net", "VDD")

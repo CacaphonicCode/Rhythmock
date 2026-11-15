@@ -60,8 +60,9 @@ def test_transient_measures_and_netlist(mux):
     assert y["n_edges"] == 4 and y["max_v"] > 1.0 and y["min_v"] < 0.1
     assert 1e-12 < r["measures"]["delay"] < 2e-10
     assert r["avg_supply_power_w"] > 0 and len(r["waveforms"]["time_ns"]) == len(r["waveforms"]["y"]) <= 100
-    n = S.spice_netlist("m", "layout")
+    n = S.spice_netlist("m", "layout", parasitics=False)
     assert n["n_devices"] == 12 and n["unlabelled_ports"] == []
+    assert S.spice_netlist("m", "layout")["n_devices"] > 12          # plus one wiring capacitor per net
     assert S.spice_netlist("m", "schematic")["n_devices"] == 12
     r = S.simulate("m", {"a": {"bits": "0101", "period_ns": 1}, "b": 0, "s": {"volts": 0.0}}, 4)
     assert r["signals"]["y"]["n_edges"] == 3
@@ -96,3 +97,30 @@ def test_errors_are_explained(mux):
             S.simulate("m", {"a": 0, "b": 0, "s": 0}, 1)
     finally:
         cfg["simulator"] = old
+
+
+def test_wire_capacitance_from_layout(mux):
+    """A long metal2 wire on the output: the layout netlist carries its capacitance
+    (area and edge terms from the technology LEF) and the gate gets slower."""
+    S, _ = mux
+    x, y = S.layout_instance_pins("m", "u1")["pins"]["Z"]["shapes"][0]["anchor"]
+    measures = {"d": "trig v(s) val=0.55 rise=1 targ v(y) val=0.55 rise=1"}
+    stim = {"a": 0, "b": 1, "s": {"clock": {"period_ns": 2}}}
+    before = S.simulate("m", stim, 4, source="layout", measures=measures)
+    length = 60.0
+    S.layout_add_shapes("m", [
+        {"type": "via", "viadef": "via1_4", "x": x, "y": y},
+        {"type": "path", "layer": "metal2", "width": 0.07, "points": [[x, y], [x, y + 3.0], [x + length, y + 3.0]]}])
+    assert S.run_lvs("m")["match"]
+    after = S.simulate("m", stim, 4, source="layout", measures=measures)
+    without = S.simulate("m", stim, 4, source="layout", measures=measures, parasitics=False)
+    c_area, c_edge = S.pdk.wire_caps()["metal2"]
+    assert (round(c_area, 4), round(c_edge, 4)) == (0.0409, 0.0252)             # fF/um2, fF/um from the LEF
+    added = after["wire_capacitance_ff"]["port_nets"]["y"] - before["wire_capacitance_ff"]["port_nets"]["y"]
+    wire = (length + 3.0) * 0.07 * c_area + 2 * (length + 3.0) * c_edge          # the path, by hand
+    assert abs(added - wire) / wire < 0.03, (added, wire)
+    assert after["measures"]["d"] > 1.15 * before["measures"]["d"]             # about 3.4 fF more on the output
+    assert abs(without["measures"]["d"] - before["measures"]["d"]) / before["measures"]["d"] < 0.25
+    assert without["wire_capacitance_ff"] == {}
+    # the schematic knows nothing of wires
+    assert S.simulate("m", stim, 4, source="schematic", measures=measures)["wire_capacitance_ff"] == {}

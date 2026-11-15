@@ -127,6 +127,12 @@ def load_lef(path: str | Path, into: LefData | None = None) -> LefData:
         elif ctx == "LAYER" and layer_props is not None:
             if k in ("TYPE", "DIRECTION"):
                 layer_props[k.lower()] = s[1]
+            elif k == "CAPACITANCE" and len(s) >= 3 and s[1] == "CPERSQDIST":
+                layer_props["cpersqdist"] = float(s[2])            # pF per um2
+            elif k == "EDGECAPACITANCE" and len(s) >= 2:
+                layer_props["edgecapacitance"] = float(s[1])       # pF per um
+            elif k == "RESISTANCE" and len(s) >= 3 and s[1] == "RPERSQ":
+                layer_props["rpersq"] = float(s[2])                # ohms per square
             elif k in ("PITCH", "WIDTH", "OFFSET") and len(s) >= 2:
                 try:
                     layer_props[k.lower()] = [float(x) for x in s[1:]]

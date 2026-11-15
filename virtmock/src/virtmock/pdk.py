@@ -140,6 +140,20 @@ class Pdk:
                         out.append(key)
         return out
 
+    def wire_caps(self) -> dict[str, tuple[float, float]]:
+        """Wire capacitance to ground per layer: (fF per um2 of area, fF per um of edge).
+        From pdk.toml  [parasitics.<layer>] area_cap_ff_um2 / edge_cap_ff_um,  else from the
+        LEF layer properties CAPACITANCE CPERSQDIST and EDGECAPACITANCE."""
+        out: dict[str, tuple[float, float]] = {}
+        for layer, props in self.lef.layers.items():
+            a, e = props.get("cpersqdist"), props.get("edgecapacitance")
+            if a is not None or e is not None:
+                out[layer] = ((a or 0.0) * 1000.0, (e or 0.0) * 1000.0)        # pF -> fF
+        for layer, t in self.cfg.get("parasitics", {}).items():
+            if isinstance(t, dict):
+                out[layer] = (float(t.get("area_cap_ff_um2", 0.0)), float(t.get("edge_cap_ff_um", 0.0)))
+        return out
+
     def fixed_vias(self) -> dict[str, dict]:
         """Vias with fixed geometry: customViaDefs of the tech file and VIA blocks of the LEF.
         name -> {source, placeable, [lib, cell, view, layer1, layer2]}"""

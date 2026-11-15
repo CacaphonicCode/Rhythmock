@@ -245,7 +245,7 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
                         d.connect_terminal(term, net)
     nl.make_top_level_pins()
     nl.purge()
-    return (l2n, flat), nl, nl.circuit_by_name("TOP")
+    return {"l2n": l2n, "flat": flat, "layers": H}, nl, nl.circuit_by_name("TOP")
 
 
 def reference_netlist(sch: Schematic, kinds: set[str]) -> tuple[kdb.Netlist, kdb.Circuit, Counter]:

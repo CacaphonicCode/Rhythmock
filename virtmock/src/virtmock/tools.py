@@ -254,16 +254,18 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.layout_import(design, path, top, merge)
 
     @tool
-    def spice_netlist(design: str, source: str = "schematic") -> dict:
+    def spice_netlist(design: str, source: str = "schematic", parasitics: bool = True) -> dict:
         """Write the transistor-level SPICE subcircuit used for simulation.
         source = schematic (library cells expanded to transistors) | layout
-        (devices and connections extracted from the drawn geometry)."""
-        return S.spice_netlist(design, source)
+        (devices and connections extracted from the drawn geometry, plus the
+        wiring capacitance of each net unless parasitics=false)."""
+        return S.spice_netlist(design, source, parasitics)
 
     @tool
     def simulate(design: str, inputs: dict[str, Any], tstop_ns: float, source: str = "schematic",
                  outputs: list[str] | None = None, tstep_ns: float | None = None,
-                 measures: dict[str, str] | None = None, load_ff: float = 1.0, max_points: int = 100) -> dict:
+                 measures: dict[str, str] | None = None, load_ff: float = 1.0, max_points: int = 100,
+                 parasitics: bool = True) -> dict:
         """Transient SPICE simulation (ngspice) of the schematic or of the netlist
         extracted from the layout. `inputs` maps each input port to a stimulus:
           0 or 1                                       constant logic level
@@ -275,9 +277,11 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         maps a name to an ngspice `meas tran` expression using port names, e.g.
         {"tphl": "trig v(a) val=0.55 rise=1 targ v(y) val=0.55 fall=1"}.
         Returns per signal min/max/final voltage and threshold crossings, sampled
-        waveforms, measure results and average supply power. No parasitics are
-        extracted from the layout."""
-        return S.simulate(design, inputs, tstop_ns, source, outputs, tstep_ns, measures, load_ff, max_points)
+        waveforms, measure results and average supply power. With source=layout
+        each net carries the capacitance of its wiring (area and edge terms per
+        layer; no wire resistance, no coupling); parasitics=false leaves it out."""
+        return S.simulate(design, inputs, tstop_ns, source, outputs, tstep_ns, measures, load_ff, max_points,
+                          parasitics)
 
     @tool
     def simulate_logic(design: str, source: str = "both", vectors: list[dict[str, int]] | None = None,

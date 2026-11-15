@@ -541,21 +541,32 @@ class Session:
                           "tool_time_s": round(sum(r.get("ms", 0) for r in recs) / 1000, 1)}}
 
     # --------------------------------------------------------- simulation
-    def _bench(self, design: str, source: str):
+    def _bench(self, design: str, source: str, parasitics: bool = True):
         from . import spice
         try:
-            return spice.Bench(self.pdk, self.sch(design), self.lay(design) if source == "layout" else None, source)
+            return spice.Bench(self.pdk, self.sch(design), self.lay(design) if source == "layout" else None,
+                               source, parasitics)
         except spice.SpiceError as e:
             raise ApiError(str(e)) from e
 
-    def spice_netlist(self, design: str, source: str = "schematic") -> dict:
-        b = self._bench(design, source)
+    def spice_netlist(self, design: str, source: str = "schematic", parasitics: bool = True) -> dict:
+        b = self._bench(design, source, parasitics)
         out = self._dir(design) / f"{design}.{source}.sim.sp"
         out.write_text(b.subckt + "\n")
         return {"path": str(out), "source": source, "n_devices": len(b.devices),
                 "ports": b.port_nets + [b.power, b.ground], "unlabelled_ports": b.unlabelled,
+                "wire_capacitance_ff": self._cap_summary(b),
                 "node_names": {k: v for k, v in b.names.map.items() if ":" not in k and k != v},
                 "preview": b.subckt[:1200]}
+
+    @staticmethod
+    def _cap_summary(b) -> dict:
+        caps = b.wire_caps_ff
+        if not caps:
+            return {}
+        ports = {p: round(caps[p], 4) for p in b.port_nets if p in caps}
+        return {"total": round(sum(caps.values()), 4), "n_nets": len(caps), "port_nets": ports,
+                "largest": dict(sorted(((k, round(v, 4)) for k, v in caps.items()), key=lambda kv: -kv[1])[:5])}
 
     def _driven(self, sch, inputs: dict) -> list[str]:
         nets = {sch.ports[p]["net"] for p in inputs if p in sch.ports}
@@ -563,9 +574,10 @@ class Session:
 
     def simulate(self, design: str, inputs: dict, tstop_ns: float, source: str = "schematic",
                  outputs: list[str] | None = None, tstep_ns: float | None = None,
-                 measures: dict | None = None, load_ff: float = 1.0, max_points: int = 100) -> dict:
+                 measures: dict | None = None, load_ff: float = 1.0, max_points: int = 100,
+                 parasitics: bool = True) -> dict:
         from . import spice
-        b = self._bench(design, source)
+        b = self._bench(design, source, parasitics)
         sch = self.sch(design)
         record = list(inputs) + [p for p in (outputs or self._driven(sch, inputs)) if p not in inputs]
         try:
@@ -584,7 +596,10 @@ class Session:
                                  for p, v in r["signals"].items()}},
                 "measures": r["measures"], "avg_supply_power_w": avg_i * b.vdd,
                 "deck": str(self._dir(design) / f"{design}.{source}.deck.cir"),
-                "note": "no parasitics are extracted; timing reflects devices and the load capacitors only"}
+                "wire_capacitance_ff": self._cap_summary(b),
+                "note": ("layout source: each net carries its wiring capacitance to ground (area and edge); "
+                         "no wire resistance or coupling" if source == "layout" and b.wire_caps_ff else
+                         "timing reflects devices and the load capacitors only")}
 
     def simulate_logic(self, design: str, source: str = "both", vectors: list[dict] | None = None,
                        clock: str | None = None, period_ns: float = 2.0, outputs: list[str] | None = None,
