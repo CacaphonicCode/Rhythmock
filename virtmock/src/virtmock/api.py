@@ -87,8 +87,17 @@ class Session:
             self._mtime[(design, "schematic")] = f.stat().st_mtime_ns
         return self._sch[design]
 
-    def lay(self, design: str) -> Layout:
+    def lay(self, design: str, create: bool = False) -> Layout:
+        """Layout of a design. A design that has a schematic gets an empty layout on first
+        use. A name that is entirely unknown is an error unless `create` is set (the calls
+        that draw or import do that) - otherwise a misspelt design name would be answered
+        with an empty layout, e.g. 'DRC clean'."""
         f = self.ws / design / "layout.json"
+        if not create and not f.exists() and not self.has_schematic(design):
+            self._lay.pop(design, None)      # left over from a failed first edit
+            raise ApiError(f"unknown design '{design}'. Existing designs: {self.list_designs()['designs']}. "
+                           "A design is created by synthesize, schematic_import, schematic_new, "
+                           "layout_import or by drawing into it with layout_add_shapes.")
         if design not in self._lay or self._stale(design, "layout"):
             if f.exists():
                 self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text(encoding="utf-8")))
@@ -292,7 +301,7 @@ class Session:
         return res
 
     def layout_add_shapes(self, design: str, shapes: list[dict]) -> dict:
-        l = self.lay(design)
+        l = self.lay(design, create=True)
         norm = []
         for s in shapes:
             s = dict(s)
@@ -698,7 +707,7 @@ class Session:
     def constraint_add(self, design: str, kind: str, bbox: list[float] | None = None, layers="all",
                        mode: str = "notify", note: str = "", x_range: list[float] | None = None,
                        y_range: list[float] | None = None) -> dict:
-        l = self.lay(design)
+        l = self.lay(design, create=True)
         if bbox is None:
             if not (x_range and y_range):
                 raise ApiError("give bbox=[x1,y1,x2,y2] or x_range=[x1,x2] and y_range=[y1,y2]")
@@ -750,7 +759,7 @@ class Session:
                       match_names: bool = True) -> dict:
         """Read a GDSII/OASIS file (e.g. Virtuoso Stream Out) into the layout of `design`."""
         from . import interop
-        l = self.lay(design)
+        l = self.lay(design, create=True)
         try:
             res = interop.import_stream(l, path, top, merge)
             if match_names and self.has_schematic(design):

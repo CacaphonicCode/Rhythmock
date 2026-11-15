@@ -22,7 +22,7 @@ documentation misled it, or what is broken?", and the fix goes into virtmock.
 * Document goals here before starting and in commits after finishing.
 
 **Plan.**
-1. [ ] Command-line bridge to a running server: `virtmock call <tool> '<json args>' --url ...` and
+1. [x] Command-line bridge to a running server: `virtmock call <tool> '<json args>' --url ...` and
        `virtmock tools --url ...` (an MCP client over HTTP). Needed because a sub-agent in this
        sandbox cannot attach an MCP server natively; it also is a useful scripting tool. Test it.
 2. [ ] Run 1: task `t1_connect_two_cells`, server started with `--no-auto --freeze-constraints`,
@@ -45,4 +45,10 @@ documentation misled it, or what is broken?", and the fix goes into virtmock.
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: step 1 done. `src/virtmock/client.py` (`virtmock tools`, `virtmock call`), `tests/test_client_http.py`.
+  Two faults in the software surfaced while trying the bridge by hand, both fixed in the same commit:
+  (a) with mcp 2.x the server ignored `--host/--port` and listened on port 8000;
+  (b) a misspelt design name was answered with an empty layout ("DRC clean") instead of an error
+      (`Session.lay(design, create=False)` now raises "unknown design").
+  Next: step 2 (run 1).
 * 2026-11-15: goal written down; nothing started.

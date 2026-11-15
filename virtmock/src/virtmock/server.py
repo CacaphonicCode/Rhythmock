@@ -54,10 +54,13 @@ Rules of the canvas:
 
 
 def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) -> Any:
+    # mcp 1.x takes the network address in the constructor, mcp 2.x in run() (see main)
     try:
         mcp = _Server("virtmock", instructions=INSTRUCTIONS, host=host, port=port)
+        mcp._virtmock_addr_in_run = False
     except TypeError:
         mcp = _Server("virtmock", instructions=INSTRUCTIONS)
+        mcp._virtmock_addr_in_run = True
     S = session
 
     def register(fn):
@@ -113,10 +116,14 @@ def main(argv: list[str] | None = None):
         serve(Session(session.pdk, a.workspace), "127.0.0.1", a.ui_port, block=False)
         print(f"virtmock: web UI at http://127.0.0.1:{a.ui_port}", file=sys.stderr)
     server = build_server(session, a.host, a.port)
-    try:
+    if a.transport != "stdio":
+        path = "/sse" if a.transport == "sse" else "/mcp"
+        print(f"virtmock: MCP server ({a.transport}) at http://{a.host}:{a.port}{path}", file=sys.stderr)
+    if a.transport != "stdio" and server._virtmock_addr_in_run:
+        # mcp 2.x: without these the server silently listens on its own default port (8000)
+        server.run(transport=a.transport, host=a.host, port=a.port)
+    else:
         server.run(transport=a.transport)
-    except TypeError:
-        server.run(a.transport)
 
 
 if __name__ == "__main__":

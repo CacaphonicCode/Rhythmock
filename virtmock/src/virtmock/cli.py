@@ -12,6 +12,8 @@
     virtmock score d                                       # result and number of tool calls of an agent run
     virtmock ui [--port 8800]                              # web UI to watch / edit the workspace
     virtmock mcp [server options]                          # same as virtmock-mcp
+    virtmock tools [tool] --url http://127.0.0.1:8765/mcp  # tools of a running server (see client.py)
+    virtmock call run_drc '{"design": "d"}' --url ...      # call one of them from the shell
 """
 from __future__ import annotations
 
@@ -28,6 +30,9 @@ def main(argv: list[str] | None = None):
     if argv and argv[0] == "mcp":
         from .server import main as server_main
         return server_main(argv[1:])
+    if argv and argv[0] in ("tools", "call"):        # client of a running server; needs no PDK
+        from .client import main as client_main
+        return client_main(argv)
     ap = argparse.ArgumentParser(prog="virtmock", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pdk")

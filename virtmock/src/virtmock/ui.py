@@ -137,7 +137,7 @@ def make_handler(S: Session, lock: threading.Lock):
                     with lock:
                         if method in ("constraint_add", "constraint_remove"):
                             # the person at the UI owns the obstacles, even when they are frozen for agents
-                            l = S.lay(args["design"])
+                            l = S.lay(args["design"], create=method == "constraint_add")
                             frozen, l.constraints_frozen = l.constraints_frozen, False
                             try:
                                 res = fn(**args)
