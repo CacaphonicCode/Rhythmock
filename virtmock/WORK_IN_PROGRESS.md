@@ -7,7 +7,12 @@ moves to `HANDOFF.md` (state) and the git history (what and why).
 
 Order of reading for a newcomer: `RESTART_GUIDE.md`, `HANDOFF.md`, this file.
 
-## Current goal (started 2026-11-15, after v0.6.0): make every remaining task finishable by a less capable model
+## Status: nothing is half-finished (2026-11-15, v0.7.0)
+
+Both goals recorded below are complete, tested (96 tests) and committed. **What to do next is in
+`docs/BACKLOG.md`**: pick an item, write its goal and plan at the top of this file, commit that, then start.
+
+## Finished goal (2026-11-15, v0.7.0): make every remaining task finishable by a less capable model
 
 **Why.** The owner asked that all remaining tasks be brought to a state from which a weaker model
 (they named Opus 5.5) can finish them. Most of what is left cannot be completed in the development
@@ -34,7 +39,7 @@ command does the judging and prints the next action.
        three runs of 2026-11-15 were done, so the larger tasks can be run without re-inventing it.
 6. [x] `bulk = "extract"` (well taps in transistor LVS) has never been exercised: test it on the
        full-custom inverter with taps, fix what breaks, or write down exactly what is missing.
-7. [ ] Update HANDOFF/RESTART_GUIDE/README, the wrapper kit's documents and REMINDERS; version 0.7.0;
+7. [x] Update HANDOFF/RESTART_GUIDE/README, the wrapper kit's documents and REMINDERS; version 0.7.0;
        zip; verify from a clean extract; send.
 
 Not planned as code now, only as specifications in the backlog: transistor generator (`add_mos`),
@@ -149,7 +154,7 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 * 2026-11-15: steps 1, 5, 6 done: `docs/BACKLOG.md` (replaces the old lists in HANDOFF and RESTART_GUIDE),
   `task prepare-run`, bulk = "extract" tested (works; placer does not insert tap cells: BACKLOG A6).
-  Step 7 (version 0.7.0, wrapper documents, zip) in progress.
+  Step 7 done: v0.7.0, wrapper documents (REMINDERS has the export script's deck fix written out), zip sent.
 * 2026-11-15: steps 2-4 done: `doctor.py` (doctor, via-cells), `compare.py`, `tests/test_doctor_compare.py`.
   The Calibre results parser and the SKILL script are untested against the real tools (said so in the files).
 * 2026-11-15: new goal written down (see top). Nothing of it started.
