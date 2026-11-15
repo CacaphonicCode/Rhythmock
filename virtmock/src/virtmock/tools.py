@@ -205,7 +205,9 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
     @tool
     def design_status(design: str) -> dict:
-        """One-call progress report: unplaced instances, DRC and LVS summaries, done flag."""
+        """One-call progress report: unplaced instances, DRC and LVS summaries, done flag.
+        LVS is at cell level for schematics of library cells and at transistor
+        level when the schematic contains primitive devices."""
         return S.design_status(design)
 
     # ---- constraints -------------------------------------------------------

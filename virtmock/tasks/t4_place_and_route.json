@@ -1,0 +1,28 @@
+{
+ "name": "t4_place_and_route",
+ "title": "Place and route a small state machine around an obstacle",
+ "level": 4,
+ "goal": "A small state machine has been synthesised (see schematic_get). Nothing is placed. Place every cell, connect the supply rails of all rows and label VDD and VSS, route every signal net and label every port. One region is reserved on all layers (see constraint_list): keep cells and wires out of it.",
+ "schematic": {
+  "verilog": "examples/fsm.v",
+  "top": "fsm"
+ },
+ "prepare": [],
+ "constraints": [
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    3.0,
+    2.5,
+    5.0,
+    4.5
+   ],
+   "note": "reserved block"
+  }
+ ],
+ "server_flags": [
+  "--no-auto",
+  "--freeze-constraints"
+ ]
+}

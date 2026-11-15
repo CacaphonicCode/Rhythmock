@@ -1,0 +1,52 @@
+{
+ "name": "t5_freeform_inverter",
+ "title": "Draw an inverter from transistors (full custom)",
+ "level": 5,
+ "goal": "The schematic is one NMOS (model NMOS_VTL, W 0.415 um, L 0.05 um) and one PMOS (model PMOS_VTL, W 0.63 um, L 0.05 um) forming an inverter with ports in and out and supplies VDD and VSS. There are no library cells: draw the transistors yourself (wells, implants, active, poly, contacts, metal1), wire them, and label in, out, VDD and VSS. Bulk connections are assumed tied to the supplies. LVS is at transistor level, including W and L.",
+ "schematic": {
+  "ops": [
+   {
+    "op": "add_port",
+    "port": "in",
+    "direction": "input"
+   },
+   {
+    "op": "add_port",
+    "port": "out",
+    "direction": "output"
+   },
+   {
+    "op": "add_device",
+    "instance": "mn",
+    "master": "NMOS_VTL",
+    "connections": {
+     "d": "out",
+     "g": "in",
+     "s": "VSS",
+     "b": "VSS",
+     "w": 0.415,
+     "l": 0.05
+    }
+   },
+   {
+    "op": "add_device",
+    "instance": "mp",
+    "master": "PMOS_VTL",
+    "connections": {
+     "d": "out",
+     "g": "in",
+     "s": "VDD",
+     "b": "VDD",
+     "w": 0.63,
+     "l": 0.05
+    }
+   }
+  ]
+ },
+ "prepare": [],
+ "constraints": [],
+ "server_flags": [
+  "--no-auto",
+  "--freeze-constraints"
+ ]
+}

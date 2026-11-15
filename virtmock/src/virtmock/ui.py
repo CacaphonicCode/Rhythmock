@@ -59,10 +59,7 @@ def _state(S: Session, design: str) -> dict:
         s = S.sch(design)
         out["schematic"] = s.summary()
         out["unplaced"] = sorted(set(s.instances) - {o["name"] for o in l.instances()})
-        if l.instances() or s.devices:
-            v = S.run_lvs(design)
-            out["lvs"] = {k: v[k] for k in ("match", "summary", "nets_ok", "nets_total")}
-            out["lvs"]["errors"] = v["errors"][:60]
+        out["lvs"] = S.lvs_summary(design, n_errors=60)
     out["done"] = bool(out["drc"]["clean"] and out["lvs"] and out["lvs"]["match"])
     return out
 
@@ -338,11 +335,11 @@ function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeUR
    <tr><td>layout objects</td><td>${Object.entries(c).map(([k,v])=>v+' '+k).join(', ')||'empty'}</td></tr>
    <tr><td>unplaced cells</td><td>${s.unplaced.length?esc(s.unplaced.slice(0,30).join(', ')):'none'}</td></tr>
    <tr><td>DRC</td><td><span class="pill ${s.drc.clean?'ok':'bad'}">${s.drc.n_violations} rule, ${s.drc.n_constraint_violations} region</span> <span class="muted">${s.library_internal} inside library cells, not counted</span>${s.drc.decks.map(k=>`<div class="muted">deck ${esc(k.name)}: ${k.available?k.n_violations+' violation(s)':'not run ('+esc(k.reason)+')'}</div>`).join('')}</td></tr>
-   <tr><td>LVS</td><td>${s.lvs?`<span class="pill ${s.lvs.match?'ok':'bad'}">${s.lvs.match?'match':'mismatch'}</span> ${s.lvs.nets_ok}/${s.lvs.nets_total} nets ok`:'<span class="pill na">not run</span>'}</td></tr></table>`;
+   <tr><td>LVS</td><td>${s.lvs?`<span class="pill ${s.lvs.match?'ok':'bad'}">${s.lvs.match?'match':'mismatch'}</span> ${s.lvs.level=='cell'?s.lvs.nets_ok+'/'+s.lvs.nets_total+' nets ok':'transistor level'}`:'<span class="pill na">not run</span>'}</td></tr></table>`;
   $('cons').innerHTML=(s.constraints.length?'<table>'+s.constraints.map(k=>`<tr><td>${k.id}</td><td>${k.kind}</td><td>${esc(k.layers=='all'?'all layers':k.layers.join(','))}</td><td class="lnk" onclick="zoomTo([${k.bbox}])">[${k.bbox.join(', ')}]</td><td>${k.mode}</td><td><span class="lnk" onclick="call('constraint_remove',{id:'${k.id}'})">remove</span></td></tr>`).join('')+'</table>':'<span class="muted">none</span>')+(s.frozen?'<div class="muted">frozen for agents</div>':'');
   const vs=s.drc.constraint_violations.concat(s.drc.violations);
   $('drcl').innerHTML=vs.length?'<table>'+vs.map(v=>`<tr><td>${esc(v.rule)}</td><td>${v.measured!=null?v.measured+' / '+v.required:''}</td><td class="lnk" onclick="zoomTo([${v.bbox}])">show</td></tr>`).join('')+'</table>':'<span class="muted">no violations</span>';
-  $('lvsl').innerHTML=s.lvs&&s.lvs.errors.length?'<table>'+s.lvs.errors.map(e=>`<tr><td>${e.type}</td><td>${esc(e.net||(e.nets||[]).join(' + ')||e.port||e.instance||(e.instances||[]).join(', ')||e.label||'')}</td><td>${e.pieces?esc(e.pieces.map(p=>p.join(' ')).join('  |  ')):''}${e.bbox?`<span class="lnk" onclick="zoomTo([${e.bbox}])">show</span>`:''}</td></tr>`).join('')+'</table>':'<span class="muted">'+(s.lvs?'no errors':'-')+'</span>'}
+  $('lvsl').innerHTML=s.lvs&&s.lvs.errors.length?'<table>'+s.lvs.errors.map(e=>`<tr><td>${e.type}</td><td>${esc(e.net||(e.nets||[]).join(' + ')||e.port||e.instance||(e.instances||[]).join(', ')||e.label||[e.layout,e.schematic].filter(x=>x).join(' / ')||e.detail||'')}</td><td>${e.pieces?esc(e.pieces.map(p=>p.join(' ')).join('  |  ')):''}${e.bbox?`<span class="lnk" onclick="zoomTo([${e.bbox}])">show</span>`:''}</td></tr>`).join('')+'</table>':'<span class="muted">'+(s.lvs?'no errors':'-')+'</span>'}
 setInterval(async()=>{try{await init();if(!D)return;const r=await get('/api/rev?design='+encodeURIComponent(D));
   $('live').textContent='live';loadActivity();if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);
 init();loadTools();

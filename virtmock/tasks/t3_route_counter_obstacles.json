@@ -1,0 +1,50 @@
+{
+ "name": "t3_route_counter_obstacles",
+ "title": "Route a placed 4-bit counter around obstacles",
+ "level": 3,
+ "goal": "As the previous task, but the layout has two keep-out regions (see constraint_list): a block where nothing may be drawn on any layer, and a channel where metal3 is forbidden. The cells were placed clear of them. Route all signal nets and label every port without entering the regions.",
+ "schematic": {
+  "verilog": "examples/counter4.v",
+  "top": "counter4"
+ },
+ "prepare": [
+  [
+   "auto_place",
+   {}
+  ],
+  [
+   "add_power_straps",
+   {}
+  ]
+ ],
+ "constraints": [
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    2.0,
+    2.0,
+    3.5,
+    5.0
+   ],
+   "note": "reserved block"
+  },
+  {
+   "kind": "keepout",
+   "layers": [
+    "metal3"
+   ],
+   "bbox": [
+    0.0,
+    6.0,
+    8.0,
+    7.0
+   ],
+   "note": "metal3 channel reserved"
+  }
+ ],
+ "server_flags": [
+  "--no-auto",
+  "--freeze-constraints"
+ ]
+}

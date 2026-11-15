@@ -457,6 +457,35 @@ class Session:
         (self._dir(design) / "lvs_report.json").write_text(json.dumps(res, indent=1))
         return res
 
+    def lvs_summary(self, design: str, n_errors: int = 0) -> dict | None:
+        """The LVS verdict that decides `done`. Schematics with primitive devices
+        (transistors, resistors, ... drawn by hand) are compared at transistor
+        level; pure cell schematics at cell level. None while there is nothing to compare."""
+        l = self.lay(design)
+        if not self.has_schematic(design) or not l.objects:
+            return None
+        s = self.sch(design)
+        if s.devices:
+            try:
+                v = self.run_lvs(design, level="transistor")
+            except ApiError as e:
+                return {"level": "transistor", "match": False, "summary": {"error": 1}, "nets_ok": None,
+                        "nets_total": None, "errors": [{"type": "error", "detail": str(e)}][:n_errors or 1]}
+            summary: dict[str, int] = {}
+            for e in v.get("errors", []):
+                summary[e["type"]] = summary.get(e["type"], 0) + 1
+            if v.get("unlabelled_ports"):
+                summary["unlabelled_port"] = len(v["unlabelled_ports"])
+            return {"level": "transistor", "match": v["match"], "summary": summary, "nets_ok": None,
+                    "nets_total": None, "layout_devices": v.get("layout_devices"),
+                    "schematic_devices": v.get("schematic_devices"),
+                    "unlabelled_ports": v.get("unlabelled_ports", []), "errors": v.get("errors", [])[:n_errors]}
+        if not l.instances():
+            return None
+        v = _lvs.run_lvs(l, s)
+        return {"level": "cell", "match": v["match"], "summary": v["summary"], "nets_ok": v["nets_ok"],
+                "nets_total": v["nets_total"], "errors": v["errors"][:n_errors]}
+
     def design_status(self, design: str) -> dict:
         l = self.lay(design)
         out: dict = {"design": design, "layout_bbox": l.bbox(), "n_objects": len(l.objects),
@@ -471,10 +500,10 @@ class Session:
         out["drc"] = {"clean": d["clean"], "n_violations": d["n_violations"], "summary": d["summary"],
                       "decks": d["decks"],
                       "n_constraint_violations": d["n_constraint_violations"]}
-        if has_sch and l.instances():
-            v = _lvs.run_lvs(l, self.sch(design))
-            out["lvs"] = {"match": v["match"], "summary": v["summary"], "nets_ok": v["nets_ok"],
-                          "nets_total": v["nets_total"]}
+        v = self.lvs_summary(design)
+        if v is not None:
+            v.pop("errors", None)
+            out["lvs"] = v
         out["done"] = bool(out["drc"]["clean"] and out.get("lvs", {}).get("match"))
         return out
 

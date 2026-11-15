@@ -8,6 +8,7 @@
     virtmock import-layout chip.gds --design d [--top T]   # GDSII/OASIS, e.g. Virtuoso Stream Out
     virtmock export d --format gds|oasis|skill|cdl|verilog [-o file]
     virtmock sim d [--source both] [--clock clk] [--vectors v.json]   # SPICE logic check
+    virtmock task list | task setup tasks/t3_....json       # graded starting points for agent experiments
     virtmock score d                                       # result and number of tool calls of an agent run
     virtmock ui [--port 8800]                              # web UI to watch / edit the workspace
     virtmock mcp [server options]                          # same as virtmock-mcp
@@ -66,6 +67,10 @@ def main(argv: list[str] | None = None):
     f.add_argument("--utilization", type=float, default=0.5)
     f.add_argument("--constraints", help="JSON file with region constraints")
     f.add_argument("--stop-after", choices=["synth", "place"], help="leave the rest to an agent")
+    tk = sub.add_parser("task", help="graded tasks for agent experiments (see tasks/)")
+    tk.add_argument("action", choices=["list", "setup"])
+    tk.add_argument("task", nargs="?", help="task name or path of a task file")
+    tk.add_argument("--design", help="design name to create (default: the task name)")
     sc = sub.add_parser("score", help="outcome and effort of a run on a design (from the activity log)")
     sc.add_argument("design")
     sc.add_argument("--source", default="mcp", choices=["mcp", "ui", "any"])
@@ -148,6 +153,15 @@ def main(argv: list[str] | None = None):
                 show(S.export_layout(a.design, a.format, a.output, a.cell_lib))
         elif a.cmd == "import":
             show(S.schematic_import(a.design, a.netlist, a.format, a.top))
+        elif a.cmd == "task":
+            from . import tasks
+            if a.action == "list":
+                for t in tasks.list_tasks():
+                    print(f"{t['name']:32s} level {t['level']}  {t['title']}")
+            else:
+                if not a.task:
+                    raise ApiError("give a task name or file")
+                show(tasks.setup(S, a.task, a.design))
         elif a.cmd == "score":
             show(S.score(a.design, a.source))
         elif a.cmd == "drc":
