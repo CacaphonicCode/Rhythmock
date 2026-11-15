@@ -33,7 +33,9 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
     @tool
     def pdk_via_defs() -> dict:
-        """Standard via definitions of the tech file (cut size, spacing, enclosures)."""
+        """Via definitions of the tech file: standard vias (cut size, spacing,
+        enclosures; parameterised by rows/cols) and custom vias (fixed geometry;
+        `placeable` tells whether the PDK supplies their shapes)."""
         return S.pdk_via_defs()
 
     @tool
@@ -115,6 +117,7 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
           {"type":"path","layer":L,"points":[[x,y],...],"width":W,"net":N?}   square ends, extended W/2
           {"type":"polygon","layer":L,"points":[[x,y],...],"net":N?}
           {"type":"via","viadef":V,"x":X,"y":Y,"rows":1,"cols":1,"enc1":[ex,ey]?,"enc2":[ex,ey]?,"net":N?}
+          {"type":"via","viadef":CUSTOM_VIA,"x":X,"y":Y,"orient":"R0"}     fixed-geometry via (see pdk_via_defs)
           {"type":"label","layer":L,"x":X,"y":Y,"text":PORT_NAME}
           {"type":"inst","name":I,"master":CELL,"x":X,"y":Y,"orient":"R0"}
         `net` is an optional annotation; connectivity is always extracted from geometry.

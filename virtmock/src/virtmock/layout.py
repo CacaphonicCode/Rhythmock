@@ -93,6 +93,11 @@ class Layout:
             w = d(o["width"])
             p = kdb.Path([kdb.Point(d(x), d(y)) for x, y in o["points"]], w, w // 2, w // 2)
             return [(o["layer"], pur, p.polygon())]
+        if t == "via" and o["viadef"] not in self.pdk.tech.via_defs:
+            # custom via: fixed geometry taken from the PDK, placed at (x, y)
+            rot, mir = ORIENTS[o.get("orient", "R0")]
+            tr = kdb.Trans(rot, mir, d(o["x"]), d(o["y"]))
+            return [(lay, purp, poly.transformed(tr)) for lay, purp, poly in self.pdk.custom_via_shapes(o["viadef"])]
         if t == "via":
             vd = self.pdk.tech.via_defs[o["viadef"]]
             rows, cols = int(o.get("rows", 1)), int(o.get("cols", 1))
@@ -180,8 +185,24 @@ class Layout:
             if t == "path" and (len(o["points"]) < 2 or o["width"] <= 0):
                 raise LayoutError("path needs >= 2 points and width > 0")
         elif t == "via":
-            if o["viadef"] not in self.pdk.tech.via_defs:
-                raise LayoutError(f"unknown viaDef '{o['viadef']}'. Known: {sorted(self.pdk.tech.via_defs)}")
+            tech = self.pdk.tech
+            fixed = self.pdk.fixed_vias()
+            if o["viadef"] in fixed:
+                if not fixed[o["viadef"]]["placeable"]:
+                    c = tech.custom_via_defs[o["viadef"]]
+                    raise LayoutError(
+                        f"custom via '{o['viadef']}' is defined by the Virtuoso cellview "
+                        f"{c['lib']}/{c['cell']}/{c['view']}, whose shapes are not in the tech file. "
+                        f"Stream that cell out of Virtuoso and add the GDS to [files].gds, or describe it "
+                        f"under [custom_vias.{o['viadef']}] in pdk.toml")
+                if o.get("orient", "R0") not in ORIENTS:
+                    raise LayoutError(f"orient must be one of {list(ORIENTS)}")
+                for k in ("rows", "cols", "enc1", "enc2"):
+                    if o.get(k) not in (None, 1):
+                        raise LayoutError(f"'{k}' does not apply to fixed-geometry via '{o['viadef']}'")
+            elif o["viadef"] not in tech.via_defs:
+                raise LayoutError(f"unknown viaDef '{o['viadef']}'. Standard: {sorted(tech.via_defs)}; "
+                                  f"fixed geometry: {sorted(fixed)}")
         else:
             raise LayoutError(f"unknown object type '{t}'")
 

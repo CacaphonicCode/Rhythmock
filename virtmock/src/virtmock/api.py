@@ -134,7 +134,20 @@ class Session:
                 "semantics": _drc.__doc__}
 
     def pdk_via_defs(self) -> dict:
-        return {"via_defs": [v.to_dict() for v in self.pdk.tech.via_defs.values()],
+        custom = []
+        for name, c in self.pdk.fixed_vias().items():
+            shapes = self.pdk.custom_via_shapes(name)
+            entry = {"name": name, **c}
+            if shapes:
+                entry["shapes"] = [{"layer": lay, "purpose": pur,
+                                    "bbox": [round(v * self.pdk.dbu, 6) for v in
+                                             (p.bbox().left, p.bbox().bottom, p.bbox().right, p.bbox().top)]}
+                                   for lay, pur, p in shapes]
+            else:
+                entry["why_not"] = "geometry lives in a Virtuoso cellview; add its GDS or a [custom_vias] table to the PDK"
+            custom.append(entry)
+        return {"fixed_via_defs": custom,
+                "via_defs": [v.to_dict() for v in self.pdk.tech.via_defs.values()],
                 "note": "create a via with layout_add_shapes type='via'; enc1/enc2 may override the enclosures"}
 
     def pdk_list_cells(self, pattern: str = "*") -> dict:
@@ -655,6 +668,8 @@ class Session:
 
 
 def _via_layers(pdk: Pdk, o: dict) -> set[str]:
+    if o.get("viadef") in pdk.fixed_vias():
+        return {lay for lay, _, _ in pdk.custom_via_shapes(o["viadef"]) or []}
     vd = pdk.tech.via_defs.get(o.get("viadef", ""))
     return {vd.layer1, vd.layer2, vd.cut_layer} if vd else set()
 

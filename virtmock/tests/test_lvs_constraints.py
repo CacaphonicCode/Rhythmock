@@ -130,3 +130,76 @@ def test_undo_and_json_roundtrip(pdk):
     l.add_constraint("locked", [0, 0, 1, 1])
     l2 = Layout.from_json(pdk, l.to_json())
     assert l2.objects == l.objects and l2.constraints == l.constraints and run_drc(l2)["clean"]
+
+
+def test_custom_via(pdk, tmp_path):
+    """customViaDefs name a Virtuoso cellview; with its geometry supplied (GDS cell
+    or pdk.toml table) the via can be placed, checked and extracted."""
+    import shutil
+    import klayout.db as kdb
+    from virtmock.lvs import Extracted
+    from virtmock.pdk import Pdk
+    for f in pdk.dir.iterdir():
+        if f.is_file() and f.suffix in (".tf", ".map", ".toml"):
+            shutil.copy(f, tmp_path / f.name)
+    tf = (tmp_path / "FreePDK45.tf").read_text()
+    k = tf.index("viaDefs(") + len("viaDefs(")
+    tf = tf[:k] + '''
+ customViaDefs(
+  ( BIG12  "techlib" "big12_cell" "layout" "metal1" "metal2" 1.0 )
+  ( TAB23  "techlib" "tab23_cell" "layout" "metal2" "metal3" 1.0 )
+  ( GHOST  "techlib" "ghost_cell" "layout" "metal3" "metal4" 1.0 )
+ )''' + tf[k:]
+    (tmp_path / "FreePDK45.tf").write_text(tf)
+    lay = kdb.Layout()
+    lay.dbu = 0.001
+    c = lay.create_cell("big12_cell")                    # 2 x 1 cuts with generous metal
+    for (l, dt), box in (((11, 0), (-150, -70, 150, 70)), ((13, 0), (-150, -70, 150, 70)),
+                         ((12, 0), (-105, -33, -40, 32)), ((12, 0), (40, -33, 105, 32))):
+        c.shapes(lay.layer(l, dt)).insert(kdb.Box(*box))
+    lay.write(str(tmp_path / "vias.gds"))
+    toml = "\n".join(l for l in (tmp_path / "pdk.toml").read_text().splitlines()
+                     if not l.startswith(("liberty", "lef", "cdl", "display", "gds")))
+    toml = toml.replace("[tech]", 'gds = ["vias.gds"]\n\n[tech]', 1)
+    toml = toml.split("[spice]")[0].split("[[drc.decks]]")[0]
+    toml += '''
+[custom_vias.TAB23]
+shapes = [["metal2", [-0.07, -0.07, 0.07, 0.07]], ["via2", [-0.035, -0.035, 0.035, 0.035]],
+          ["metal3", [-0.07, -0.07, 0.07, 0.07]]]
+'''
+    (tmp_path / "pdk.toml").write_text(toml)
+    p = Pdk(tmp_path)
+    assert {"BIG12", "TAB23", "GHOST", "M2_M1_via"} <= set(p.tech.custom_via_defs)
+    l = Layout(p)
+    l.add({"type": "via", "viadef": "BIG12", "x": 1.0, "y": 1.0, "orient": "R90"})
+    l.add({"type": "via", "viadef": "TAB23", "x": 1.0, "y": 1.0})
+    regs = l.regions()
+    assert regs["via1"].count() == 2 and regs["metal1"].bbox() == kdb.Box(1860, 1700, 2140, 2300)   # rotated, dbu 0.5 nm
+    assert run_drc(l)["clean"]
+    ex = Extracted(l)                                    # metal1 -> metal3 through both custom vias
+    assert ex.probe("metal1", 2000, 2000) == ex.probe("metal3", 2000, 2000) is not None
+    with pytest.raises(LayoutError, match="Stream that cell out"):
+        l.add({"type": "via", "viadef": "GHOST", "x": 0, "y": 0})
+    with pytest.raises(LayoutError, match="does not apply"):
+        l.add({"type": "via", "viadef": "BIG12", "x": 0, "y": 0, "rows": 2})
+    from virtmock.api import Session
+    info = {v["name"]: v for v in Session(p, tmp_path / "ws").pdk_via_defs()["fixed_via_defs"]}
+    assert info["BIG12"]["placeable"] and info["TAB23"]["placeable"] and not info["GHOST"]["placeable"]
+
+
+def test_lef_vias_of_the_open_kit(pdk):
+    """The 27 fixed vias of the Nangate technology LEF are placeable. The tech file's own 14
+    customViaDefs point at Virtuoso cells that are not part of the open files: not placeable."""
+    fixed = pdk.fixed_vias()
+    assert fixed["via1_4"] == {"source": "LEF VIA", "placeable": True}
+    assert sum(v["source"] == "LEF VIA" and v["placeable"] for v in fixed.values()) == 27
+    custom = {n: v for n, v in fixed.items() if v["source"] == "customViaDefs"}
+    assert len(custom) == 14 and not any(v["placeable"] for v in custom.values())
+    l = Layout(pdk)
+    l.add({"type": "via", "viadef": "via1_4", "x": 1, "y": 1})          # metal1/metal2 enclose by 35 nm on two sides
+    l.add({"type": "via", "viadef": "via2_0", "x": 3, "y": 1})
+    r = run_drc(l)                                                       # tech-file rules and the deck
+    assert r["clean"], r["summary"]
+    assert l.regions()["metal1"].bbox().height() == 280 and l.regions()["via2"].count() == 1
+    with pytest.raises(LayoutError, match="NCSU_TechLib_FreePDK45/M3_M2_via/via"):
+        l.add({"type": "via", "viadef": "M3_M2_via", "x": 5, "y": 1})

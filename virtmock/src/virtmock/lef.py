@@ -30,6 +30,7 @@ class LefData:
     sites: dict[str, tuple[float, float]] = field(default_factory=dict)
     layers: dict[str, dict] = field(default_factory=dict)
     mfg_grid: float | None = None
+    vias: dict[str, list[tuple[str, list[float]]]] = field(default_factory=dict)   # VIA name -> [(layer, rect)]
 
 
 def _tokens(text: str):
@@ -82,6 +83,8 @@ def load_lef(path: str | Path, into: LefData | None = None) -> LefData:
                 origin = (0.0, 0.0)
             elif t == "LAYER":
                 layer_props = lef.layers.setdefault(name, {})
+            elif t == "VIA":
+                lef.vias[name] = []
             continue
         if not stack and t in unnamed_top:
             stack.append((t, ""))
@@ -107,6 +110,17 @@ def load_lef(path: str | Path, into: LefData | None = None) -> LefData:
         if not stack:
             if k == "MANUFACTURINGGRID":
                 lef.mfg_grid = float(s[1])
+        elif ctx == "VIA":
+            if k in ("DEFAULT", "GENERATE") and len(s) > 1:      # "VIA name DEFAULT" runs into the first statement
+                s = s[1:]
+                k = s[0]
+            if k == "LAYER":
+                cur_layer = s[1]
+            elif k == "RECT" and len(s) >= 5:
+                try:
+                    lef.vias[stack[-1][1]].append((cur_layer, [float(x) for x in s[1:5]]))
+                except ValueError:
+                    pass
         elif ctx == "SITE":
             if k == "SIZE":
                 lef.sites[stack[-1][1]] = (float(s[1]), float(s[3]))

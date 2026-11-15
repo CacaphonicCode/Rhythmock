@@ -126,7 +126,70 @@ class Pdk:
                 if key not in seen:
                     seen.add(key)
                     out.append(key)
+        # fixed-geometry vias whose shapes are known connect their metals through their cut layer(s)
+        order = self.tech.function_order
+        for name in list(self.tech.custom_via_defs) + list(self.lef.vias):
+            layers = {lay for lay, _, _ in self.custom_via_shapes(name) or []}
+            metals = sorted((l for l in layers if fn.get(l) == "metal"),
+                            key=lambda l: order.index(l) if l in order else 0)
+            if len(metals) == 2:
+                for cut in sorted(l for l in layers if fn.get(l) == "cut"):
+                    key = (metals[0], cut, metals[1])
+                    if key not in seen:
+                        seen.add(key)
+                        out.append(key)
         return out
+
+    def fixed_vias(self) -> dict[str, dict]:
+        """Vias with fixed geometry: customViaDefs of the tech file and VIA blocks of the LEF.
+        name -> {source, placeable, [lib, cell, view, layer1, layer2]}"""
+        out: dict[str, dict] = {}
+        for name, c in self.tech.custom_via_defs.items():
+            if name not in self.tech.via_defs:
+                out[name] = {"source": "customViaDefs", **c}
+        for name in self.lef.vias:
+            if name not in self.tech.via_defs and name not in out:
+                out[name] = {"source": "LEF VIA"}
+        for name, info in out.items():
+            info["placeable"] = self.custom_via_shapes(name) is not None
+        return out
+
+    def custom_via_shapes(self, name: str) -> list[tuple[str, str, kdb.Polygon]] | None:
+        """Geometry of a fixed via as (layer, purpose, polygon in dbu) around the via origin.
+
+        A customViaDef only names an OpenAccess cellview in the tech file, so its
+        shapes have to come from somewhere else. Sources, in this order:
+          1. pdk.toml  [custom_vias.<name>]  shapes = [["metal1", [x1, y1, x2, y2]], ...]   (microns)
+          2. pdk.toml  [custom_vias.<name>]  lef_via = "<LEF VIA name>"
+          3. a LEF VIA block of the same name
+          4. a cell of that name (or [custom_vias.<name>] cell = "...") in the PDK's GDS files,
+             e.g. the via cells streamed out of the Virtuoso technology library
+        Returns None when none of them exists."""
+        cache = self.__dict__.setdefault("_custom_via_cache", {})
+        if name in cache:
+            return cache[name]
+        cdef = self.tech.custom_via_defs.get(name)
+        table = self.cfg.get("custom_vias", {}).get(name) or {}
+        shapes: list = []
+        boxes = table.get("shapes") or self.lef.vias.get(table.get("lef_via", name))
+        if boxes:
+            for entry in boxes:
+                layer, box = entry[0], entry[1]
+                purpose = entry[2] if len(entry) > 2 else "drawing"
+                self.gds_of(layer, purpose)        # raises for an unknown layer
+                shapes.append((layer, purpose, kdb.Polygon(kdb.Box(*[self.to_dbu(v) for v in box]))))
+        elif (cdef is not None or table.get("cell")) and self.gds_files:
+            cell = self.lib_layout.cell(table.get("cell") or cdef["cell"])
+            if cell is not None:
+                lib = self.lib_layout
+                for li in lib.layer_indexes():
+                    info = lib.get_info(li)
+                    lpp = self.gds_to_lpp.get((info.layer, info.datatype))
+                    if lpp:
+                        for poly in kdb.Region(cell.begin_shapes_rec(li)).each():
+                            shapes.append((lpp[0], lpp[1], poly))
+        cache[name] = shapes or None
+        return cache[name]
 
     def via_between(self, l1: str, l2: str):
         for vd in self.tech.via_defs.values():
