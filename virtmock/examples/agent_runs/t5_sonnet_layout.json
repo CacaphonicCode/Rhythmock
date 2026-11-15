@@ -1,0 +1,316 @@
+{
+ "format": "virtmock-layout-1",
+ "name": "t5_freeform_inverter",
+ "next": 30,
+ "objects": [
+  {
+   "type": "rect",
+   "layer": "active",
+   "bbox": [
+    0,
+    0,
+    0.375,
+    0.415
+   ],
+   "id": "S1"
+  },
+  {
+   "type": "rect",
+   "layer": "active",
+   "bbox": [
+    0,
+    0.9,
+    0.375,
+    1.53
+   ],
+   "id": "S2"
+  },
+  {
+   "type": "rect",
+   "layer": "nimplant",
+   "bbox": [
+    -0.05,
+    -0.05,
+    0.425,
+    0.465
+   ],
+   "id": "S3"
+  },
+  {
+   "type": "rect",
+   "layer": "pimplant",
+   "bbox": [
+    -0.05,
+    0.85,
+    0.425,
+    1.58
+   ],
+   "id": "S4"
+  },
+  {
+   "type": "rect",
+   "layer": "pwell",
+   "bbox": [
+    -0.15,
+    -0.15,
+    0.525,
+    0.5
+   ],
+   "id": "S5"
+  },
+  {
+   "type": "rect",
+   "layer": "nwell",
+   "bbox": [
+    -0.15,
+    0.7,
+    0.525,
+    1.68
+   ],
+   "id": "S6"
+  },
+  {
+   "type": "rect",
+   "layer": "poly",
+   "bbox": [
+    0.165,
+    -0.1,
+    0.215,
+    1.63
+   ],
+   "id": "S7"
+  },
+  {
+   "type": "rect",
+   "layer": "poly",
+   "bbox": [
+    0.12,
+    0.58,
+    0.26,
+    0.72
+   ],
+   "id": "S8"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.01,
+    0.035,
+    0.075,
+    0.1
+   ],
+   "id": "S9"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.305,
+    0.035,
+    0.37,
+    0.1
+   ],
+   "id": "S10"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.01,
+    0.175,
+    0.075,
+    0.24
+   ],
+   "id": "S11"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.305,
+    0.175,
+    0.37,
+    0.24
+   ],
+   "id": "S12"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.01,
+    0.31499999999999995,
+    0.075,
+    0.38
+   ],
+   "id": "S13"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.305,
+    0.31499999999999995,
+    0.37,
+    0.38
+   ],
+   "id": "S14"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.01,
+    1.0425,
+    0.075,
+    1.1075
+   ],
+   "id": "S15"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.305,
+    1.0425,
+    0.37,
+    1.1075
+   ],
+   "id": "S16"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.01,
+    1.1825,
+    0.075,
+    1.2475
+   ],
+   "id": "S17"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.305,
+    1.1825,
+    0.37,
+    1.2475
+   ],
+   "id": "S18"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.01,
+    1.3225,
+    0.075,
+    1.3875
+   ],
+   "id": "S19"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.305,
+    1.3225,
+    0.37,
+    1.3875
+   ],
+   "id": "S20"
+  },
+  {
+   "type": "rect",
+   "layer": "contact",
+   "bbox": [
+    0.1675,
+    0.6175,
+    0.2325,
+    0.6825
+   ],
+   "id": "S21"
+  },
+  {
+   "type": "rect",
+   "layer": "metal1",
+   "bbox": [
+    0.01,
+    -0.1,
+    0.075,
+    0.415
+   ],
+   "id": "S22"
+  },
+  {
+   "type": "rect",
+   "layer": "metal1",
+   "bbox": [
+    0.01,
+    1.07,
+    0.075,
+    1.5
+   ],
+   "id": "S23"
+  },
+  {
+   "type": "rect",
+   "layer": "metal1",
+   "bbox": [
+    0.305,
+    0.0,
+    0.37,
+    1.4225
+   ],
+   "id": "S24"
+  },
+  {
+   "type": "rect",
+   "layer": "metal1",
+   "bbox": [
+    0.1,
+    0.6,
+    0.2,
+    0.7
+   ],
+   "id": "S25"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.04,
+   "y": -0.05,
+   "text": "VSS",
+   "id": "L26"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.04,
+   "y": 1.3,
+   "text": "VDD",
+   "id": "L27"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.34,
+   "y": 0.7,
+   "text": "out",
+   "id": "L28"
+  },
+  {
+   "type": "label",
+   "layer": "metal1",
+   "x": 0.15,
+   "y": 0.65,
+   "text": "in",
+   "id": "L29"
+  }
+ ],
+ "constraints": [],
+ "constraints_frozen": true
+}
