@@ -392,6 +392,8 @@ def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
     res = {
         "clean": not [m for m in design if m.get("counts", True)] and not cons,
         "n_violations": len(design),
+        "n_by_source": {"techfile": sum(1 for m in design if m.get("source") != "deck"),
+                        "deck": sum(1 for m in design if m.get("source") == "deck")},
         "n_constraint_violations": len(cons),
         "summary": summary(design),
         "violations": design[:limit],
@@ -407,6 +409,10 @@ def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
         "decks": deck_status,
         "region": bbox,
     }
+    if res["n_by_source"]["techfile"] and res["n_by_source"]["deck"]:
+        res["note"] = ("the tech-file rules and the rule deck are two independent checks of the same layout: "
+                       "one defect is usually reported by both (e.g. minWidth(metal2) and a deck rule on metal2 "
+                       "at the same place), so n_violations is about twice the number of places to fix")
     if include_library:
         res["library_internal"]["violations"] = library[:limit]
     return res

@@ -101,10 +101,17 @@ def _read_args(spec: str | None) -> dict:
     return val
 
 
+def _signature(t: dict) -> str:
+    """name(required, optional=default) from the tool's parameter schema."""
+    props, req = t["parameters"].get("properties", {}), set(t["parameters"].get("required", []))
+    return t["name"] + "(" + ", ".join(k if k in req else f"{k}={json.dumps(v.get('default'))}"
+                                       for k, v in props.items()) + ")"
+
+
 def _describe(t: dict) -> str:
     props = t["parameters"].get("properties", {})
     req = set(t["parameters"].get("required", []))
-    lines = [t["name"], "", t["description"].strip(), "", "parameters:"]
+    lines = [_signature(t), "", t["description"].strip(), "", "parameters:"]
     for k, v in props.items():
         typ = v.get("type") or "/".join(x.get("type", "?") for x in v.get("anyOf", [])) or "any"
         extra = "required" if k in req else f"default {json.dumps(v.get('default'))}"
@@ -144,10 +151,9 @@ def main(argv: list[str]) -> int:
                 note = server_instructions(a.url).strip()
                 if note:
                     print(note + "\n\nTools ('virtmock tools NAME' shows the full description and parameters):\n")
-                w = max(len(x["name"]) for x in tools)
                 for x in tools:
                     first = (x["description"].strip().splitlines() or [""])[0]
-                    print(f"{x['name']:<{w}}  {first}")
+                    print(f"{_signature(x)}\n    {first}")
             return 0
         res = call_tool(a.url, a.tool, _read_args(a.arguments))
     except SystemExit:

@@ -6,9 +6,41 @@ added here is available in both places.
 """
 from __future__ import annotations
 
+import inspect
 from typing import Any, Callable
 
 from .api import Session
+
+
+def usage(fn: Callable) -> str:
+    """'name(arg: type, arg: type = default)' of a tool, for error messages and listings."""
+    parts = []
+    for n, p in inspect.signature(fn).parameters.items():
+        ann = p.annotation if isinstance(p.annotation, str) else getattr(p.annotation, "__name__", "")
+        txt = f"{n}: {ann}" if ann and p.annotation is not p.empty else n
+        parts.append(txt if p.default is p.empty else f"{txt} = {p.default!r}")
+    return f"{fn.__name__}({', '.join(parts)})"
+
+
+def check_arguments(fn: Callable, arguments: dict | None) -> str | None:
+    """Problem with the argument *names* of a tool call, as a message that says how to fix
+    it, or None. Without this a missing argument is reported in the validation library's
+    own words and a misspelt optional argument is ignored without a word."""
+    params = inspect.signature(fn).parameters
+    given = set(arguments or {})
+    missing = [n for n, p in params.items() if p.default is p.empty and n not in given]
+    unknown = sorted(given - set(params))
+    if not missing and not unknown:
+        return None
+    parts = []
+    if missing:
+        parts.append(f"missing required argument{'s' if len(missing) > 1 else ''} " + ", ".join(map(repr, missing)))
+    if unknown:
+        parts.append(f"unknown argument{'s' if len(unknown) > 1 else ''} " + ", ".join(map(repr, unknown)))
+    msg = f"{'; '.join(parts)}. Usage: {usage(fn)}"
+    if "design" in missing:
+        msg += ". `design` is the name of the design to work on (list_designs shows the existing ones)"
+    return msg
 
 
 def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = True) -> list[Callable]:
@@ -26,16 +58,22 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.pdk_info()
 
     @tool
-    def pdk_rules(layer: str | None = None) -> dict:
-        """Design rules taken from the Virtuoso tech file constraint groups
-        (optionally only those mentioning `layer`), plus how each is checked."""
-        return S.pdk_rules(layer)
+    def pdk_rules(layer: str | None = None, detail: bool = False) -> dict:
+        """Design rules from the Virtuoso tech file constraint groups, one per line as
+        {"id": "minSpacing(metal1)", "value": 0.065}. Give `layer` (e.g. "metal2") to get
+        only the rules that mention it - the full list is long. detail=true adds each
+        rule's constraint group and section and a text on how every rule kind is checked."""
+        return S.pdk_rules(layer, detail)
 
     @tool
     def pdk_via_defs() -> dict:
-        """Via definitions of the tech file: standard vias (cut size, spacing,
-        enclosures; parameterised by rows/cols) and custom vias (fixed geometry;
-        `placeable` tells whether the PDK supplies their shapes)."""
+        """Vias that can be placed with layout_add_shapes type="via".
+        `via_defs`: standard vias of the tech file (cut size and spacing, default metal
+        enclosures enc1/enc2 = [x, y], rows/cols selectable); `pads` is the size of the
+        metal pads of a 1x1 via and `hint` says when a default pad is narrower than the
+        layer's minimum width. `fixed_via_defs`: fixed-geometry vias with their shapes
+        relative to the via origin. `not_placeable`: vias the tech file names but whose
+        geometry is not part of the PDK files."""
         return S.pdk_via_defs()
 
     @tool
@@ -123,7 +161,12 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
           {"type":"label","layer":L,"x":X,"y":Y,"text":PORT_NAME}
           {"type":"inst","name":I,"master":CELL,"x":X,"y":Y,"orient":"R0"}
         `net` is an optional annotation; connectivity is always extracted from geometry.
-        Returns ids, bounding boxes and any keep-out warnings."""
+        A label names the net of the shape under it: use the layer of that shape (for a
+        cell pin: the pin's layer, and a point on the pin such as its `anchor` from
+        layout_instance_pins). Coordinates must be multiples of the manufacturing grid.
+        Returns ids and bounding boxes, for vias the metal `pads`, keep-out warnings and
+        `hints` (e.g. a via pad narrower than the minimum width of its layer, which is a
+        DRC violation wherever the pad is not covered by a wider wire)."""
         return S.layout_add_shapes(design, shapes)
 
     @tool
@@ -155,7 +198,10 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
     @tool
     def layout_instance_pins(design: str, instance: str) -> dict:
-        """Absolute pin geometry of a placed instance, with the net each pin must connect to."""
+        """Absolute pin geometry of a placed instance, with the net each pin must connect to.
+        Per pin shape: `layer`, `anchor` (a point that lies on the shape - good for a label
+        or a via), `bbox` (bounding box only) and `points` (the outline). A pin that is
+        not a rectangle also has `rects`: rectangles that together cover exactly the pin."""
         return S.layout_instance_pins(design, instance)
 
     @tool
@@ -190,8 +236,11 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
     @tool
     def run_drc(design: str, bbox: list[float] | None = None, limit: int = 100,
                 include_library: bool = False) -> dict:
-        """Check the layout against the tech-file rules, the manufacturing grid
-        and the region constraints. Optionally restrict the report to a region."""
+        """Check the layout against the tech-file rules, the PDK's rule decks (if any),
+        the manufacturing grid and the region constraints. Optionally restrict the report
+        to a region. Tech-file rules and a rule deck are independent checks, so one
+        defect often appears twice (`n_by_source` gives the split); violations carry the
+        rule, required and measured value and a bbox."""
         return S.run_drc(design, bbox, limit, include_library)
 
     @tool

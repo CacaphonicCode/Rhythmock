@@ -27,7 +27,7 @@ documentation misled it, or what is broken?", and the fix goes into virtmock.
        sandbox cannot attach an MCP server natively; it also is a useful scripting tool. Test it.
 2. [x] Run 1: task `t1_connect_two_cells`, server started with `--no-auto --freeze-constraints`,
        agent = Sonnet, medium effort, at most about 60 tool calls, told to use only the bridge.
-3. [ ] Read its report and `activity.jsonl`; list every point where the software misled it or failed;
+3. [x] Read its report and `activity.jsonl`; list every point where the software misled it or failed;
        fix those (tool docs, error texts, AGENT_GUIDE, bugs); add tests where a bug was found.
 4. [ ] Run 2: task `t5_freeform_inverter` (full custom), same conditions; same analysis and fixes.
 5. [ ] Optional, only if cheap and useful: re-run task 1 with Haiku to see whether the fixes help a weaker model.
@@ -41,34 +41,36 @@ documentation misled it, or what is broken?", and the fix goes into virtmock.
     virtmock call design_status '{"design": "t1_connect_two_cells"}' --url http://127.0.0.1:8765/mcp
     virtmock --workspace /tmp/agent_ws score t1_connect_two_cells
 
-## Run 1 result and the fix list it produced (step 3, in progress)
+## Run 1 result and the fix list it produced (step 3, done)
 
 Run 1 (Sonnet, medium effort, task 1, tools only): **done=true** with 11 logged tool calls in about
 one minute. Verified independently with `virtmock score`. So the basic loop works for an agent.
 The agent's complaints, and what is being changed for each (tick when committed):
 
-* [ ] F1 A missing argument gives raw pydantic text ("design Field required ... errors.pydantic.dev") and is
+* [x] F1 A missing argument gives raw pydantic text ("design Field required ... errors.pydantic.dev") and is
       not written to the activity log, so `score` under-counts errors. Unknown argument names are silently
       ignored. -> server checks names itself before the SDK does: clear message with the call signature, logged.
-* [ ] F2 Tool answers are pretty-printed with one number per line (pdk_rules = 24 kB, cut off in the agent's
+* [x] F2 Tool answers are pretty-printed with one number per line (pdk_rules = 24 kB, cut off in the agent's
       view). -> server returns compact JSON text (short lists/objects on one line); `pdk_rules` returns only
       id/value/parameters unless `detail=true`, and the long "semantics" text only with `detail=true`.
-* [ ] F3 `pdk_via_defs` lists 14 unplaceable vias first, usable ones 1000 lines later. -> usable first,
+* [x] F3 `pdk_via_defs` lists 14 unplaceable vias first, usable ones 1000 lines later. -> usable first,
       unplaceable ones as a list of names with one reason.
-* [ ] F4 A standard via's default metal pad can be narrower than the layer's minWidth (FreePDK45 M2_M1: 0.065
+* [x] F4 A standard via's default metal pad can be narrower than the layer's minWidth (FreePDK45 M2_M1: 0.065
       vs 0.07), which is faithful to the kit but nothing said so; DRC then showed 14 slivers. -> via defs and
       the result of adding a via report the pad sizes and a hint when a pad is below minWidth.
-* [ ] F5 DRC counts one defect twice (tech-file rule + rule deck) without saying so. -> `n_by_source` and a note.
-* [ ] F6 Pin shapes: `bbox` of an L-shaped pin looks like a solid rectangle. -> add `rects` (the polygon cut
+* [x] F5 DRC counts one defect twice (tech-file rule + rule deck) without saying so. -> `n_by_source` and a note.
+* [x] F6 Pin shapes: `bbox` of an L-shaped pin looks like a solid rectangle. -> add `rects` (the polygon cut
       into rectangles) for non-rectangular pin shapes.
-* [ ] F7 Nothing says which layer a label goes on or that every tool takes `design`. -> server usage notes
+* [x] F7 Nothing says which layer a label goes on or that every tool takes `design`. -> server usage notes
       and the `layout_add_shapes` description.
-* [ ] F8 (bridge only) `virtmock tools` listed names without parameters. -> show the signature.
+* [x] F8 (bridge only) `virtmock tools` listed names without parameters. -> show the signature.
 
 ## Log
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: step 3 done: F1-F8 fixed and pinned by `tests/test_agent_feedback.py` and
+  `tests/test_client_http.py` (84 tests pass). Next: step 4 (run 2, full-custom inverter).
 * 2026-11-15: step 2 done (run 1, see the section above). Fix list F1-F8 written; starting on it.
 * 2026-11-15: step 1 done. `src/virtmock/client.py` (`virtmock tools`, `virtmock call`), `tests/test_client_http.py`.
   Two faults in the software surfaced while trying the bridge by hand, both fixed in the same commit:

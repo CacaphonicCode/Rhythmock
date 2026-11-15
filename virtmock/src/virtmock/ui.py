@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .api import ORIENTS, ApiError, Session
-from .tools import build_tools
+from .tools import build_tools, check_arguments
 
 def tool_table(S: Session) -> dict:
     """Every tool of the MCP server, callable from the page. The person at the
@@ -132,6 +132,10 @@ def make_handler(S: Session, lock: threading.Lock):
                 if urlparse(self.path).path != "/api/call" or method not in tools:
                     return self._json({"error": f"no such tool: {method}"}, 400)
                 fn = tools[method]
+                problem = check_arguments(fn, args)
+                if problem:
+                    S.log_call("ui", method, args, False, problem, 0.0)
+                    return self._json({"error": problem}, 400)
                 t0 = time.perf_counter()
                 try:
                     with lock:

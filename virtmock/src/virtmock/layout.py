@@ -438,7 +438,9 @@ class Layout:
 
     # ------------------------------------------------------ pins of instances
     def instance_pins(self, inst: dict) -> dict[str, list[dict]]:
-        """Absolute pin shapes: pin -> [{layer, bbox, points}]"""
+        """Absolute pin shapes: pin -> [{layer, anchor, bbox, points, rects?}].
+        `bbox` is only the bounding box; a pin that is not a rectangle (L, U, T shape)
+        also gets `rects`, rectangles that together cover exactly the pin."""
         m = self.pdk.lef.macros.get(inst["master"])
         if not m:
             return {}
@@ -448,13 +450,18 @@ class Layout:
             for layer, pts in p.shapes:
                 poly = kdb.Polygon([kdb.Point(self._d(x), self._d(y)) for x, y in pts]).transformed(tr)
                 b = poly.bbox()
-                c = next(kdb.Region(poly).decompose_trapezoids_to_region().each()).bbox().center()
-                out.setdefault(p.name, []).append({
+                pieces = [t.bbox() for t in kdb.Region(poly).decompose_trapezoids_to_region().each()]
+                c = pieces[0].center()
+                entry = {
                     "layer": layer,
                     "anchor": [self._u(c.x), self._u(c.y)],     # a point guaranteed to lie on the shape
                     "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)],
                     "points": [[self._u(q.x), self._u(q.y)] for q in poly.each_point_hull()],
-                })
+                }
+                if not poly.is_box() and poly.is_rectilinear():
+                    entry["rects"] = [[self._u(t.left), self._u(t.bottom), self._u(t.right), self._u(t.top)]
+                                      for t in pieces]
+                out.setdefault(p.name, []).append(entry)
         return out
 
     def pin_region(self, inst: dict, pin: str) -> dict[str, kdb.Region]:

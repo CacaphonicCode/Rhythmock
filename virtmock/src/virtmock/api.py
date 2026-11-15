@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import math
 import os
 import re
 import time
@@ -136,28 +137,94 @@ class Session:
     def pdk_info(self) -> dict:
         return self.pdk.info()
 
-    def pdk_rules(self, layer: str | None = None) -> dict:
+    def pdk_rules(self, layer: str | None = None, detail: bool = False) -> dict:
         rules = [r.to_dict() for r in self.pdk.tech.rules_for(self.pdk.drc_groups)
                  if layer is None or layer in r.layers]
-        return {"groups": self.pdk.drc_groups, "mfg_grid_um": self.pdk.mfg_grid, "n": len(rules), "rules": rules,
-                "semantics": _drc.__doc__}
+        if layer is not None and not rules and layer not in self.pdk.layer_names():
+            raise ApiError(f"unknown layer '{layer}'. Layers: {self.pdk.layer_names()}")
+        out = {"groups": self.pdk.drc_groups, "mfg_grid_um": self.pdk.mfg_grid, "n": len(rules)}
+        if detail:
+            out.update(rules=rules, semantics=_drc.__doc__)
+        else:       # id says name and layers; value (and parameters, if any) is what an agent needs
+            out["rules"] = [{k: v for k, v in r.items() if k in ("id", "value", "purposes", "params")} for r in rules]
+            out["note"] = ("values in microns. pdk_rules(layer=...) filters; detail=true adds groups, sections "
+                           "and how each rule kind is checked")
+        return out
+
+    def _pad_hints(self, pads: dict[str, list[float]], vd=None, brief: bool = False) -> list[str]:
+        """Metal pads of a via ({layer: [w, h]}) that are below the layer's minWidth: faithful
+        to the kit (a real via looks the same), but a DRC violation wherever the pad is not
+        covered by a wider wire, which an agent cannot know unless it is told."""
+        hints = []
+        for lay, (w, h) in pads.items():
+            mw = self.pdk.rule_value("minWidth", lay)
+            if mw is None or min(w, h) >= mw - 1e-9:
+                continue
+            fix = ""
+            if vd is not None and lay in (vd.layer1, vd.layer2):
+                g, key = self.pdk.mfg_grid, "enc1" if lay == vd.layer1 else "enc2"
+                enc = list(vd.enc1 if lay == vd.layer1 else vd.enc2)
+                for i, (size, cut) in enumerate(((w, vd.cut_w), (h, vd.cut_h))):
+                    if size < mw - 1e-9:
+                        enc[i] = round(math.ceil((mw - cut) / 2 / g - 1e-9) * g, 6)
+                fix = f", or give the via {key}={enc}"
+            if brief:
+                hints.append(f"{lay} pad {w:g} x {h:g} is below minWidth({lay}) = {mw:g}: cover it with wider "
+                             f"{lay}{fix}")
+            else:
+                hints.append(f"the {lay} pad is {w:g} x {h:g}, below minWidth({lay}) = {mw:g}: wherever the pad "
+                             f"is not covered by {lay} at least {mw:g} wide, DRC reports minWidth. Cover the pad "
+                             f"with such a wire or rectangle{fix}")
+        return hints
+
+    def _via_pads(self, vd, rows: int = 1, cols: int = 1, enc1=None, enc2=None) -> dict[str, list[float]]:
+        tw = (cols - 1) * (vd.cut_w + vd.cut_space[0]) + vd.cut_w
+        th = (rows - 1) * (vd.cut_h + vd.cut_space[1]) + vd.cut_h
+        return {lay: [round(tw + 2 * e[0], 6), round(th + 2 * e[1], 6)]
+                for lay, e in ((vd.layer1, enc1 or vd.enc1), (vd.layer2, enc2 or vd.enc2))}
 
     def pdk_via_defs(self) -> dict:
-        custom = []
+        standard = []
+        for v in self.pdk.tech.via_defs.values():
+            d = {"name": v.name, "layer1": v.layer1, "layer2": v.layer2, "cut_layer": v.cut_layer,
+                 "cut": [v.cut_w, v.cut_h], "cut_space": list(v.cut_space),
+                 "enc1": list(v.enc1), "enc2": list(v.enc2), "pads": self._via_pads(v)}
+            if v.implants:
+                d["implants"] = v.implants
+            hints = self._pad_hints(d["pads"], v, brief=True)
+            if hints:
+                d["hint"] = "; ".join(hints)
+            standard.append(d)
+        fixed, missing = [], []
         for name, c in self.pdk.fixed_vias().items():
             shapes = self.pdk.custom_via_shapes(name)
-            entry = {"name": name, **c}
-            if shapes:
-                entry["shapes"] = [{"layer": lay, "purpose": pur,
-                                    "bbox": [round(v * self.pdk.dbu, 6) for v in
-                                             (p.bbox().left, p.bbox().bottom, p.bbox().right, p.bbox().top)]}
-                                   for lay, pur, p in shapes]
-            else:
-                entry["why_not"] = "geometry lives in a Virtuoso cellview; add its GDS or a [custom_vias] table to the PDK"
-            custom.append(entry)
-        return {"fixed_via_defs": custom,
-                "via_defs": [v.to_dict() for v in self.pdk.tech.via_defs.values()],
-                "note": "create a via with layout_add_shapes type='via'; enc1/enc2 may override the enclosures"}
+            if not shapes:
+                missing.append(name)
+                continue
+            by_layer: dict[str, list] = {}
+            for lay, pur, p in shapes:
+                b = p.bbox()
+                by_layer.setdefault(lay if pur == "drawing" else f"{lay}:{pur}", []).append(
+                    [round(v * self.pdk.dbu, 6) for v in (b.left, b.bottom, b.right, b.top)])
+            entry = {"name": name, "source": c.get("source"), "shapes": by_layer}
+            hints = self._pad_hints({lay: [round(max(b[2] for b in bs) - min(b[0] for b in bs), 6),
+                                           round(max(b[3] for b in bs) - min(b[1] for b in bs), 6)]
+                                     for lay, bs in by_layer.items()
+                                     if self.pdk.tech.functions.get(lay) != "cut"}, brief=True)
+            if hints:
+                entry["hint"] = "; ".join(hints)
+            fixed.append(entry)
+        out = {"note": "place a via with layout_add_shapes: {\"type\":\"via\",\"viadef\":NAME,\"x\":X,\"y\":Y}; "
+                       "(x, y) is the centre. Standard vias (via_defs: cut size [w, h], enclosures enc = [x, y] per "
+                       "side, pads = [w, h] of the metal of a 1x1 via) also take rows, cols, enc1, enc2. Fixed vias "
+                       "(fixed_via_defs: shapes = layer -> boxes relative to the centre) take orient. A `hint` "
+                       "marks a pad narrower than the minimum width of its layer.",
+               "via_defs": standard, "fixed_via_defs": fixed}
+        if missing:
+            out["not_placeable"] = {"names": missing,
+                                    "why": "the tech file only names a Virtuoso cellview for these; their geometry is "
+                                           "not in the PDK files (add its GDS or a [custom_vias] table to pdk.toml)"}
+        return out
 
     def pdk_list_cells(self, pattern: str = "*") -> dict:
         cells = []
@@ -318,7 +385,26 @@ class Session:
                 l.undo()
             raise ApiError(f"nothing added - {type(e).__name__}: {e}") from e
         self._save(design)
-        return {"added": res}
+        out, hints = {"added": res}, []
+        for r in res:                                   # vias: say what metal they bring along
+            o = l.objects[r["id"]]
+            if o["type"] != "via":
+                continue
+            pads = {}
+            for lay, _pur, poly in l.object_polygons(o):
+                if self.pdk.tech.functions.get(lay) == "cut":
+                    continue
+                b = poly.bbox()
+                pads[lay] = [round(v * self.pdk.dbu, 6) for v in (b.left, b.bottom, b.right, b.top)]
+            r["pads"] = pads
+            vd = self.pdk.tech.via_defs.get(o["viadef"])
+            for h in self._pad_hints({k: [round(b[2] - b[0], 6), round(b[3] - b[1], 6)] for k, b in pads.items()}, vd):
+                h = f"via {o['viadef']}: {h}"
+                if h not in hints:
+                    hints.append(h)
+        if hints:
+            out["hints"] = hints
+        return out
 
     def layout_delete(self, design: str, ids: list[str]) -> dict:
         l = self.lay(design)
@@ -506,7 +592,8 @@ class Session:
             out["schematic"] = s.summary()
             out["unplaced_instances"] = sorted(set(s.instances) - placed)
         d = _drc.run_drc(l, limit=0)
-        out["drc"] = {"clean": d["clean"], "n_violations": d["n_violations"], "summary": d["summary"],
+        out["drc"] = {"clean": d["clean"], "n_violations": d["n_violations"], "n_by_source": d["n_by_source"],
+                      "summary": d["summary"],
                       "decks": d["decks"],
                       "n_constraint_violations": d["n_constraint_violations"]}
         v = self.lvs_summary(design)

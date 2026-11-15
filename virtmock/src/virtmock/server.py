@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
 import functools
 import inspect
 import sys
@@ -21,7 +22,8 @@ except ImportError:                    # mcp 1.x
 
 from .api import ApiError, Session, load_constraint_file
 from .pdk import find_default_pdk
-from .tools import build_tools
+from .jsonfmt import compact
+from .tools import build_tools, check_arguments, usage
 
 INSTRUCTIONS = """\
 virtmock is a mock Cadence-Virtuoso-like environment. It turns Verilog into a
@@ -40,17 +42,79 @@ Units are microns. Typical flow:
     simulate, simulate_logic                 SPICE check of schematic and of the extracted layout
  8. export_gds, render
 
+Calling conventions:
+ * Every tool that works on a design takes `design`, the design name
+   (list_designs shows the existing ones). Answers are JSON text; errors say
+   what to change.
+ * pdk_rules(layer="metal1") returns only the rules of one layer; the full
+   list is long. Coordinates must be multiples of the manufacturing grid.
+
 Rules of the canvas:
  * A design is finished when design_status reports done=true (DRC clean,
    no constraint violations, LVS match).
  * Every schematic port needs a `label` object (text = port name) placed on a
-   shape of its net; the supply nets need labels too.
+   shape of its net, on the layer of that shape; the supply nets need labels
+   too. For a cell pin use the pin's layer and its `anchor` point from
+   layout_instance_pins.
+ * A via brings its own metal pads, which can be narrower than the minimum
+   width of the layer; pdk_via_defs and the answer of layout_add_shapes say
+   so (`hint`) and how to avoid the DRC violation.
+ * The tech-file rules and a rule deck (if the PDK has one) both check the
+   layout, so one defect is often listed twice in run_drc.
  * constraint_list shows user keep-out / locked regions. Keep-out: no geometry
    on the listed layers inside the region. Locked: geometry on the listed
    layers inside the region must not be changed.
  * Library cells may be placed in any orientation; standard-cell rows normally
    alternate R0 and MX so that supply rails abut.
 """
+
+
+# Set by the code below around each call so that a call the SDK rejects before it reaches
+# our wrapper (wrong argument types) is still written to the activity log.
+_ENTERED: contextvars.ContextVar = contextvars.ContextVar("virtmock_entered", default=None)
+
+
+def _guard_arguments(mcp: Any, fn, S: Session) -> bool:
+    """Check argument names before the SDK validates the call, and log rejected calls.
+
+    The SDK reports a missing argument in the words of its validation library and
+    ignores unknown argument names; both mislead an agent (found in the first agent
+    run, see WORK_IN_PROGRESS.md / HANDOFF.md). The check is put in front of the
+    registered tool's `run`. It reaches into the SDK's tool manager, which is not a
+    public interface: if a future SDK is built differently this returns False and the
+    server works as before, only with the SDK's own messages.
+    """
+    name = fn.__name__
+    try:
+        tool = mcp._tool_manager.get_tool(name)
+        orig = tool.run
+    except Exception:
+        return False
+
+    async def run(arguments, *a, **kw):
+        arguments = arguments or {}
+        msg = check_arguments(fn, arguments)
+        if msg:
+            S.log_call("mcp", name, dict(arguments), False, msg, 0.0)
+            raise ToolError(f"Error executing tool {name}: {msg}")
+        entered = [False]
+        token = _ENTERED.set(entered)
+        try:
+            return await orig(arguments, *a, **kw)
+        except Exception as e:
+            if not entered[0]:          # rejected by the SDK's type validation: never reached the wrapper
+                first = " ".join(str(e).split())[:300]
+                S.log_call("mcp", name, dict(arguments), False, first, 0.0)
+                raise ToolError(f"{' '.join(str(e).split(chr(10))[:3])}. Usage: {usage(fn)}") from None
+            raise
+        finally:
+            _ENTERED.reset(token)
+
+    try:
+        object.__setattr__(tool, "run", run)
+    except Exception:
+        return False
+    return True
 
 
 def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) -> Any:
@@ -65,28 +129,38 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
 
     def register(fn):
         image = getattr(fn, "returns_image", False)
-
+        name = fn.__name__
         names = list(inspect.signature(fn).parameters)
 
         @functools.wraps(fn)
         def wrapper(*a, **kw):
+            entered = _ENTERED.get(None)
+            if entered is not None:
+                entered[0] = True
             args = {**dict(zip(names, a)), **kw}
             t0 = time.perf_counter()
             try:
                 res = fn(*a, **kw)
             except ApiError as e:
-                S.log_call("mcp", fn.__name__, args, False, str(e), (time.perf_counter() - t0) * 1000)
+                S.log_call("mcp", name, args, False, str(e), (time.perf_counter() - t0) * 1000)
                 raise ToolError(str(e)) from None
             except Exception as e:      # still tell the agent what went wrong
-                S.log_call("mcp", fn.__name__, args, False, f"{type(e).__name__}: {e}", (time.perf_counter() - t0) * 1000)
+                S.log_call("mcp", name, args, False, f"{type(e).__name__}: {e}", (time.perf_counter() - t0) * 1000)
                 raise ToolError(f"internal error - {type(e).__name__}: {e}") from e
-            S.log_call("mcp", fn.__name__, args, True, None, (time.perf_counter() - t0) * 1000)
-            return Image(path=res) if image else res
-        if image:                       # advertise the real return type to the SDK
-            del wrapper.__wrapped__
-            wrapper.__signature__ = inspect.signature(fn).replace(return_annotation=Image)
-            wrapper.__annotations__ = {**fn.__annotations__, "return": Image}
-        mcp.tool()(wrapper)
+            S.log_call("mcp", name, args, True, None, (time.perf_counter() - t0) * 1000)
+            # Answers go out as compact JSON text (see jsonfmt): the SDK's own rendering
+            # of a dict puts every number on its own line, which costs an agent a lot.
+            return Image(path=res) if image else compact(res)
+        # advertise the real return type to the SDK
+        del wrapper.__wrapped__
+        ret = Image if image else str
+        wrapper.__signature__ = inspect.signature(fn).replace(return_annotation=ret)
+        wrapper.__annotations__ = {**fn.__annotations__, "return": ret}
+        try:                            # text only; no second copy of the answer as "structured content"
+            mcp.tool(structured_output=False)(wrapper)
+        except TypeError:               # older SDK without that option
+            mcp.tool()(wrapper)
+        _guard_arguments(mcp, fn, S)
 
     for fn in build_tools(S, S.allow_auto, not S.freeze):
         register(fn)

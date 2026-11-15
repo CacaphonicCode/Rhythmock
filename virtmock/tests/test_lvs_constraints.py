@@ -186,8 +186,10 @@ shapes = [["metal2", [-0.07, -0.07, 0.07, 0.07]], ["via2", [-0.035, -0.035, 0.03
     with pytest.raises(LayoutError, match="does not apply"):
         l.add({"type": "via", "viadef": "BIG12", "x": 0, "y": 0, "rows": 2})
     from virtmock.api import Session
-    info = {v["name"]: v for v in Session(p, tmp_path / "ws").pdk_via_defs()["fixed_via_defs"]}
-    assert info["BIG12"]["placeable"] and info["TAB23"]["placeable"] and not info["GHOST"]["placeable"]
+    defs = Session(p, tmp_path / "ws").pdk_via_defs()
+    info = {v["name"]: v for v in defs["fixed_via_defs"]}          # the placeable ones, with their shapes
+    assert set(info["BIG12"]["shapes"]) >= {"metal1", "metal2"} and "TAB23" in info and "GHOST" not in info
+    assert "GHOST" in defs["not_placeable"]["names"]
 
 
 def test_lef_vias_of_the_open_kit(pdk):

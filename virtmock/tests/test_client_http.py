@@ -91,3 +91,28 @@ def test_command_line(server, tmp_path):
     log = [json.loads(x) for x in (ws / "activity.jsonl").read_text().splitlines()]
     assert {"schematic_new", "layout_add_shapes", "render"} <= {x["tool"] for x in log}
     assert all(x["source"] == "mcp" for x in log)
+
+
+def test_bad_calls_are_explained_and_logged(server):
+    """First agent run: a missing argument came back as raw validation-library text and was
+    not in the activity log; an unknown argument name was ignored."""
+    url, ws = server
+    r = client.call_tool(url, "schematic_get", {"part": "all"})
+    assert r["error"] and "missing required argument 'design'" in r["text"]
+    assert "Usage: schematic_get(design: str, part: str = 'summary')" in r["text"] and "pydantic" not in r["text"]
+    r = client.call_tool(url, "pdk_rules", {"layers": "metal1"})
+    assert r["error"] and "unknown argument 'layers'" in r["text"]
+    r = client.call_tool(url, "pdk_rules", {"detail": "perhaps"})       # wrong type: the SDK's check, plus the usage
+    assert r["error"] and "Usage: pdk_rules(" in r["text"]
+    log = [json.loads(x) for x in (ws / "activity.jsonl").read_text().splitlines()]
+    bad = [x for x in log if not x["ok"] and x["tool"] in ("schematic_get", "pdk_rules")]
+    assert len(bad) >= 3 and any("missing required" in x["error"] for x in bad)
+
+
+def test_answers_are_compact_json_text(server):
+    url, _ = server
+    text = client.call_tool(url, "pdk_rules", {"layer": "metal1"})["text"]
+    assert '{"id": "minWidth(metal1)", "value": 0.065}' in text        # one rule per line
+    assert json.loads(text)["n"] == text.count('"id"')
+    r = _cli(url, "tools")
+    assert "schematic_get(design, part=\"summary\")" in r.stdout and "takes `design`" in r.stdout
