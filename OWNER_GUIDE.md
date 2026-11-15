@@ -1,0 +1,254 @@
+# Owner's guide: what this is, in plain words
+
+For the person who owns this project. No chip-design knowledge assumed. If a
+sentence in any other document of this kit makes no sense, the explanation
+should be here; if it is not, ask the model you are working with to add it.
+
+## 1. What the project is
+
+You wanted to find out whether AI models can do **chip layout**: take a
+description of a circuit and draw the actual shapes that would be
+manufactured, while obeying the factory's rules and avoiding areas they are
+told to keep out of.
+
+The real program for this work is Cadence **Virtuoso**. An AI cannot easily
+be let loose in Virtuoso: it runs on a locked-down university machine, it is
+licensed, and it is built for people with a mouse. So this project built a
+stand-in, called **virtmock**: a program that
+
+* reads the same kind of kit files Virtuoso reads (layers, rules, ready-made
+  logic gates);
+* gives an AI a set of "tools" (draw a rectangle here, place this gate there,
+  check my work) through a standard connection called an MCP server;
+* checks what the AI drew, with the same kinds of checks the real tools run;
+* lets you watch and edit in a web page, and lets you mark regions as
+  forbidden or untouchable to see whether the AI copes.
+
+## 2. Where it stands
+
+**Works today, on a free practice kit (FreePDK45):** the whole chain, from a
+circuit description to a checked layout; the web page; the checks; 96
+automatic self-tests. Three small experiments with real AI models (Claude
+Sonnet and Haiku) succeeded: connect two gates, connect them around a
+forbidden region, and draw a transistor-level inverter from bare rectangles.
+
+**Not yet shown:** that virtmock gives the same answers as the real tools *on
+your university's kit*. That needs files from the university machine, and
+permission to take them (they are under a confidentiality agreement).
+Everything still open is in one list: `virtmock/docs/BACKLOG.md`.
+
+**Honest limits.** virtmock checks the rules that are in the kit's
+"technology file". The factory's complete, official rule set lives in other
+files that only the real checking program (Calibre) can run. So virtmock is a
+faithful practice ground, not a replacement for the final check. On the
+practice kit it was compared against an independent rule set and agreed.
+
+## 3. What you are being asked to do, in plain words
+
+There are four open requests to you. None is urgent; the project keeps
+working on the practice kit without them. Their point is to make virtmock
+match *your* real kit.
+
+| # | request | in plain words | time | what it unlocks |
+|---|---|---|---|---|
+| 1 | "find the rule-deck path" | In Virtuoso, open the checking window and copy down the file name shown under "Rules". | 10 min | lets the collection script find the official rule files |
+| 2 | "NDA clearance, then export" | Get a yes from whoever manages the confidentiality agreement; then copy the kit files to your PC. | an email, then 30 min | virtmock can load your real kit at all |
+| 3 | "reference layouts with Calibre reports" | Let the real checker examine three small layouts and save its verdicts as text files. | 1 to 2 hours | the only proof that virtmock agrees with the real tools |
+| 4 | "stream out the custom via cells" | Save the small connector shapes from Virtuoso into a file. | 15 min | the special connectors become usable; optional |
+
+The exact clicks and commands for all four, and for every file involved, are
+in **`FILES_TO_COLLECT.md`**. Start there. Its section 4 gives the order.
+
+Two rules that override everything else:
+
+* **No kit file leaves the university machine before you have the yes.**
+* **Kit files never go into an online chat.** They go to your own PC only.
+
+## 4. How to continue with a new model
+
+**Which kind of AI session to use**
+
+* Work that touches the **real kit files** must happen on **your PC**, with an
+  AI that runs there and reads files locally (for example Claude Code started
+  inside WSL, in the unpacked kit folder). Never paste or upload kit files
+  into a chat in the browser.
+* Work on the **practice kit only** (new features, experiments with agents,
+  documentation) can happen anywhere, including an online chat with the zip
+  attached.
+
+**What to give it:** the zip `COMPLETE_MOCK_ENVIRONMENT_RESTART_KIT.zip`
+(always the newest one), unpacked.
+
+**What to type first** (copy this as it is):
+
+> Read `FOR_FUTURE_MODELS.md` in this folder first and follow it. Then tell
+> me, in plain language and in five sentences or fewer, what state the
+> project is in and what you suggest doing next. I am not a chip designer:
+> explain every term you use, give me exact commands to copy, and do not ask
+> me to decide technical questions you can decide yourself.
+
+**At the end of each session ask for:** "Run the tests, commit, update the
+documents, and give me the new zip." Keep the newest zip; older ones are
+only backups.
+
+## 5. How to tell whether a model is doing a good job
+
+You cannot check the chip-design content, but you can check behaviour.
+
+Good signs:
+
+* It tells you what it **verified** (ran, saw the result) separately from
+  what it **assumes**.
+* It reports the test result as a line like `96 passed` and the number does
+  not go down from one session to the next.
+* Before larger work it writes its plan into `virtmock/WORK_IN_PROGRESS.md`,
+  and at the end it hands you a zip.
+* When something does not work it says so, and says what it tried.
+* It reminds you of the open requests in section 3.
+
+Warning signs. If you see one, paste the quoted sentence back to it:
+
+* It says something is "done" or "verified" without showing a result.
+  → "Show me the command you ran and its output."
+* The number of passing tests drops, or tests were "skipped" or "removed".
+  → "Why did the test count change? Restore the tests."
+* It asks you to upload kit files, or copies kit names or values into its
+  answers or into documents inside `virtmock/`.
+  → "Stop. Re-read the rules about the private kit in FOR_FUTURE_MODELS.md."
+* It wants to rewrite large parts "to clean up".
+  → "Do not rewrite. Make the smallest change that solves the problem."
+* It asks you a technical question you cannot answer.
+  → "Decide it yourself, tell me what you chose and why, in one sentence."
+* An AI reports that it finished a layout task.
+  → "Show me the picture of the layout and the score output." (A model once
+  reported success on a layout whose connections were half missing; only the
+  picture showed it. The check that missed it has been fixed since.)
+
+## 6. What the words mean
+
+**Kit / PDK (process design kit).** The bundle of files a chip factory gives
+to designers: what layers exist, the rules, ready-made parts. Yours is from
+<confidential kit> and confidential. The free practice kit is called FreePDK45.
+
+**Layer.** A chip is made of stacked patterned sheets: several metals for
+wiring, and layers that form the transistors. A layout is a set of shapes,
+each on one layer.
+
+**Layout.** The drawing of the shapes. **Schematic / netlist.** The circuit
+diagram, or its text form: which parts exist and what is connected to what.
+
+**Technology file (`.tf`).** The kit's text file for Virtuoso: layers, rules,
+connectors. The most important file for this project.
+
+**Design rules.** The factory's limits: a wire at least this wide, two wires
+at least this far apart, and so on.
+
+**DRC (design rule check).** The automatic check that a layout obeys the
+design rules. Result: a list of violations with their places.
+
+**LVS (layout versus schematic).** The automatic check that the drawn layout
+really is the intended circuit: the same parts, connected the same way.
+
+**Rule deck.** The factory's official, complete rule file for the checking
+program. **Sign-off** means the final official check with it.
+
+**Calibre.** The checking program (from Siemens) your university uses for the
+official DRC and LVS. **Virtuoso.** Cadence's program for drawing schematics
+and layouts. **CIW.** Virtuoso's small main window with the menus File,
+Tools, Options and a text log.
+
+**GDS, "stream".** The standard exchange file for layouts. "Stream out" means
+"save a layout as a GDS file". **Layer map.** The table that translates
+Virtuoso's layer names into the numbers used in GDS.
+
+**Standard cells.** Ready-made small circuits (logic gates, flip-flops) of
+equal height that are placed in rows. **LEF.** A text file with each cell's
+outline and connection points. **Liberty (`.lib`).** A text file saying what
+each cell does. **CDL.** A netlist format; the cell library's CDL lists the
+transistors inside each cell.
+
+**Via.** A small plug connecting one metal layer to the next. "Standard" vias
+are fully described in the technology file; "custom" vias are stored as tiny
+layouts inside Virtuoso.
+
+**Full custom.** Drawing a circuit from individual shapes, transistor by
+transistor, instead of placing ready-made cells. Freer and harder.
+
+**Keep-out / locked region.** An area of the layout you mark as forbidden
+(nothing may be drawn there) or untouchable (what is there may not change).
+This is how obstacles for the AI are made.
+
+**Well tap, filler, antenna cell.** Cells with no logic that a real layout
+still needs (electrical grounding, gap filling, protection during
+manufacturing).
+
+**SPICE / simulation.** Calculating how a circuit behaves electrically.
+virtmock can do it on the practice kit; on your kit it would need the
+confidential transistor models, which the project does not export.
+
+**Verilog.** A text language for describing digital circuits. **Synthesis.**
+Translating Verilog into a circuit made of the kit's cells.
+
+**MCP server.** A standard way to give an AI model a set of tools. virtmock
+is one: its tools are "draw", "place", "check" and so on. **Agent.** An AI
+model that works by calling such tools step by step.
+
+**SKILL.** The scripting language built into Virtuoso; files end in `.il`.
+
+**VM (here: the university machine).** The university computer where Virtuoso and
+the kit live. You reach it only by copy and paste. **The file-transfer helper.** Your helper
+script that turns files into pasteable text and back. **WSL.** Linux running
+inside Windows on your PC; where virtmock is developed and run.
+
+**NDA.** The confidentiality agreement covering the kit.
+
+**git, commit.** The history of all changes to the project, kept inside the
+folder. A commit is one saved step with a note. **zip.** How the whole project,
+history included, is handed to you after each session.
+
+**Tests ("96 passed").** Small automatic checks that virtmock still works.
+They are run before every hand-over. The count should only go up.
+
+**`pdk.toml`.** The settings file that tells virtmock where a kit's files are
+and what its layers are called. One exists for the practice kit; a
+half-filled one for your kit is in `kit_data/`.
+
+**`virtmock doctor`.** A command that examines a kit's settings and says, in
+sentences, what is missing and how to fix it.
+
+## 7. Which document is for whom
+
+| document | for | what it is |
+|---|---|---|
+| `OWNER_GUIDE.md` | you | this file |
+| `FILES_TO_COLLECT.md` | you | every file and fact to get from the university machine, step by step |
+| `REMINDERS.md` | you and the model | the four open requests, kept short |
+| `FOR_FUTURE_MODELS.md` | the model | rules, checklists, how to work and how to supervise other models |
+| `START_HERE.md` | the model | state of the project and the constraints of your setup |
+| `KIT_SUMMARY.md` | the model | the collection script and what is known about your kit |
+| `virtmock/docs/BACKLOG.md` | the model | everything left to do, with steps |
+| `virtmock/HANDOFF.md`, `RESTART_GUIDE.md`, `README.md` | the model | technical state, setup, usage |
+| `virtmock/WORK_IN_PROGRESS.md` | the model | what is being worked on right now |
+
+## 8. Questions you may have
+
+**Do I have to do the four requests?** No. Without them the project stays a
+working practice environment on the free kit. They are needed only for "the
+exact same rules as my real environment".
+
+**What if the collection script fails?** Use `FILES_TO_COLLECT.md`; it
+assumes the script does not exist.
+
+**Can I break anything on the university machine by following these steps?**
+The steps only read files and save copies into your own folder. Drawing the
+practice layout happens in a library of your own. Nothing in the kit is
+changed.
+
+**What does "finished" look like?** `virtmock doctor` reports no failures for
+your kit, the comparison reports for the three reference layouts say AGREE
+(or every difference is explained), and an AI can be given a layout task on
+your kit and its result checked. The steps are part A of the backlog.
+
+**What should I ask a model to work on while I wait for permission?** Part B
+of the backlog: longer AI experiments on the practice kit, and a tool that
+draws transistors so the AI needs fewer steps.
