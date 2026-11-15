@@ -52,8 +52,30 @@ Known differences from a real Virtuoso session:
 
 * **Not cross-checked against Cadence tools.** No licence was available, so
   agreement with Virtuoso DRD, Assura, PVS or Calibre on the same layout is
-  untested. The per-rule tests in `tests/test_drc.py` check the intended
-  geometry only.
+  untested.
+* **Cross-checked against an independent open deck, in part.**
+  `tests/test_crosscheck_deck.py` gives identical shapes to the tech-file
+  rules and to the FreePDK45 KLayout deck (written by others from the kit's
+  rule manual) and compares the verdicts case by case:
+
+  | constraint kind | deck rule used | result |
+  |---|---|---|
+  | `minWidth`, `minSpacing` | METAL1.1, METAL1.2 | agree |
+  | `minOppExtension` | METAL1.4, enclosure on two opposite sides | agree on 8 cases |
+  | `minExtensionDistance` | POLY.4, active past gate | agree on 4 cases |
+  | `spacingTables minSpacing` (width, length) | METAL1.5, wide metal | agree when both shapes are wide; a wide shape next to a narrow one is flagged by the tech-file table (as in LEF) and not by the deck |
+  | `antennaModels` `areaRatio` | METAL1_ANTENNA 300:1 | agree on a single-layer case; the deck connects all layers at once, virtmock per process step |
+  | `viaSpacing` with `numCuts`, `minStubInfluenceSpacing`, two-layer `minSameNetSpacing`, cumulative and diffusion antenna ratios | none: no open kit file found that states such a rule | synthetic tests only |
+
+  Caveats: both sides use KLayout's geometry kernel, so this checks the
+  interpretation of the rules, not the kernel. The deck's authors mark its
+  two-sided via-enclosure rules as unreliable in a comment. At exactly the
+  limit the deck's wide-metal rule flags a legal spacing, because its width
+  classification moves edges by half a database unit.
+* **A real finding from that deck:** FreePDK45 requires metal1 to enclose
+  via1 by 35 nm on two opposite sides. The tech file has no such constraint,
+  so a layout can pass every tech-file rule and still break it. The deck is
+  therefore run as a second rule source (next section).
 * **Tech file rules are not the sign-off deck.** A foundry's Calibre / PVS /
   Assura deck has conditional rules, derived layers, density windows and
   antenna checks that never appear in the `.tf`. Those decks are written in
@@ -71,6 +93,29 @@ Known differences from a real Virtuoso session:
   on its own) are counted separately as `library_internal` and do not make a
   design dirty.
 
+## Rule decks
+
+`pdk.toml [[drc.decks]]` lists decks that `run_drc` runs in addition to the
+tech-file rules. Only decks for KLayout's DRC engine are supported (an open
+language); Calibre, PVS and Assura decks are not. Deck violations appear in
+the same report with the deck name as prefix (`FreePDK45:METAL1.4`) and,
+unless `counts = false`, make the design not clean. Violations that the
+placed cells produce on their own are counted as `library_internal`. The
+`klayout` program must be installed; if it is not, the report's `decks`
+entry says so and only the tech-file rules decide.
+
+## Vias
+
+* Standard vias (`standardViaDefs`) are generated from their parameters.
+* Fixed-geometry vias are `customViaDefs` of the tech file and `VIA` blocks
+  of the LEF. A custom via only names a Virtuoso cellview, so it is placeable
+  only if its shapes are supplied: a `[custom_vias.<name>]` table in
+  `pdk.toml` (`shapes = [...]` or `lef_via = "..."`), a LEF via of the same
+  name, or a cell of that name in a GDS file of the PDK. `pdk_via_defs` shows
+  which are placeable. For FreePDK45 the 27 LEF vias are placeable; the 14
+  custom vias point at cells of the NCSU OpenAccess library, which is not
+  among the open files used here.
+
 ## LVS
 
 * `level="cell"` (default; used by `design_status`): library cells are black
@@ -78,9 +123,14 @@ Known differences from a real Virtuoso session:
   compared net by net; it reports opens, shorts, missing or extra instances,
   wrong masters, missing port labels and routing that touches a cell's
   internal (non-pin) metal.
-* `level="transistor"`: only MOS devices are compared; diodes, resistors and
-  other elements in the cell netlists are counted in
-  `schematic_elements_not_compared` and otherwise ignored. MOS devices are recognised from poly over active
+* `level="transistor"`: MOS devices always; resistors, diodes and capacitors
+  when `[[lvs.devices.resistor]]`, `[[lvs.devices.diode]]` or
+  `[[lvs.devices.capacitor]]` describe how to recognise them (region
+  expressions over layers, see `lvs_devices.py`). Element kinds without such
+  a rule are counted in `schematic_elements_not_compared` and left out of
+  the comparison. Bipolars and inductors are not handled. Tested on the open
+  library's antenna-diode cell and on a hand-drawn poly resistor; the
+  capacitor path is untested. MOS devices are recognised from poly over active
   (n/p by implant and n-well, as configured in `[lvs.devices]`), a netlist is
   extracted over contact and the metal stack, and it is compared with the
   schematic expanded to transistors (W and L included). Hand-drawn

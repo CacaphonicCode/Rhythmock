@@ -29,6 +29,15 @@ Things to set for a new kit:
 * `[routing]`: layers for the helper router (bottom first), pin layer, track offset.
 * `[lvs.devices]`: layer roles and model names for transistor-level LVS and
   the antenna check. A role may be one layer name or a list of layers.
+* `[[lvs.devices.resistor]]`, `[[lvs.devices.diode]]`, `[[lvs.devices.capacitor]]`:
+  how to recognise non-MOS devices in the layout (see the header of
+  `src/virtmock/lvs_devices.py` for the keys and the region-expression syntax).
+* `[[drc.decks]]`: KLayout rule decks to run besides the tech-file rules
+  (`file`, `name`, the deck's input and report variable names, `counts`).
+* `[custom_vias.<name>]`: shapes for a `customViaDef` (`shapes = [["layer",
+  [x1, y1, x2, y2]], ...]`, or `lef_via = "<LEF via name>"`, or `cell = "<GDS
+  cell name>"`). Without one of these, or a GDS/LEF via of the same name, a
+  custom via cannot be placed.
 * `[spice]`: simulator command, model files (`models` are `.include`d,
   `model_libs` are `.lib file section` pairs), supply voltage, temperature,
   `compat` (ngspice `ngbehavior`, e.g. `"hs"` for HSPICE-style model files).

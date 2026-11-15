@@ -16,9 +16,9 @@ A mock Python environment that
    only with standard cells;
 6. ships as one zip from which a new agent can continue.
 
-## State (v0.3.0): all of the above works
+## State (v0.4.0): all of the above works
 
-Verified by `pytest` (54 tests; v0.3.0 was run on Python 3.13 only, v0.2.0 also on 3.10) and by running the flow on the examples:
+Verified by `pytest` (65 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:
 
 | design | cells | transistors | result of `virtmock flow` |
 |---|---|---|---|
@@ -29,6 +29,35 @@ Verified by `pytest` (54 tests; v0.3.0 was run on Python 3.13 only, v0.2.0 also 
 
 Transistor-level LVS matches on all of them. The MCP server was exercised
 with the official Python client over stdio with SDK 2.3.0 and 1.30.0.
+
+Added in v0.4.0 (answering "can you verify it, and can you fix vias and LVS"):
+
+* **Rule decks** (`deck.py`, `pdk.toml [[drc.decks]]`): KLayout decks run
+  through the `klayout` program and merged into `run_drc`. The FreePDK45 deck
+  from OpenROAD is bundled. It exposed that the helper router's pin vias had
+  no metal1 enclosure, a rule the tech file does not contain.
+* **Router**: pin vias now get the enclosure of the via definition, from the
+  pin shape itself or from an added pad if that breaks nothing
+  (`route._access_candidates.landing`). All four examples are clean against
+  the tech file and the deck.
+* **Cross-check tests** (`tests/test_crosscheck_deck.py`): same shapes to the
+  tech-file rules and to the deck. Results and caveats are tabulated in
+  `docs/LIMITATIONS.md`. Three kinds have no counterpart in any open file
+  found: `viaSpacing` with `numCuts`, `minStubInfluenceSpacing`, two-layer
+  `minSameNetSpacing`.
+* **Web UI driven in a real browser** (`tests/test_ui_browser.py`, Playwright
+  with the installed Chrome): mouse selection, drawing, constraints, object
+  list, zoom, the tool console, undo, live update from an agent's edit.
+* **Fixed-geometry vias**: `customViaDefs` are placeable once their shapes are
+  supplied (`Pdk.custom_via_shapes` lists the sources); LEF `VIA` blocks are
+  parsed and placeable.
+* **Devices beyond MOS** in schematic, import, simulation netlists and
+  transistor-level LVS: resistors, diodes, capacitors, recognised through
+  region expressions in `[[lvs.devices.*]]`. The LVS reference netlist is now
+  built directly as a KLayout netlist (`lvs_devices.reference_netlist`).
+* Open kits looked at for reference rules: FreePDK45 (bundled). ASAP7 ships
+  only a binary `tech.db`. FreePDK15 has an ASCII tech file but sits behind
+  NCSU's licence form; the user could download it.
 
 Added in v0.3.0 (second session, working from the user's restart kit):
 
@@ -126,6 +155,7 @@ Not done / not verified:
 | `layout.py` | `Layout`: objects, editing with constraint guards, undo, KLayout build, per-layer regions, pin geometry, JSON and GDS |
 | `drc.py` | rule interpretation (`_check_rule`), library-internal separation, off-grid, report |
 | `lvs.py` | cell-level LVS on the metal/via stack |
+| `deck.py` | runs KLayout rule decks and turns their reports into violations |
 | `antenna.py` | antenna ratio check from `antennaModels` |
 | `spice.py` | netlists for simulation, stimuli, ngspice runner, logic sampling |
 | `tools.py` | the tool list shared by `server.py` and `ui.py` |
@@ -149,10 +179,14 @@ name to `SUPPORTED`, add a case to `tests/test_drc.py` using `mini.tf`.
 
 Real-kit items (see the restart kit's `START_HERE.md` and `kit_data/<confidential kit>_pdk.toml.template`):
 
-* The kit has `customViaDefs`. They are parsed (`TechFile.custom_via_defs`)
-  but cannot be placed as via objects, since their geometry lives in OpenAccess cells.
-* A kit's cell netlists can contain diodes and resistors; transistor LVS
-  ignores them, and schematic import refuses `R`/`D` elements.
+* The kit has `customViaDefs`. They become placeable once the user streams
+  those via cells out of the Virtuoso technology library (GDS) or their shapes
+  are written into `[custom_vias]`; a kit without a technology LEF has nothing else to take them from.
+* A kit's cell netlists can contain diodes and resistors. They are compared
+  in transistor LVS once `[[lvs.devices.diode]]` / `[[lvs.devices.resistor]]`
+  say which layers form them; that needs the real layer names.
+* Sign-off decks written for Calibre cannot be run here. A
+  KLayout deck for the kit, if one exists or is written, can be.
 * Where a kit library has well-tap cells, `[lvs.devices] bulk = "extract"` is the
   right setting there; that path has never been exercised.
 * Parasitic extraction for simulation (even area-based capacitance) is not started.

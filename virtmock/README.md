@@ -26,15 +26,20 @@ Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS shou
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 54 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+    pytest                     # 65 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
 instead if present), `mcp` (server SDK, 1.x or 2.x), `tomli` (Python 3.10 only).
 
-Optional, for the simulation tools: the `ngspice` program on `PATH`
-(`sudo apt install ngspice` on Debian, Ubuntu and WSL; `brew install ngspice` on macOS).
-Without it everything else works and the simulation tests are skipped.
+Optional external programs (`sudo apt install ngspice klayout` on Debian,
+Ubuntu and WSL); without them the rest works and the related tests are skipped:
+
+| program | used for |
+|---|---|
+| `ngspice` | the simulation tools |
+| `klayout` (the application) | running rule decks as a second rule source in `run_drc` |
+| Chrome or Chromium + `pip install playwright` | `tests/test_ui_browser.py`, which drives the web UI in a real browser |
 
 ## Quick start
 
@@ -208,9 +213,21 @@ repeatable, which an LLM cannot promise. Agents can still edit the schematic
 (`schematic_edit`) or build one from scratch, including primitive transistors
 for full-custom work.
 
+## Rule decks
+
+A tech file holds only part of a kit's rules. `pdk.toml [[drc.decks]]` adds
+decks written for KLayout's DRC engine as a second rule source: `run_drc`
+runs them through the `klayout` program and merges their violations into the
+same report (`FreePDK45:METAL1.4`, ...). The bundled FreePDK45 deck was
+written independently from the kit's rule manual; it is what showed that the
+tech file lacks the kit's via-enclosure rule. Calibre, PVS and Assura decks
+cannot be run.
+
 ## How faithful is the DRC?
 
-Read `docs/LIMITATIONS.md` before relying on it. In short: rule values and
+Read `docs/LIMITATIONS.md` before relying on it; it has a table of which
+rule kinds were cross-checked against the independent deck and which were
+not. In short: rule values and
 layers come straight from the constraint groups of the Virtuoso `.tf`, each
 rule type has a documented geometric interpretation, and rules that are not
 understood are listed in every report under `unsupported_rules`. It has not

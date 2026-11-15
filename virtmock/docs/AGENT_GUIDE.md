@@ -47,6 +47,10 @@ present you may use them and then repair what they report as failed.
 
 ## Reading the reports
 
+* Rules named `<deck>:<rule>` (for example `FreePDK45:METAL1.4`) come from a
+  rule deck and carry a `description` instead of `required` / `measured`.
+* `pdk_via_defs` lists standard vias (parameterised) and fixed-geometry vias;
+  place either with `{"type":"via","viadef":NAME,"x":..,"y":..}`.
 * DRC `violations[]`: `rule` (for example `minSpacing(metal2)`), `required`,
   `measured`, `bbox`. `library_internal` counts violations that already exist
   inside untouched library cells; they are not yours to fix.
