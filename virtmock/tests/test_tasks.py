@@ -24,7 +24,7 @@ INVERTER = [
 
 def test_task_files():
     names = [t["name"] for t in tasks.list_tasks()]
-    assert names == sorted(names) and len(names) == 5 and [t["level"] for t in tasks.list_tasks()] == [1, 2, 3, 4, 5]
+    assert names == sorted(names) and len(names) == 6 and [t["level"] for t in tasks.list_tasks()] == [1, 2, 2, 3, 4, 5]
     with pytest.raises(ApiError, match="not found"):
         tasks.load_task("no_such_task")
 

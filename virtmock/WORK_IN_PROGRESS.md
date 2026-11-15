@@ -90,6 +90,12 @@ reported it. That is a hole in the checker, not a mistake to blame on the agent.
 * [x] G8 `nets_ok: null` in transistor-level status; `virtmock lvs` (CLI) used cell level for a
       transistor schematic. -> drop the null keys; CLI picks the level like `design_status`.
 
+## Run 3 (step 5, in progress)
+
+New small task `tasks/t1b_connect_two_cells_obstacle.json`: task 1 plus a keep-out on metal1/metal2 between
+the two pins. Agent: Haiku, medium effort, cap about 60 calls, workspace `/tmp/agent_ws1b`. Purpose: see the
+obstacle messages through an agent's eyes and whether the fixes carry a weaker model. Findings will be H1, H2, ...
+
 ## Log
 
 (newest first; one line per step with the commit that contains it)
