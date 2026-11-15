@@ -7,15 +7,45 @@ moves to `HANDOFF.md` (state) and the git history (what and why).
 
 Order of reading for a newcomer: `RESTART_GUIDE.md`, `HANDOFF.md`, this file.
 
-## Status: nothing is half-finished (2026-11-15, v0.6.0)
+## Current goal (started 2026-11-15, after v0.6.0): make every remaining task finishable by a less capable model
 
-The goal below (first runs of real AI agents against the MCP server) is **complete**: all six steps are
-ticked, the tests pass (89), everything is committed. The summary is in `HANDOFF.md`, section "Agent runs".
-This file is kept as the record of how the runs were done and as the template for the next goal:
-write the goal and plan here first, tick as you go, move the result to `HANDOFF.md` at the end.
+**Why.** The owner asked that all remaining tasks be brought to a state from which a weaker model
+(they named Opus 5.5) can finish them. Most of what is left cannot be completed in the development
+sandbox (it needs the owner's real kit, Virtuoso, Calibre, Windows, or many agent tokens). So the job is:
+do the parts that need design judgement **now**, as tested tools, and leave only steps that are
+"run this command, read this report, apply the fix it names".
 
-Sensible next goals (none started): an agent run on a larger task (t2-t4); a run through a native MCP
-client; the real-kit items listed in `HANDOFF.md` under "Things worth doing next".
+**What "finishable" means here.** Each remaining task has an entry in `docs/BACKLOG.md` with: the
+state today, the exact steps, the files to touch, a test that says when it is done, and the known traps.
+Where a task needs judgement (how to compare against Calibre, how to tell what a kit is missing), a
+command does the judging and prints the next action.
+
+**Plan** (tick when committed; each step is its own commit):
+
+1. [ ] `docs/BACKLOG.md`: one list of everything that is left, replacing the outdated
+       "Things worth doing next" in `HANDOFF.md` (several of its entries are already done).
+2. [ ] `virtmock doctor`: checks a kit (`pdk.toml`) and prints what is missing or unsupported and
+       what to do about each point. Makes bringing up the real kit a checklist.
+3. [ ] `virtmock via-cells`: lists the custom vias that have no geometry and writes the SKILL script
+       and the instructions to export them from Virtuoso (the owner's open item 4).
+4. [ ] `virtmock compare-drc`: reads a Calibre ASCII DRC results file and compares it with virtmock's
+       DRC of the same GDS, by location (the owner's open item 3: proof against the real tools).
+5. [ ] `virtmock task prepare-run`: sets up directory, wrapper and prompt for an agent run the way the
+       three runs of 2026-11-15 were done, so the larger tasks can be run without re-inventing it.
+6. [ ] `bulk = "extract"` (well taps in transistor LVS) has never been exercised: test it on the
+       full-custom inverter with taps, fix what breaks, or write down exactly what is missing.
+7. [ ] Update HANDOFF/RESTART_GUIDE/README, the wrapper kit's documents and REMINDERS; version 0.7.0;
+       zip; verify from a clean extract; send.
+
+Not planned as code now, only as specifications in the backlog: transistor generator (`add_mos`),
+DEF import/export, router improvements, further rule kinds, the `--nda-ok` deck fix in
+`kit_summary.py` (waits for the deck path and NDA clearance; the owner said not to touch that script
+before then).
+
+**If you pick this up half-way:** `git log` shows which steps are committed. A step that is not
+ticked here and has no commit has not been started, whatever files you find; run `git status` and
+`python -m pytest -q` first. Do not commit after a piped test command (`pytest | tail && git commit`
+hides a failure).
 
 ## Finished goal (2026-11-15): first runs of a real AI agent against the MCP server
 
@@ -117,6 +147,7 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: new goal written down (see top). Nothing of it started.
 * 2026-11-15: step 6 done: HANDOFF.md ("Agent runs"), README, AGENT_GUIDE, RESTART_GUIDE updated, v0.6.0.
 * 2026-11-15: run 3 (Haiku, obstacle task t1b) done=true; H1-H7 fixed; 89 tests pass. Next: step 6
   (HANDOFF/README/AGENT_GUIDE, version 0.6.0, zip).
