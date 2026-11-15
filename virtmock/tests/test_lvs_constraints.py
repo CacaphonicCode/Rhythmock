@@ -31,7 +31,8 @@ def test_open_then_match_then_short(pdk):
     label_all(l)
     r = run_lvs(l, s)
     assert r["match"] and r["nets_ok"] == r["nets_total"] == 5
-    assert run_drc(l)["clean"]
+    r = run_drc(l)
+    assert r["clean"], (r["summary"], r["violations"][:3])
     l.add({"type": "rect", "layer": "metal1", "bbox": [0.1, 0.56, 0.3, 0.63]})    # a shorted to n1
     r = run_lvs(l, s)
     assert [e["nets"] for e in r["errors"] if e["type"] == "short"] == [["a", "n1"]]
@@ -105,7 +106,8 @@ def test_locked_region(pdk):
     with pytest.raises(LayoutError, match="locked"):
         l.modify(far, bbox=[1.5, 0, 6, 0.1])            # moving something into the region
     l.delete([far])                                      # outside: allowed
-    assert run_drc(l)["clean"]
+    r = run_drc(l)
+    assert r["clean"], (r["summary"], r["violations"][:3])
     # a change that bypasses the editor (e.g. edited JSON) is still caught by DRC
     l.objects[keep]["bbox"] = [0, 0, 1, 0.3]
     l._touch()
@@ -152,10 +154,10 @@ def test_custom_via(pdk, tmp_path):
  )''' + tf[k:]
     (tmp_path / "FreePDK45.tf").write_text(tf)
     lay = kdb.Layout()
-    lay.dbu = 0.001
-    c = lay.create_cell("big12_cell")                    # 2 x 1 cuts with generous metal
-    for (l, dt), box in (((11, 0), (-150, -70, 150, 70)), ((13, 0), (-150, -70, 150, 70)),
-                         ((12, 0), (-105, -33, -40, 32)), ((12, 0), (40, -33, 105, 32))):
+    lay.dbu = 0.0005
+    c = lay.create_cell("big12_cell")                    # 2 x 1 cuts with generous metal (units of 0.5 nm)
+    for (l, dt), box in (((11, 0), (-300, -140, 300, 140)), ((13, 0), (-300, -140, 300, 140)),
+                         ((12, 0), (-210, -65, -80, 65)), ((12, 0), (80, -65, 210, 65))):
         c.shapes(lay.layer(l, dt)).insert(kdb.Box(*box))
     lay.write(str(tmp_path / "vias.gds"))
     toml = "\n".join(l for l in (tmp_path / "pdk.toml").read_text().splitlines()
@@ -175,7 +177,8 @@ shapes = [["metal2", [-0.07, -0.07, 0.07, 0.07]], ["via2", [-0.035, -0.035, 0.03
     l.add({"type": "via", "viadef": "TAB23", "x": 1.0, "y": 1.0})
     regs = l.regions()
     assert regs["via1"].count() == 2 and regs["metal1"].bbox() == kdb.Box(1860, 1700, 2140, 2300)   # rotated, dbu 0.5 nm
-    assert run_drc(l)["clean"]
+    r = run_drc(l)
+    assert r["clean"], (r["summary"], r["violations"][:3])
     ex = Extracted(l)                                    # metal1 -> metal3 through both custom vias
     assert ex.probe("metal1", 2000, 2000) == ex.probe("metal3", 2000, 2000) is not None
     with pytest.raises(LayoutError, match="Stream that cell out"):
