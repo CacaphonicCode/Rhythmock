@@ -117,7 +117,12 @@ class Pdk:
         return {p.name: p.use for p in m.pins.values() if p.use in ("POWER", "GROUND")} if m else {}
 
     def metal_stack(self) -> list[tuple[str, str, str]]:
-        """(lower, cut, upper) triples derived from standardViaDefs, metal-to-metal only."""
+        """(lower, cut, upper) triples derived from the via definitions, metal-to-metal only."""
+        if "_metal_stack" not in self.__dict__:
+            self.__dict__["_metal_stack"] = self._metal_stack()
+        return list(self.__dict__["_metal_stack"])
+
+    def _metal_stack(self) -> list[tuple[str, str, str]]:
         fn = self.tech.functions
         seen, out = set(), []
         for vd in self.tech.via_defs.values():

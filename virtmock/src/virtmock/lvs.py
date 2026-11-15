@@ -214,19 +214,33 @@ def run_lvs(layout: Layout, sch: Schematic) -> dict:
 
     # routing that lands on internal (non-pin) nodes of a cell
     top_regs = layout.regions(top_only=True)
+    pairs = connectivity_pairs(layout)
+    anon_all: dict[str, kdb.Region] = defaultdict(kdb.Region)
+    boxes = []
     for o in layout.instances():
         tr = layout.trans(o)
-        for lay, anon in _anon_islands(layout, o["master"]).items():
-            anon_t = anon.transformed(tr)
-            for other in ex.layers:
-                if other == lay or (lay, other) in connectivity_pairs(layout) or (other, lay) in connectivity_pairs(layout):
-                    hit = top_regs.get(other, kdb.Region()) & anon_t if other != lay else \
-                        top_regs.get(lay, kdb.Region()).interacting(anon_t)
-                    for p in hit.each():
-                        b = p.bbox()
-                        errors.append({"type": "short_to_cell_internal_node", "instance": o["name"],
-                                       "cell_layer": lay, "routing_layer": other,
-                                       "bbox": [layout._u(b.left), layout._u(b.bottom), layout._u(b.right), layout._u(b.top)]})
+        islands = _anon_islands(layout, o["master"])
+        if islands:
+            boxes.append((o["name"], kdb.Box(*[layout._d(v) for v in layout.object_bbox(o)])))
+        for lay, anon in islands.items():
+            anon_all[lay].insert(anon.transformed(tr))
+    for lay, anon in anon_all.items():
+        for other in ex.layers:
+            top_r = top_regs.get(other)
+            if top_r is None:
+                continue
+            if other == lay:
+                hit = top_r.interacting(anon)           # same layer: touching is a connection
+            elif (lay, other) in pairs or (other, lay) in pairs:
+                hit = top_r & anon                      # a cut or the layer it connects to, on top of the node
+            else:
+                continue
+            for p in hit.each():
+                b = p.bbox()
+                inst = next((n for n, bb in boxes if bb.touches(b)), "?")
+                errors.append({"type": "short_to_cell_internal_node", "instance": inst,
+                               "cell_layer": lay, "routing_layer": other,
+                               "bbox": [layout._u(b.left), layout._u(b.bottom), layout._u(b.right), layout._u(b.top)]})
 
     summary: dict[str, int] = defaultdict(int)
     for e in errors:
