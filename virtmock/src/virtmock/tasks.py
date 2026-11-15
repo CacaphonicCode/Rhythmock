@@ -95,3 +95,97 @@ def setup(S: Session, ref: str, design: str | None = None) -> dict:
             "server_command": f"virtmock-mcp --workspace {S.ws} {flags}".strip(),
             "status": {k: v for k, v in S.design_status(design).items() if k in ("done", "unplaced_instances", "n_objects")},
             "constraints": len(S.lay(design).constraints)}
+
+
+# ------------------------------------------------------------------------------------------------
+# An agent run without a native MCP client: directory, wrapper, prompt (how the runs of 2026-11-15 were made)
+
+_PROMPT = """You are helping to test a piece of software: a mock chip-layout environment (a stand-in for Cadence Virtuoso) that an AI agent operates through tools. Your job is to do one layout task with those tools and then report honestly where the software (tool descriptions, error messages, tool results) was confusing, misleading or broken. The software is what is being tested, not you.
+
+Working directory: {dir}  (cd there first; stay there)
+
+Files there:
+- TASK.md : the task. Read it first.
+- vm      : a small script, the ONLY way you may reach the layout environment:
+    {vm} tools                 -> usage notes of the environment and the list of tools with their parameters
+    {vm} tools NAME            -> full description and parameters of one tool
+    {vm} call NAME '{{"json": "arguments"}}'     -> call a tool (arguments may also be @file.json)
+  Exit status 1 with a message on stderr means the tool reported an error.
+
+Rules:
+1. Use only `{vm}` to learn about and operate the environment. Do NOT read, list or search any files outside {dir} (no source code, no documentation, no workspace files), and do not run the `virtmock` command directly. The point is to find out whether the tools explain themselves well enough.
+2. You may use the shell or python for arithmetic and for writing JSON argument files in the working directory.
+3. Budget: at most about {calls} `{vm} call` invocations. If you are not finished by then, stop and report. Read the usage notes first, look up the rules of the layers you use (pdk_rules with a layer), plan coordinates before drawing, draw several shapes per call, and use the DRC / LVS / constraint answers to correct.
+4. The task is finished when `{vm} call design_status '{{"design": "{design}"}}'` reports "done": true.
+
+When you stop, reply with a report in exactly this form (plain text, concise):
+
+RESULT: done=true/false, number of {vm} call invocations used (approximate is fine)
+WHAT I DID: 3-10 lines, the approach and the final geometry you drew
+PROBLEMS WITH THE SOFTWARE: a numbered list. For each item: the tool, what you sent (briefly), what came back (quote the relevant part of the message), why it was confusing/misleading/wrong, and what would have helped. Include things you had to guess, information you looked for and could not find, results that were too long or too terse, error messages that did not say how to fix the problem, and anything that looked like a bug. If something worked notably well, one line on that at the end is welcome.
+OPEN STATE: if not done, what is still failing (paste the relevant part of design_status and of the last run_drc / run_lvs / constraint_list answer).
+"""
+
+_RUN = """# Agent run: {task}
+
+Prepared by `virtmock task prepare-run`. Design `{design}` in workspace `{ws}`.
+This reproduces how the runs recorded in HANDOFF.md ("Agent runs") were made:
+the agent gets only TASK.md and the `vm` wrapper, i.e. the server's usage notes,
+the tool descriptions and the tool answers.
+
+1. Start the server (leave it running; `--no-auto` hides the automatic placer and
+   router so that the agent has to do the layout itself):
+
+       {server}
+
+2. Start the agent with the text of `PROMPT.md` as its instructions. Use a
+   standard model at moderate effort; the point is to test the software.
+   An agent with native MCP support can be attached to the same server instead
+   (`claude mcp add --transport http virtmock {url}`); then give it TASK.md only.
+3. When it stops, check the result yourself. An agent's "done" is only as good
+   as the checks behind it:
+
+       virtmock --pdk {pdk} --workspace {ws} score {design}
+       virtmock --pdk {pdk} --workspace {ws} render {design}      # then LOOK at the picture
+
+4. Read the agent's "PROBLEMS WITH THE SOFTWARE". For every point decide whether
+   the software misled it. If so: fix the tool text or the code, add a test to
+   `tests/test_agent_feedback.py`, and record the run (model, calls, outcome,
+   fixes) in HANDOFF.md under "Agent runs". Keep `{ws}/activity.jsonl` and the
+   layout under `examples/agent_runs/` if the run taught something.
+   Larger tasks (t2 to t4) need far more calls than t1/t5: raise --calls
+   (try 150 to 300) and expect the run to cost accordingly.
+"""
+
+
+def prepare_run(S: Session, ref: str, out_dir: str | Path, design: str | None = None, port: int = 8765,
+                calls: int = 60) -> dict:
+    """Set the task up and write TASK.md, the `vm` wrapper, PROMPT.md and RUN.md into `out_dir`."""
+    import os
+    import stat
+    res = setup(S, ref, design)
+    design = res["design"]
+    out = Path(out_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    url = f"http://127.0.0.1:{port}/mcp"
+    (out / "TASK.md").write_text((S._dir(design) / "TASK.md").read_text(encoding="utf-8"), encoding="utf-8")
+    windows = os.name == "nt"
+    if windows:
+        (out / "vm.cmd").write_text(
+            "@echo off\r\nrem The only way to reach the layout environment in this experiment.\r\n"
+            'if not "%1"=="tools" if not "%1"=="call" (echo usage: vm tools [NAME] ^| vm call NAME JSON 1>&2 & exit /b 2)\r\n'
+            f"set VIRTMOCK_URL={url}\r\nvirtmock %*\r\n", encoding="utf-8")
+    else:
+        w = out / "vm"
+        w.write_text("#!/bin/sh\n# The only way to reach the layout environment in this experiment.\n"
+                     'case "$1" in tools|call) ;; *) echo "usage: ./vm tools [NAME] | ./vm call NAME \'JSON\'" >&2; exit 2;; esac\n'
+                     f'VIRTMOCK_URL={url} exec virtmock "$@"\n', encoding="utf-8")
+        w.chmod(w.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    vm = "vm" if windows else "./vm"
+    server = (f"virtmock-mcp --pdk {S.pdk.dir} --workspace {S.ws} --no-auto --freeze-constraints "
+              f"--transport streamable-http --port {port}")
+    (out / "PROMPT.md").write_text(_PROMPT.format(dir=out, vm=vm, calls=calls, design=design), encoding="utf-8")
+    (out / "RUN.md").write_text(_RUN.format(task=res.get("task", ref), design=design, ws=S.ws, server=server, url=url,
+                                            pdk=S.pdk.dir), encoding="utf-8")
+    return {"design": design, "dir": str(out), "files": sorted(p.name for p in out.iterdir()),
+            "start_server": server, "then": f"give the agent the text of {out / 'PROMPT.md'}; steps are in RUN.md"}

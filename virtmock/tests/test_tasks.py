@@ -79,3 +79,22 @@ def test_cell_tasks_are_solvable(pdk, tmp_path, name):
     st = S.design_status(name)
     assert st["drc"]["n_constraint_violations"] == 0
     assert st["done"], (st["drc"]["summary"], st["lvs"]["summary"])
+
+
+def test_prepare_run_writes_everything_an_agent_run_needs(tmp_path):
+    """`virtmock task prepare-run`: the set-up of the agent runs recorded in HANDOFF.md, as one command."""
+    import os
+    import subprocess
+    S = Session("pdks/freepdk45", tmp_path / "ws")
+    r = tasks.prepare_run(S, "t1b_connect_two_cells_obstacle", tmp_path / "agent", port=8799, calls=77)
+    d = tmp_path / "agent"
+    wrapper = "vm.cmd" if os.name == "nt" else "vm"
+    assert r["files"] == sorted(["PROMPT.md", "RUN.md", "TASK.md", wrapper])
+    assert "--no-auto --freeze-constraints --transport streamable-http --port 8799" in r["start_server"]
+    prompt = (d / "PROMPT.md").read_text()
+    assert "at most about 77" in prompt and '{"design": "t1b_connect_two_cells_obstacle"}' in prompt and "{" + "vm}" not in prompt
+    assert "keep-out" in (d / "TASK.md").read_text() and "LOOK at the picture" in (d / "RUN.md").read_text()
+    assert not S.design_status("t1b_connect_two_cells_obstacle")["done"]          # the design exists and is open
+    if os.name != "nt":                                                           # the wrapper only passes tools/call
+        p = subprocess.run([str(d / "vm"), "flow"], capture_output=True, text=True)
+        assert p.returncode == 2 and "usage" in p.stderr

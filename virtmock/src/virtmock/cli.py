@@ -76,7 +76,10 @@ def main(argv: list[str] | None = None):
     f.add_argument("--constraints", help="JSON file with region constraints")
     f.add_argument("--stop-after", choices=["synth", "place"], help="leave the rest to an agent")
     tk = sub.add_parser("task", help="graded tasks for agent experiments (see tasks/)")
-    tk.add_argument("action", choices=["list", "setup"])
+    tk.add_argument("action", choices=["list", "setup", "prepare-run"])
+    tk.add_argument("--dir", help="prepare-run: directory for the agent (TASK.md, vm wrapper, PROMPT.md, RUN.md)")
+    tk.add_argument("--port", type=int, default=8765, help="prepare-run: port the server will listen on")
+    tk.add_argument("--calls", type=int, default=60, help="prepare-run: tool-call budget written into the prompt")
     tk.add_argument("task", nargs="?", help="task name or path of a task file")
     tk.add_argument("--design", help="design name to create (default: the task name)")
     sc = sub.add_parser("score", help="outcome and effort of a run on a design (from the activity log)")
@@ -208,7 +211,12 @@ def main(argv: list[str] | None = None):
             else:
                 if not a.task:
                     raise ApiError("give a task name or file")
-                show(tasks.setup(S, a.task, a.design))
+                if a.action == "prepare-run":
+                    if not a.dir:
+                        raise ApiError("prepare-run needs --dir (an empty directory for the agent)")
+                    show(tasks.prepare_run(S, a.task, a.dir, a.design, a.port, a.calls))
+                else:
+                    show(tasks.setup(S, a.task, a.design))
         elif a.cmd == "score":
             show(S.score(a.design, a.source))
         elif a.cmd == "drc":
