@@ -177,3 +177,40 @@ def test_antenna_ratio(xpdk):
     # INV_X1 gate area is (0.415 + 0.63) x 0.05 = 0.05225 um2, so ratio 300 is about 15.7 um2 of metal1
     assert verdict(9.0) == (False, False)
     assert verdict(25.0) == (True, True)
+
+
+def test_randomised_agreement(xpdk):
+    """120 random cases (fixed seed): width, spacing and two-sided via enclosure.
+    Three verdicts per case must coincide: the rule worked out by hand, the tech-file
+    check, and the independent deck."""
+    import random
+    rng = random.Random(45)
+    l = Layout(xpdk)
+    n_ws, n_via = 60, 60
+    expect_w, expect_s, expect_e = [], [], []
+    for k in range(n_ws):                               # two narrow metal1 bars
+        w1, w2 = (rng.choice([0.055, 0.06, 0.065, 0.07, 0.08]) for _ in range(2))
+        gap = rng.choice([0.05, 0.06, 0.0625, 0.065, 0.07, 0.085])
+        length = rng.choice([0.2, 0.5, 1.0])
+        l.add(R("metal1", k, 0, 0, w1, length))
+        l.add(R("metal1", k, w1 + gap, 0, w1 + gap + w2, length))
+        expect_w.append(min(w1, w2) < 0.065)
+        expect_s.append(gap < 0.065)
+    c = 0.065
+    for k in range(n_ws, n_ws + n_via):                 # a via1 cut with random metal1 enclosure per side
+        el, er, eb, et = (rng.choice([0.0, 0.02, 0.035, 0.05]) for _ in range(4))
+        l.add(R("via1", k, 0, 0, c, c))
+        l.add(R("metal1", k, -el, -eb, c + er, c + et))
+        l.add(R("metal2", k, -0.1, -0.1, c + 0.1, c + 0.1))
+        expect_e.append(not ((el >= 0.035 and er >= 0.035) or (eb >= 0.035 and et >= 0.035)))
+    n = n_ws + n_via
+    for tf_rule, deck_rule, expect, cols in (
+            ("minWidth(metal1)", "METAL1.1", expect_w, range(n_ws)),
+            ("minSpacing(metal1)", "METAL1.2", expect_s, range(n_ws)),
+            ("minOppExtension(metal1,via1)", "METAL1.4", expect_e, range(n_ws, n))):
+        got = verdicts(l, tf_rule, deck_rule, n)
+        wrong_tf = [k for k, e in zip(cols, expect) if got[k][0] != e]
+        wrong_deck = [k for k, e in zip(cols, expect) if got[k][1] != e]
+        assert not wrong_tf, (tf_rule, "tech-file check differs from the rule", wrong_tf[:5])
+        assert not wrong_deck, (deck_rule, "deck differs from the rule", wrong_deck[:5])
+    assert 10 < sum(expect_w) < 50 and 10 < sum(expect_s) < 50 and 10 < sum(expect_e) < 55   # a real mix
