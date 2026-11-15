@@ -12,6 +12,9 @@
     virtmock score d                                       # result and number of tool calls of an agent run
     virtmock ui [--port 8800]                              # web UI to watch / edit the workspace
     virtmock mcp [server options]                          # same as virtmock-mcp
+    virtmock --pdk KIT doctor                              # is the kit complete? what to fix (doctor.py)
+    virtmock --pdk KIT compare --gds ref.gds --calibre ref.drc.results   # agreement with the real tool (compare.py)
+    virtmock --pdk KIT via-cells --out DIR                 # script + steps to export custom vias from Virtuoso
     virtmock tools [tool] --url http://127.0.0.1:8765/mcp  # tools of a running server (see client.py)
     virtmock call run_drc '{"design": "d"}' --url ...      # call one of them from the shell
 """
@@ -90,16 +93,55 @@ def main(argv: list[str] | None = None):
     c.add_argument("--layers", nargs="*", default=["all"])
     c.add_argument("--mode", choices=["notify", "enforce"], default="notify")
     c.add_argument("--note", default="")
+    cp = sub.add_parser("compare", help="compare virtmock DRC/LVS with Calibre's results for a reference layout")
+    cp.add_argument("--gds", required=True, help="the reference layout (Stream Out)")
+    cp.add_argument("--calibre", required=True, help="Calibre's ASCII DRC results database of that layout")
+    cp.add_argument("--top", help="top cell (default: the one named in the results file)")
+    cp.add_argument("--netlist", help="CDL/SPICE netlist of the layout, to run LVS as well")
+    cp.add_argument("--lvs-report", help="Calibre's LVS report of that layout")
+    cp.add_argument("--tolerance", type=float, default=0.02, help="microns two markers may be apart and still match")
+    cp.add_argument("--out", help="write the report (Markdown) to this file instead of printing it")
+    cp.add_argument("--json", action="store_true")
+    dr = sub.add_parser("doctor", help="check a kit (pdk.toml): what is missing or unsupported, and what to do")
+    dr.add_argument("--json", action="store_true")
+    dr.add_argument("--no-smoke", action="store_true", help="skip placing one library cell and running DRC on it")
+    vc = sub.add_parser("via-cells", help="custom vias without geometry; --out writes the Virtuoso export script")
+    vc.add_argument("--out", help="directory for via_cells.il and README_via_cells.md")
     a = ap.parse_args(argv)
 
     def show(x):
         print(json.dumps(x, indent=1))
+
+    if a.cmd in ("doctor", "via-cells"):                 # look at the kit only; must work when it does not load
+        from . import doctor
+        kit = a.pdk or find_default_pdk()
+        if a.cmd == "via-cells":
+            show(doctor.via_cells(kit, a.out))
+            return 0
+        res = doctor.check(kit, smoke=not a.no_smoke)
+        print(json.dumps(res, indent=1) if a.json else doctor.render(res))
+        return 1 if res["n_fail"] else 0
 
     try:
         preset = load_constraint_file(a.constraints) if getattr(a, "constraints", None) else None
         S = Session(a.pdk or find_default_pdk(), a.workspace, preset)
         if a.cmd == "info":
             show(S.pdk_info())
+        elif a.cmd == "compare":
+            from . import compare as cmp
+            from pathlib import Path
+            try:
+                res = cmp.compare(S, a.gds, a.calibre, a.top, a.netlist, a.lvs_report, a.tolerance)
+            except cmp.CompareError as e:
+                print(f"error: {e}", file=sys.stderr)
+                return 2
+            text = json.dumps(res, indent=1) if a.json else cmp.render(res)
+            if a.out:
+                Path(a.out).write_text(text, encoding="utf-8")
+                print(f"report written to {a.out}; DRC {'agree' if res['drc']['agree'] else 'DIFFER'}")
+            else:
+                print(text)
+            return 0 if res["drc"]["agree"] and res.get("lvs", {}).get("agree", True) else 1
         elif a.cmd == "flow":
             from pathlib import Path
             from .netlist_import import detect_format

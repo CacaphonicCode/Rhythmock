@@ -24,11 +24,11 @@ command does the judging and prints the next action.
 
 1. [ ] `docs/BACKLOG.md`: one list of everything that is left, replacing the outdated
        "Things worth doing next" in `HANDOFF.md` (several of its entries are already done).
-2. [ ] `virtmock doctor`: checks a kit (`pdk.toml`) and prints what is missing or unsupported and
+2. [x] `virtmock doctor`: checks a kit (`pdk.toml`) and prints what is missing or unsupported and
        what to do about each point. Makes bringing up the real kit a checklist.
-3. [ ] `virtmock via-cells`: lists the custom vias that have no geometry and writes the SKILL script
+3. [x] `virtmock via-cells`: lists the custom vias that have no geometry and writes the SKILL script
        and the instructions to export them from Virtuoso (the owner's open item 4).
-4. [ ] `virtmock compare-drc`: reads a Calibre ASCII DRC results file and compares it with virtmock's
+4. [x] `virtmock compare` (planned as compare-drc; it does LVS verdicts too): reads a Calibre ASCII DRC results file and compares it with virtmock's
        DRC of the same GDS, by location (the owner's open item 3: proof against the real tools).
 5. [ ] `virtmock task prepare-run`: sets up directory, wrapper and prompt for an agent run the way the
        three runs of 2026-11-15 were done, so the larger tasks can be run without re-inventing it.
@@ -147,6 +147,8 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: steps 2-4 done: `doctor.py` (doctor, via-cells), `compare.py`, `tests/test_doctor_compare.py`.
+  The Calibre results parser and the SKILL script are untested against the real tools (said so in the files).
 * 2026-11-15: new goal written down (see top). Nothing of it started.
 * 2026-11-15: step 6 done: HANDOFF.md ("Agent runs"), README, AGENT_GUIDE, RESTART_GUIDE updated, v0.6.0.
 * 2026-11-15: run 3 (Haiku, obstacle task t1b) done=true; H1-H7 fixed; 89 tests pass. Next: step 6
