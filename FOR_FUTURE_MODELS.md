@@ -86,9 +86,16 @@ Each rule has its reason. If you think a rule does not apply, it applies.
 
 ### Process
 
-8. **Use git, with the identity already configured:** `Local Dev
-   <local@localhost>`. `virtmock/` is one repository; the outer folder is a
-   second one that ignores `virtmock/`. Commit in both when both changed.
+8. **Use git, with the identity already configured** in the repository's own
+   config (the owner's GitHub account with its noreply address; older commits
+   carry the earlier dummy identity `Local Dev <local@localhost>`). The whole
+   project, `virtmock/` included, is **one repository** ("Rhythmock"), with a
+   **private** GitHub remote. Until 2026-11-15 `virtmock/` was a separate
+   repository; its history was merged in and is all still there. Because
+   commits now reach GitHub, the confidentiality rules in section 2 apply to
+   every commit: kit files and values never go in (the `.gitignore` files
+   exclude `virtmock/pdks/private/`, `kit_export*/`, `kit_manual/` and
+   `via_export/`).
 9. **Write the goal down before you start.** Before any piece of work longer
    than a few minutes, put the goal, the reason and the plan at the top of
    `virtmock/WORK_IN_PROGRESS.md` and commit that. Tick steps as they are
@@ -239,7 +246,7 @@ project (a list of "open" items that were long finished).
     sh make_zip.sh                 # writes ../COMPLETE_MOCK_ENVIRONMENT_RESTART_KIT.zip
 
 The script refuses to run while `virtmock/` has uncommitted changes, rebuilds
-the inner `virtmock.zip`, packs the outer folder with both git histories,
+the inner `virtmock.zip`, packs the outer folder with its git history,
 leaves out private kits, exports from the VM, work areas and caches, and
 afterwards checks that nothing from `pdks/private/`, `kit_export/`,
 `kit_manual/` or `via_export/` is inside; if something is, it deletes the zip
