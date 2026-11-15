@@ -9,6 +9,7 @@ import argparse
 import functools
 import inspect
 import sys
+import time
 from typing import Any
 
 try:                                   # mcp >= 2
@@ -62,14 +63,21 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
     def register(fn):
         image = getattr(fn, "returns_image", False)
 
+        names = list(inspect.signature(fn).parameters)
+
         @functools.wraps(fn)
         def wrapper(*a, **kw):
+            args = {**dict(zip(names, a)), **kw}
+            t0 = time.perf_counter()
             try:
                 res = fn(*a, **kw)
             except ApiError as e:
+                S.log_call("mcp", fn.__name__, args, False, str(e), (time.perf_counter() - t0) * 1000)
                 raise ToolError(str(e)) from None
             except Exception as e:      # still tell the agent what went wrong
+                S.log_call("mcp", fn.__name__, args, False, f"{type(e).__name__}: {e}", (time.perf_counter() - t0) * 1000)
                 raise ToolError(f"internal error - {type(e).__name__}: {e}") from e
+            S.log_call("mcp", fn.__name__, args, True, None, (time.perf_counter() - t0) * 1000)
             return Image(path=res) if image else res
         if image:                       # advertise the real return type to the SDK
             del wrapper.__wrapped__

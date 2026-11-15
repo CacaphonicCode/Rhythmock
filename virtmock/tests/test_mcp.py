@@ -37,6 +37,8 @@ async def _run(ws: str, extra: list[str]):
                 out["bad"] = await call("layout_add_shapes", design="m",
                                         shapes=[{"type": "rect", "layer": "nosuch", "bbox": [0, 0, 1, 1]}])
                 out["render"] = await call("render", design="m")
+                out["score"] = await call("score", design="m")
+                out["activity"] = await call("activity", design="m")
     return out
 
 
@@ -48,6 +50,15 @@ def test_mcp_roundtrip(tmp_path):
     assert json.loads(out["status"][1])["done"] is True
     assert out["bad"][0] is True and "unknown layer" in out["bad"][1]
     assert out["render"] == (False, "image")
+    # every call above was logged; the score reads the result and the effort from that log
+    score = json.loads(out["score"][1])
+    assert score["done"] and score["lvs_match"] and score["drc_violations"] == 0
+    assert score["calls"]["helpers"] == 3 and score["calls"]["errors"] == 1 and score["calls"]["edits"] == 1
+    act = json.loads(out["activity"][1])
+    assert act["calls_by_tool"]["auto_place"] == 1 and act["n_errors"] == 1
+    assert [r["tool"] for r in act["recent"]][:3] == ["synthesize", "auto_place", "add_power_straps"]
+    failed = [r for r in act["recent"] if not r["ok"]]
+    assert failed[0]["tool"] == "layout_add_shapes" and "unknown layer" in failed[0]["error"]
 
 
 def test_mcp_restricted_mode(tmp_path):

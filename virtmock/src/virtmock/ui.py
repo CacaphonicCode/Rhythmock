@@ -14,6 +14,7 @@ import inspect
 import json
 import tempfile
 import threading
+import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -96,6 +97,8 @@ def make_handler(S: Session, lock: threading.Lock):
                         return self._json({**S.list_designs(), "pdk": S.pdk.name})
                     if u.path == "/api/tools":
                         return self._json({"tools": describe_tools(tools)})
+                    if u.path == "/api/activity":
+                        return self._json(S.activity(q.get("design") or None, int(q.get("limit", 25))))
                     if u.path == "/api/rev":
                         return self._json({"rev": S.revision(q["design"])})
                     if u.path == "/api/state":
@@ -130,24 +133,30 @@ def make_handler(S: Session, lock: threading.Lock):
                 if urlparse(self.path).path != "/api/call" or method not in tools:
                     return self._json({"error": f"no such tool: {method}"}, 400)
                 fn = tools[method]
-                with lock:
-                    if method in ("constraint_add", "constraint_remove"):
-                        # the person at the UI owns the obstacles, even when they are frozen for agents
-                        l = S.lay(args["design"])
-                        frozen, l.constraints_frozen = l.constraints_frozen, False
-                        try:
-                            res = fn(**args)
-                        finally:
-                            l.constraints_frozen = frozen
-                            S._save(args["design"])
-                    else:
-                        allow, S.allow_auto = S.allow_auto, True
-                        try:
-                            res = fn(**args)
-                        finally:
-                            S.allow_auto = allow
-                    if getattr(fn, "returns_image", False):
-                        res = {"path": res, "image_png_base64": base64.b64encode(Path(res).read_bytes()).decode()}
+                t0 = time.perf_counter()
+                try:
+                    with lock:
+                        if method in ("constraint_add", "constraint_remove"):
+                            # the person at the UI owns the obstacles, even when they are frozen for agents
+                            l = S.lay(args["design"])
+                            frozen, l.constraints_frozen = l.constraints_frozen, False
+                            try:
+                                res = fn(**args)
+                            finally:
+                                l.constraints_frozen = frozen
+                                S._save(args["design"])
+                        else:
+                            allow, S.allow_auto = S.allow_auto, True
+                            try:
+                                res = fn(**args)
+                            finally:
+                                S.allow_auto = allow
+                        if getattr(fn, "returns_image", False):
+                            res = {"path": res, "image_png_base64": base64.b64encode(Path(res).read_bytes()).decode()}
+                except Exception as e:
+                    S.log_call("ui", method, args, False, str(e), (time.perf_counter() - t0) * 1000)
+                    raise
+                S.log_call("ui", method, args, True, None, (time.perf_counter() - t0) * 1000)
                 self._json({"result": res})
             except (ApiError, KeyError, TypeError, ValueError) as e:
                 self._json({"error": str(e)}, 400)
@@ -237,6 +246,7 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
   <button onclick="exp('export_layout',{fmt:'skill'})" title="SKILL script that rebuilds the layout natively in Virtuoso">SKILL</button>
   <button onclick="exp('schematic_export',{fmt:'spice'})">CDL netlist</button><button onclick="exp('schematic_export',{fmt:'verilog'})">Verilog netlist</button></div>
  <h3>Region constraints</h3><div id="cons"></div>
+ <h3>Activity (tool calls by agents and from this page)</h3><div id="actl" class="muted">-</div>
  <h3>DRC</h3><div id="drcl"></div>
  <h3>LVS</h3><div id="lvsl"></div>
  <h3>All tools (same set as the MCP server)</h3>
@@ -304,6 +314,8 @@ async function runTool(){const t=TOOLS.find(x=>x.name==$('tname').value);const a
     else $('tout').textContent=JSON.stringify(j.result,null,1);
     await init();if(args.design&&args.design!=D){const o=[...$('design').options].map(o=>o.value);if(o.includes(args.design)){$('design').value=args.design;D=args.design;cur=null}}
     refresh()}catch(e){$('tout').textContent='error: '+e.message}}
+async function loadActivity(){if(!D)return;try{const a=await get('/api/activity?limit=12&design='+encodeURIComponent(D));
+  $('actl').innerHTML=`<div>${a.n_calls} calls, ${a.n_errors} errors</div><table>`+a.recent.slice().reverse().map(r=>`<tr><td>${esc(r.t.slice(11))}</td><td>${esc(r.source)}</td><td>${esc(r.tool)}</td><td>${r.ok?'':'<span class="pill bad" title="'+esc(r.error||'')+'">error</span>'}</td><td>${Math.round(r.ms)} ms</td></tr>`).join('')+'</table>'}catch(e){}}
 function zoomTo(b){const m=Math.max(0.3,(b[2]-b[0]),(b[3]-b[1]));cur=[b[0]-m,b[1]-m,b[2]+m,b[3]+m];$('drc').checked=true;draw()}
 function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';
@@ -320,7 +332,7 @@ function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeUR
   $('drcl').innerHTML=vs.length?'<table>'+vs.map(v=>`<tr><td>${esc(v.rule)}</td><td>${v.measured!=null?v.measured+' / '+v.required:''}</td><td class="lnk" onclick="zoomTo([${v.bbox}])">show</td></tr>`).join('')+'</table>':'<span class="muted">no violations</span>';
   $('lvsl').innerHTML=s.lvs&&s.lvs.errors.length?'<table>'+s.lvs.errors.map(e=>`<tr><td>${e.type}</td><td>${esc(e.net||(e.nets||[]).join(' + ')||e.port||e.instance||(e.instances||[]).join(', ')||e.label||'')}</td><td>${e.pieces?esc(e.pieces.map(p=>p.join(' ')).join('  |  ')):''}${e.bbox?`<span class="lnk" onclick="zoomTo([${e.bbox}])">show</span>`:''}</td></tr>`).join('')+'</table>':'<span class="muted">'+(s.lvs?'no errors':'-')+'</span>'}
 setInterval(async()=>{try{await init();if(!D)return;const r=await get('/api/rev?design='+encodeURIComponent(D));
-  $('live').textContent='live';if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);
+  $('live').textContent='live';loadActivity();if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);
 init();loadTools();
 </script></body></html>
 """

@@ -121,6 +121,11 @@ def test_web_ui(pdk, tmp_path):
         assert set(ui_tools) == {f.__name__ for f in build_tools(agent)}
         assert all(t["doc"] for t in ui_tools.values())
         assert "n_library_cells" in post("pdk_info")["result"]
+        # calls made from the page are logged with their source
+        act = get("/api/activity?design=d")
+        assert act["n_errors"] == 1 and {r["source"] for r in act["recent"]} == {"ui"}
+        assert [r["tool"] for r in act["recent"]] == ["constraint_add", "layout_delete"]
+        assert agent.score("d", "ui")["calls"]["total"] == 2 and agent.score("d", "mcp")["calls"]["total"] == 0
         assert post("render", design="d", width=300)["result"]["image_png_base64"].startswith("iVBOR")
     finally:
         httpd.shutdown()

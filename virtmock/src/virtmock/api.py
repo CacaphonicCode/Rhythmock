@@ -478,6 +478,68 @@ class Session:
         out["done"] = bool(out["drc"]["clean"] and out.get("lvs", {}).get("match"))
         return out
 
+    # ------------------------------------------------------ activity log
+    # Every tool call made through the MCP server or the web UI is appended to
+    # <workspace>/activity.jsonl, so a person can follow what an agent does and
+    # a run can be scored afterwards.
+    def log_call(self, source: str, tool: str, args: dict, ok: bool, error: str | None = None,
+                 ms: float = 0.0):
+        try:
+            brief = json.dumps(args, default=str)
+            rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "ts": round(time.time(), 3), "source": source,
+                   "tool": tool, "design": args.get("design") if isinstance(args, dict) else None,
+                   "ok": ok, "ms": round(ms, 1), "args": brief if len(brief) <= 400 else brief[:400] + "...",
+                   **({"error": str(error)[:300]} if error else {})}
+            with open(self.ws / "activity.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec) + "\n")
+        except OSError:
+            pass                        # logging must never break a tool call
+
+    def _activity(self, design: str | None = None) -> list[dict]:
+        f = self.ws / "activity.jsonl"
+        if not f.exists():
+            return []
+        out = []
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if design is None or rec.get("design") == design:
+                out.append(rec)
+        return out
+
+    def activity(self, design: str | None = None, limit: int = 50, source: str | None = None) -> dict:
+        recs = [r for r in self._activity(design) if source is None or r.get("source") == source]
+        by_tool: dict[str, int] = {}
+        for r in recs:
+            by_tool[r["tool"]] = by_tool.get(r["tool"], 0) + 1
+        return {"n_calls": len(recs), "n_errors": sum(not r["ok"] for r in recs),
+                "calls_by_tool": dict(sorted(by_tool.items(), key=lambda kv: -kv[1])),
+                "recent": recs[-limit:] if limit else []}
+
+    def score(self, design: str, source: str = "mcp") -> dict:
+        """Outcome and effort of a run on one design: the result as design_status
+        sees it, plus what the activity log says about the calls made by `source`
+        (mcp = agents, ui = a person at the web page, any = both)."""
+        st = self.design_status(design)
+        recs = [r for r in self._activity(design) if source == "any" or r.get("source") == source]
+        edits = {"layout_add_shapes", "layout_place", "layout_modify", "layout_delete", "layout_clear", "layout_undo"}
+        helpers = {"auto_place", "auto_route", "add_power_straps"}
+        checks = {"run_drc", "run_lvs", "design_status", "simulate", "simulate_logic"}
+        count = lambda names: sum(r["tool"] in names for r in recs)
+        lvs = st.get("lvs", {})
+        return {"design": design, "done": st["done"],
+                "drc_clean": st["drc"]["clean"], "drc_violations": st["drc"]["n_violations"],
+                "constraint_violations": st["drc"]["n_constraint_violations"],
+                "lvs_match": lvs.get("match"), "nets_ok": lvs.get("nets_ok"), "nets_total": lvs.get("nets_total"),
+                "unplaced_instances": len(st.get("unplaced_instances", [])),
+                "calls": {"source": source, "total": len(recs), "errors": sum(not r["ok"] for r in recs),
+                          "edits": count(edits), "checks": count(checks), "helpers": count(helpers),
+                          "undo": count({"layout_undo"}),
+                          "wall_time_s": round(recs[-1]["ts"] - recs[0]["ts"], 1) if len(recs) > 1 else 0.0,
+                          "tool_time_s": round(sum(r.get("ms", 0) for r in recs) / 1000, 1)}}
+
     # --------------------------------------------------------- simulation
     def _bench(self, design: str, source: str):
         from . import spice

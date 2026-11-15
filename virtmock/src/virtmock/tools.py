@@ -294,6 +294,19 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.simulate_logic(design, source, vectors, clock, period_ns, outputs, expected)
 
     @tool
+    def activity(design: str | None = None, limit: int = 30) -> dict:
+        """Log of tool calls made in this workspace (through the MCP server and
+        the web UI): totals per tool, errors, and the most recent calls."""
+        return S.activity(design, limit)
+
+    @tool
+    def score(design: str, source: str = "mcp") -> dict:
+        """Outcome and effort for one design: done flag, DRC / constraint / LVS
+        numbers, and from the activity log the number of calls, edits, checks,
+        helper uses, errors and time. source = mcp (agents) | ui | any."""
+        return S.score(design, source)
+
+    @tool
     def render(design: str, bbox: list[float] | None = None, layers: list[str] | None = None,
                width: int = 1200, show_drc: bool = False) -> str:
         """PNG picture of the layout (optionally a region / selected layers).
