@@ -30,7 +30,7 @@ documentation misled it, or what is broken?", and the fix goes into virtmock.
 3. [x] Read its report and `activity.jsonl`; list every point where the software misled it or failed;
        fix those (tool docs, error texts, AGENT_GUIDE, bugs); add tests where a bug was found.
 4. [x] Run 2 and its fix list G0-G8: task `t5_freeform_inverter` (full custom), same conditions; same analysis and fixes.
-5. [ ] Optional, only if cheap and useful: re-run task 1 with Haiku to see whether the fixes help a weaker model.
+5. [x] Run 3: Haiku on a new small obstacle task (t1b). Its fix list H1-H7 is in the section below.
 6. [ ] Record the outcome (scores, calls, what was changed) in `HANDOFF.md`, update docs, commit, send the zip.
 
 **How to reproduce a run by hand.**
@@ -90,16 +90,27 @@ reported it. That is a hole in the checker, not a mistake to blame on the agent.
 * [x] G8 `nets_ok: null` in transistor-level status; `virtmock lvs` (CLI) used cell level for a
       transistor schematic. -> drop the null keys; CLI picks the level like `design_status`.
 
-## Run 3 (step 5, in progress)
+## Run 3 result and its fix list (step 5)
 
-New small task `tasks/t1b_connect_two_cells_obstacle.json`: task 1 plus a keep-out on metal1/metal2 between
-the two pins. Agent: Haiku, medium effort, cap about 60 calls, workspace `/tmp/agent_ws1b`. Purpose: see the
-obstacle messages through an agent's eyes and whether the fixes carry a weaker model. Findings will be H1, H2, ...
+Task `t1b_connect_two_cells_obstacle`, Haiku, medium effort: **done=true after 14 logged calls**, verified
+with `virtmock score`; the route goes over the keep-out on metal3. Records in `examples/agent_runs/`.
+No fault in a check this time; what the agent could not tell from the answers:
+
+* [x] H1 `design_status` gave LVS counts only ("open": 1) without saying which net. -> first few errors
+      with net names in the status; schematic summary says that `n_nets` excludes the supply nets.
+* [x] H2 `constraint_list`: "mode": "notify" is not explained. -> a `modes` legend in the answer.
+* [x] H3 via pad hint did not say that a path's end must reach over the whole pad. -> reworded.
+* [x] H5 tech file says enclosure 0, deck says 35 nm: which one counts? -> note: both are checked, design
+      to the stricter one.
+* [x] H7 `layout_modify` description only showed bbox/x/y. -> lists the fields per object type.
+Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 ## Log
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: run 3 (Haiku, obstacle task t1b) done=true; H1-H7 fixed; 89 tests pass. Next: step 6
+  (HANDOFF/README/AGENT_GUIDE, version 0.6.0, zip).
 * 2026-11-15: G0-G8 fixed, 88 tests pass. G6 only partly: deck violations now name their layers, but the
   open deck's markers carry no measured value, so `measured` stays empty for them.
   Next: step 5 (one cheap run with an obstacle, Haiku), then step 6 (docs, zip).

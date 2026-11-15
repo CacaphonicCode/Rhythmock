@@ -61,7 +61,8 @@ class Schematic:
             m = self.pdk.lef.macros.get(i["master"])
             area += m.width * m.height if m else 0.0
         return {"name": self.name, "n_instances": len(self.instances), "n_primitive_devices": len(self.devices),
-                "n_nets": len(self.nets(include_supplies=False)),
+                "n_nets": len(self.nets(include_supplies=False)),          # signal nets
+                "supply_nets": sorted(set(self.nets()) - set(self.nets(include_supplies=False))),
                 "ports": {k: v["direction"] for k, v in self.ports.items()},
                 "cell_counts": dict(sorted(cells.items())), "cell_area_um2": round(area, 4)}
 

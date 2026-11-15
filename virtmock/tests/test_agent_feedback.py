@@ -157,3 +157,25 @@ def test_g7_g8_added_shapes_say_what_they_are_and_status_has_no_null_counts(tmp_
         [("S1", "rect", "poly", None), ("L2", "label", "metal1", "in")]
     lvs = s.design_status("inv")["lvs"]
     assert lvs["level"] == "transistor" and "nets_ok" not in lvs
+
+
+# ---------------------------------------------------------------- third run (obstacle task, Haiku)
+
+def test_h_obstacle_task_solution_and_what_the_answers_explain(tmp_path):
+    import shutil
+    s = Session("pdks/freepdk45", tmp_path / "ws")
+    tasks.setup(s, "t1b_connect_two_cells_obstacle", "d")
+    st = s.design_status("d")
+    assert st["schematic"]["supply_nets"] == ["VDD", "VSS"]
+    assert any(e.get("net") == "n" for e in st["lvs"]["first_errors"])           # H1: the open net is named
+    c = s.constraint_list("d")
+    assert "mode notify" in c["legend"] and c["constraints"][0]["layers"] == ["metal1", "metal2"]   # H2
+    # the agent's own solution (over the keep-out on metal3) is kept as the reference
+    shutil.copy("examples/agent_runs/t1b_haiku_layout.json", tmp_path / "ws" / "d" / "layout.json")
+    st = s.design_status("d")
+    assert st["done"] and "first_errors" not in st["lvs"], st
+    # a wire straight through the keep-out is accepted (mode notify) but reported and blocks 'done'
+    r = s.layout_add_shapes("d", [{"type": "rect", "layer": "metal2", "bbox": [0.5, 0.4, 0.65, 0.47]}])
+    assert r["added"][0]["constraint_warnings"]
+    st = s.design_status("d")
+    assert not st["done"] and st["drc"]["n_constraint_violations"] >= 1

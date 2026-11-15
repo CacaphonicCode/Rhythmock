@@ -183,7 +183,12 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
     @tool
     def layout_modify(design: str, id: str, changes: dict) -> dict:
-        """Change fields of one object, e.g. {"bbox":[...]} or {"x":1.0,"y":2.0}."""
+        """Change fields of one drawn object (ids come from layout_add_shapes / layout_query).
+        `changes` holds the same fields the object was created with: rect {"bbox":[...]},
+        path {"points":[[x,y],...]} or {"width":W}, polygon {"points":[...]}, via / label /
+        instance {"x":X,"y":Y} (via also rows, cols, enc1, enc2; instance also orient),
+        any object {"layer":L} or {"net":N}. The result is checked like a new object; run
+        run_drc afterwards."""
         return S.layout_modify(design, id, changes)
 
     @tool

@@ -194,7 +194,8 @@ class Session:
             out["deck_rules"] = {"n": len(decks), "note": "listed by pdk_rules(layer=...) for one layer, or with detail=true"}
         out["note"] = ("values in microns. `rules` are the tech-file constraints (a `shadowed` one is overridden by an "
                        "earlier rule of the same kind and not checked). `deck_rules` are the rules of the PDK's rule "
-                       "deck, checked in addition; the value is in the text. Also checked: every cut must be covered "
+                       "deck, checked in addition; the value is in the text. A layout must pass both, so where the two give "
+                       "different values design to the stricter one. Also checked: every cut must be covered "
                        "by the layers it connects (cutNotCovered) and all coordinates must be on the manufacturing "
                        "grid. pdk_rules(layer=...) filters" + ("" if detail else "; detail=true adds groups, sections "
                                                                 "and how each rule kind is checked"))
@@ -222,8 +223,9 @@ class Session:
                              f"{lay}{fix}")
             else:
                 hints.append(f"the {lay} pad is {w:g} x {h:g}, below minWidth({lay}) = {mw:g}: wherever the pad "
-                             f"is not covered by {lay} at least {mw:g} wide, DRC reports minWidth. Cover the pad "
-                             f"with such a wire or rectangle{fix}")
+                             f"is not covered by {lay} at least {mw:g} wide, DRC reports minWidth. Cover the whole "
+                             f"pad with such a wire or rectangle (a path only reaches width/2 beyond its end point, "
+                             f"the pad of a via placed there reaches further){fix}")
         return hints
 
     def _via_pads(self, vd, rows: int = 1, cols: int = 1, enc1=None, enc2=None) -> dict[str, list[float]]:
@@ -657,6 +659,14 @@ class Session:
         v = self.lvs_summary(design)
         if v is not None:
             v.pop("errors", None)
+            if not v["match"]:          # name the first problems; run_lvs has the full list
+                full, per_type, first = self.lvs_summary(design, n_errors=200) or {}, {}, []
+                for e in full.get("errors", []):        # up to two of each kind, so one kind cannot hide another
+                    per_type[e.get("type")] = per_type.get(e.get("type"), 0) + 1
+                    if per_type[e.get("type")] <= 2 and len(first) < 8:
+                        first.append({k: e[k] for k in ("type", "net", "port", "instance", "pin", "detail", "nets", "pieces")
+                                      if e.get(k) is not None})
+                v["first_errors"] = first
             out["lvs"] = v
         elif has_sch:                   # say why there is no verdict instead of leaving the key out
             s = self.sch(design)
@@ -873,7 +883,13 @@ class Session:
         l = self.lay(design)
         return {"frozen": l.constraints_frozen,
                 "constraints": [{k: v for k, v in c.items() if k != "snapshot"} for c in l.constraints],
-                "violations": l.constraint_violations()}
+                "violations": l.constraint_violations(),
+                "legend": {"keepout": "no geometry on the listed layers may overlap the region (touching its edge is allowed)",
+                           "locked": "geometry on the listed layers inside the region must stay exactly as it was",
+                           "mode notify": "an offending edit is accepted but listed under violations (here and in "
+                                          "run_drc); the design is not done while any remains",
+                           "mode enforce": "an offending edit is rejected with an error",
+                           "frozen": "true = constraints cannot be added or removed through the tools"}}
 
     def constraint_remove(self, design: str, id: str) -> dict:
         try:
