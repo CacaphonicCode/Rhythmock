@@ -36,7 +36,15 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
 `simulate_logic(design)` checks function with SPICE: it applies input vectors
 to the schematic and to the netlist extracted from your layout and lists the
 steps where they differ (`clock="clk"` for one clock cycle per vector).
-`simulate` gives waveforms for stimuli you describe.
+`simulate` gives waveforms for stimuli you describe; with `source="layout"`
+your wires load the nets with their capacitance.
+
+If the schematic contains primitive devices (`schematic_get` shows
+`n_primitive_devices` above zero) there may be no library cell to place: draw
+the devices yourself (well, implant, active, poly, contacts, metal). A MOS
+transistor is poly crossing active; its width is the active dimension along
+the gate, its length the poly width. `design_status` then judges LVS at
+transistor level, including W and L.
 
 `layout_undo` reverts the last edit; `layout_query` lists objects by region,
 layer, type or net tag. The `net` field on shapes is only a note for you:

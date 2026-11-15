@@ -143,9 +143,14 @@ entry says so and only the tech-file rules decide.
 
 * `simulate` and `simulate_logic` run ngspice on the schematic (cells expanded
   to transistors) or on the netlist extracted from the layout.
-* The extracted netlist has devices and connections only: **no parasitic
-  resistance or capacitance**, so layout and schematic differ in function
-  when the layout is wrong, but hardly in timing.
+* The netlist extracted from the layout has the devices, their connections,
+  and one capacitor to ground per net for its wiring (area x area capacitance
+  plus perimeter x edge capacitance for every layer that has such values in
+  the LEF or in `pdk.toml [parasitics]`). There is **no wire resistance, no
+  coupling between nets, no via or junction capacitance**, and the per-layer
+  values are the single numbers a LEF gives, so timing from it is a rough
+  estimate. The capacitance of a hand-checked wire is tested; delays are not
+  compared with any other extractor.
 * Results are only as good as the model files in `[spice]`. The bundled
   FreePDK45 models are the nominal corner.
 * `simulate_logic` reads outputs as 0 / 1 / x at 30 % and 70 % of the supply,

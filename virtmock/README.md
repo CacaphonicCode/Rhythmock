@@ -26,7 +26,7 @@ Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS shou
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 65 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+    pytest                     # 73 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
@@ -78,14 +78,31 @@ The page shows the layout, status, DRC and LVS results of a design and
 follows the workspace files, so an agent's edits appear within a second or
 two. You can drag a region on the picture and then draw a rectangle on a
 layer, add a keep-out or locked region, list and delete the objects in it,
-or zoom; buttons run the placement and routing helpers, undo, and export
-GDS. The "All tools" panel lists every tool of the MCP server (it is built
+place a via or a label at its centre, place an instance at its corner, or
+zoom; buttons run the placement and routing helpers, undo, and export GDS. An
+activity list shows the tool calls agents make as they happen. The "All tools" panel lists every tool of the MCP server (it is built
 from the same list, `src/virtmock/tools.py`) with a form for its arguments,
 so anything an agent can do can also be done from the page. Changes you make are saved to the same files and are seen by the agent
 on its next tool call. Region constraints can be edited from the UI even when
 they are frozen for agents. It binds to 127.0.0.1 and has no login.
 
 The exported GDS also opens in KLayout or Virtuoso if you prefer those.
+
+## Agent experiments
+
+    virtmock task list
+    virtmock --workspace ws task setup t3_route_counter_obstacles      # creates the design and ws/<design>/TASK.md
+    virtmock-mcp --workspace ws --no-auto --freeze-constraints --ui-port 8800
+    virtmock --workspace ws score t3_route_counter_obstacles           # after the agent has finished
+
+`tasks/` holds five graded starting points, from connecting two placed cells
+to drawing an inverter from individual transistors with no library cells.
+Each has a solution in `tests/test_tasks.py`, so every task is known to be
+solvable. `TASK.md` is the text to hand to the agent. Every tool call made
+through the MCP server or the web UI is appended to
+`<workspace>/activity.jsonl`; `score` (also an MCP tool and in the UI)
+reports the outcome (done, DRC, constraint and LVS numbers) and the effort
+(calls, edits, checks, errors, time), and the UI shows the calls as they happen.
 
 ## Simulation
 
@@ -97,6 +114,9 @@ per clock cycle with `clock`), reads the outputs as 0/1/x and, with
 behaves differently from the schematic. `simulate` runs a transient with
 stimuli given as levels, clocks, bit patterns or piecewise-linear points and
 returns edges, sampled waveforms, `meas` results and average supply power.
+With the layout as source every net also carries the capacitance of its
+wiring (area and edge terms per layer, from the technology LEF or
+`pdk.toml [parasitics]`), so long wires slow a gate down as they should.
 `spice_netlist` writes the subcircuit used. The simulator command and the
 model files are set in `pdk.toml [spice]`. See `docs/LIMITATIONS.md` for
 what the simulation does not include (parasitics, above all).
@@ -184,6 +204,7 @@ Tools (all coordinates in microns):
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
 | simulation | `spice_netlist`, `simulate`, `simulate_logic` |
+| monitoring | `activity`, `score` |
 | obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |
 | output / exchange | `export_layout`, `export_gds`, `layout_import`, `render`, `list_designs` |
 
@@ -239,6 +260,7 @@ been compared against a real Virtuoso or sign-off run, and sign-off decks
     src/virtmock/      the package (see HANDOFF.md for a module map)
     pdks/freepdk45/    bundled PDK + pdk.toml + licences
     examples/          Verilog examples, constraint file
+    tasks/             graded starting points for agent experiments
     tests/             pytest suite, miniature test PDK
     docs/              PDK_GUIDE, FILES_NEEDED, AGENT_GUIDE, LIMITATIONS
     RESTART_GUIDE.md   how to continue the work on another machine (Linux server, WSL, Windows)

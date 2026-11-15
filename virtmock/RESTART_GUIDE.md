@@ -58,7 +58,7 @@ python3 --version                # need 3.10+
 unzip virtmock.zip && cd virtmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 65 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 73 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in

@@ -16,9 +16,9 @@ A mock Python environment that
    only with standard cells;
 6. ships as one zip from which a new agent can continue.
 
-## State (v0.4.0): all of the above works
+## State (v0.5.0): all of the above works
 
-Verified by `pytest` (65 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:
+Verified by `pytest` (73 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:
 
 | design | cells | transistors | result of `virtmock flow` |
 |---|---|---|---|
@@ -29,6 +29,29 @@ Verified by `pytest` (65 tests, Python 3.10 and 3.13, with ngspice, klayout and 
 
 Transistor-level LVS matches on all of them. The MCP server was exercised
 with the official Python client over stdio with SDK 2.3.0 and 1.30.0.
+
+Added in v0.5.0 (refinement pass):
+
+* **Tasks** (`tasks/*.json`, `tasks.py`, `virtmock task`): five graded
+  starting points with the prompt for the agent; each has a solution in
+  `tests/test_tasks.py`. The level-5 task is a full-custom inverter with no
+  library cells; its reference solution (in the test) is clean against the
+  tech file and the deck and matches at transistor level.
+* **Activity log and score** (`Session.log_call`, `activity`, `score`): every
+  MCP and UI tool call goes to `<workspace>/activity.jsonl`; `score` joins the
+  outcome with the effort. The UI lists calls live.
+* `design_status` / `done` use transistor-level LVS when the schematic has
+  primitive devices (`Session.lvs_summary`); before, such designs could never be done.
+* **Wiring capacitance** in the layout netlist for simulation
+  (`spice.layout_devices`, `Pdk.wire_caps`): lumped C per net from LEF
+  `CPERSQDIST` / `EDGECAPACITANCE` or `pdk.toml [parasitics]`.
+* UI: place via / label / instance from the selection. Cell-level LVS is about
+  five times faster on the 113-cell example.
+* Checks done once by hand, not in the test-suite: ten more flow runs (five new
+  designs at two densities) all clean and matching; the extracted layout of a
+  4x4 multiplier simulated over all 256 input pairs gives a x b every time.
+* A randomised three-way comparison (rule by hand, virtmock, deck) over 120
+  cases is in `tests/test_crosscheck_deck.py`.
 
 Added in v0.4.0 (answering "can you verify it, and can you fix vias and LVS"):
 
@@ -156,6 +179,7 @@ Not done / not verified:
 | `drc.py` | rule interpretation (`_check_rule`), library-internal separation, off-grid, report |
 | `lvs.py` | cell-level LVS on the metal/via stack |
 | `deck.py` | runs KLayout rule decks and turns their reports into violations |
+| `tasks.py` | graded tasks: setup of a starting point and its prompt |
 | `antenna.py` | antenna ratio check from `antennaModels` |
 | `spice.py` | netlists for simulation, stimuli, ngspice runner, logic sampling |
 | `tools.py` | the tool list shared by `server.py` and `ui.py` |
@@ -202,10 +226,9 @@ Real-kit items (see the restart kit's `START_HERE.md` and `kit_data/<confidentia
    constraint kinds that show up in `unsupported_rules`, and compare DRC/LVS
    against their reference reports.
 
-1. Put a real agent on the server with `--no-auto --freeze-constraints` and a
-   constraint file; tune tool descriptions from what it gets wrong. A small
-   scoring script (done flag, violation counts, tool calls used) would turn
-   this into the benchmark the user is after.
+1. Run a real agent on the tasks in `tasks/` (setup, score and the activity log
+   exist now) and tune tool descriptions and `docs/AGENT_GUIDE.md` from what it
+   gets wrong. No LLM agent has used the server yet.
 2. Try a commercial or Cadence GPDK `.tf` and work through `unsupported_rules`
    (likely: `minNumCut`, `minViaSpacing`, `minEndOfLineSpacing`, `minStep`,
    `viaStackingLimits`, one-/two-dimensional tables with other indices, antenna).
