@@ -8,6 +8,11 @@ treat the example names as typical, not guaranteed.
 Read the last section on licensing before copying anything off the machine
 the kit is installed on.
 
+This is the generic, kit-independent list. For the owner's own kit there is
+a step-by-step version in plain language, with the actual paths, the
+Virtuoso/Calibre clicks for the reference results and a check for every
+file: `FILES_TO_COLLECT.md` in the restart kit's top folder.
+
 ## Summary
 
 | # | what | typical name | used for | needed? |

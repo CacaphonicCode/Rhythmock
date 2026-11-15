@@ -17,12 +17,12 @@ models on developing and supervising the project. No code changes are planned.
 
 **Plan** (documents live in the restart kit's top folder, where the real kit may be named; tick when committed):
 
-1. [ ] `FILES_TO_COLLECT.md`: every file or fact to obtain by hand, in plain language, with commands.
-2. [ ] `OWNER_GUIDE.md`: what the project is, a glossary of the terms used, what each open item means
+1. [x] `FILES_TO_COLLECT.md`: every file or fact to obtain by hand, in plain language, with commands.
+2. [x] `OWNER_GUIDE.md`: what the project is, a glossary of the terms used, what each open item means
        and what to do, how to start a new model on the project.
-3. [ ] `FOR_FUTURE_MODELS.md`: rules, reading order, session checklists, how to supervise, known ways to
+3. [x] `FOR_FUTURE_MODELS.md`: rules, reading order, session checklists, how to supervise, known ways to
        go wrong. `CLAUDE.md` / `AGENTS.md` (both levels) point to it.
-4. [ ] Remove statements in `START_HERE.md` that are no longer true; list the new documents there.
+4. [x] Remove statements in `START_HERE.md` that are no longer true; list the new documents there.
 5. [ ] Zip, verify, send.
 
 ## Finished goal (2026-11-15, v0.7.0): make every remaining task finishable by a less capable model
@@ -165,6 +165,12 @@ Not changed: absolute kit paths in `pdk_info` (useful to people, harmless).
 
 (newest first; one line per step with the commit that contains it)
 
+* 2026-11-15: documentation steps 1-4 done (session continued by Opus 5.5 after the model switch):
+  outer folder FILES_TO_COLLECT.md, OWNER_GUIDE.md, FOR_FUTURE_MODELS.md, make_zip.sh (refuses
+  uncommitted state, excludes pdks/private/, kit_export/, kit_manual/, via_export/ and checks the zip;
+  tested with decoy private files); CLAUDE.md/AGENTS.md at both levels point to FOR_FUTURE_MODELS.md;
+  START_HERE/REMINDERS stale statements fixed; RESTART_GUIDE start prompt; BACKLOG A3 cross-reference
+  and the library-cell observation. Step 5 (zip) next.
 * 2026-11-15: documentation goal written down (see top). Nothing of it started.
 * 2026-11-15: steps 1, 5, 6 done: `docs/BACKLOG.md` (replaces the old lists in HANDOFF and RESTART_GUIDE),
   `task prepare-run`, bulk = "extract" tested (works; placer does not insert tap cells: BACKLOG A6).

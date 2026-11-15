@@ -218,11 +218,20 @@ Things learned the hard way:
 
 ## 10. Prompt to start the next agent
 
-Paste this into a new Claude Code session opened in the repository root:
+If the repository sits inside the restart kit, open the session in the kit's
+top folder and paste:
 
-> Read RESTART_GUIDE.md, then HANDOFF.md. Set up the environment for this
-> machine as described in section 3 and confirm that pytest passes and the
-> counter4 flow is clean. Then tell me what you need from me to start
-> section 7, step 2. Follow the rules for private kit files in section 2
+> Read FOR_FUTURE_MODELS.md first and follow it. Then tell me, in plain
+> language and in five sentences or fewer, what state the project is in and
+> what you suggest doing next. I am not a chip designer: explain every term
+> you use, give me exact commands to copy, and do not ask me to decide
+> technical questions you can decide yourself.
+
+If only this repository is at hand, open the session in its root and paste:
+
+> Read CLAUDE.md, RESTART_GUIDE.md, WORK_IN_PROGRESS.md and docs/BACKLOG.md.
+> Set up the environment for this machine as described in section 3 and
+> confirm that pytest passes and the counter4 flow is clean. Then propose the
+> next backlog item. Follow the rules for private kit files in section 2
 > throughout: nothing from the kit goes into git, tests, docs, or off this
 > machine.

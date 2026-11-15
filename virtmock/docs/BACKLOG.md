@@ -103,7 +103,9 @@ tests write in Calibre's ASCII format. It has **never read a real Calibre
 file**. Against an independent *open* deck for FreePDK45, virtmock agrees
 (`docs/LIMITATIONS.md`, `tests/test_crosscheck_deck.py`).
 
-**What the owner makes in Virtuoso** (three small layouts are enough):
+**What the owner makes in Virtuoso** (the owner's step-by-step version, with
+every click, is items B1 to B4 of `FILES_TO_COLLECT.md` in the restart kit's
+top folder; keep the two in agreement). Three small layouts are enough:
 an inverter and a NAND that pass sign-off, and one layout with deliberate
 errors: a wire below minimum width, two wires too close, a via with too little
 metal around it, a contact partly outside its metal, a shape off the
@@ -142,6 +144,13 @@ replaced, to `tests/test_doctor_compare.py`. Markers larger than a quarter of
 the layout (density, latch-up) are listed separately, not matched by place.
 Violations inside untouched library cells count on both sides; if Calibre
 finds the cells clean but virtmock does not, a rule is misread (see A1 traps).
+Expect this when a library cell is used as a reference layout: on the open
+kit, `compare` on the library's own NAND2_X1 with an empty (clean) results
+file reports 16 virtmock-only markers (`minSpacing(poly,contact)`,
+`minEnclosure(nimplant|pimplant,contact)`), all inside the cell. The open
+deck does not flag them either, so for the open kit they are a difference of
+rule interpretation that nobody has resolved; on the real kit, rows like
+these are the first thing to explain (tried 2026-11-15; LVS agreed).
 
 ### A4. Rule kinds that are not checked — ANY (which kinds: KIT)
 
