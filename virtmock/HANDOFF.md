@@ -14,7 +14,7 @@ A mock Python environment that
 5. lets the user add obstacles ("no layers in region X", "do not modify region X")
    to test whether agents can lay out around them, ideally freeform and not
    only with standard cells;
-6. ships as one zip from which a new agent can continue.
+6. can be picked up by a new agent from the repository alone.
 
 ## State (v0.7.0): all of the above works
 
@@ -73,8 +73,8 @@ and, for the inverter, by simulation and by looking at the picture.
 | 3 | `t1b_connect_two_cells_obstacle` | Haiku, medium | done, route over the keep-out on metal3 | 14 |
 
 Records: `examples/agent_runs/` (call logs, layouts, pictures). What each run
-changed in the software is listed as F1-F8, G0-G8 and H1-H7 in the three
-commits after `eec4650` and pinned by `tests/test_agent_feedback.py` and
+changed in the software is listed as F1-F8, G0-G8 and H1-H7 in commits
+`605e215`, `b50bd0b` and `dd2ccb0` (`git show <id>`) and pinned by `tests/test_agent_feedback.py` and
 `tests/test_client_http.py`. The important ones:
 
 * **G0, a hole in the checker.** `minEnclosure(metal1 contact) 0.0` was read as
@@ -90,7 +90,7 @@ Not yet tried: the larger tasks (t2-t4: place and route 4 to 16 cells by
 hand), which need many more calls; a native MCP client (Claude Code with
 `claude mcp add`) instead of the bridge; models other than Claude.
 
-To repeat a run: `WORK_IN_PROGRESS.md`, section "How to reproduce a run by hand".
+To repeat a run: `virtmock task prepare-run <task> --dir <dir>`, then follow the `RUN.md` it writes.
 
 Added in v0.5.0 (refinement pass):
 
@@ -268,14 +268,12 @@ name to `SUPPORTED`, add a case to `tests/test_drc.py` using `mini.tf`.
 
 **See `docs/BACKLOG.md`.** It lists everything that is left (real kit, agent
 runs on the larger tasks, transistor generator, DEF, router, Virtuoso and
-Windows checks) with steps and acceptance checks, and it says which earlier
-"open" items are in fact finished. The list that used to be here was out of
-date and has been removed.
+Windows checks) with steps and acceptance checks.
 
 ## Development conventions
 
-* Git identity for this repository: `Local Dev <local@localhost>`.
-* The user prefers documented, versioned snapshots of major changes; with git
-  in place that means descriptive commits, and this file kept current.
+* The rules for working on the project are in `../FOR_FUTURE_MODELS.md`
+  (git, commits, tests, confidential kit); the points below are the
+  code-level ones.
 * `pytest` must stay green; add a test with every rule type or tool.
 * Kit files are never edited in place and nothing kit-specific goes in code.

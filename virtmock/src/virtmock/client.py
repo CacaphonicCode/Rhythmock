@@ -25,7 +25,6 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any
 
 DEFAULT_URL = "http://127.0.0.1:8765/mcp"
 

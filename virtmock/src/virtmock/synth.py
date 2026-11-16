@@ -6,6 +6,7 @@ the PDK's Liberty library; the result is a Schematic of library cells.
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -22,10 +23,15 @@ class SynthError(Exception):
 
 
 def _run_yosys(script: Path, cwd: Path) -> str:
-    exe = shutil.which("yosys")
-    cmd = [exe, "-q", "-s", script.name] if exe else \
-        [sys.executable, "-c", "import sys,yowasp_yosys; sys.exit(yowasp_yosys.run_yosys(sys.argv[1:]))",
-         "-q", "-s", script.name]
+    # The pip package is the supported Yosys; a native `yosys` is only the fallback
+    # when it is not installed (a distribution's yosys can be years older).
+    if importlib.util.find_spec("yowasp_yosys") is not None:
+        cmd = [sys.executable, "-c", "import sys,yowasp_yosys; sys.exit(yowasp_yosys.run_yosys(sys.argv[1:]))",
+               "-q", "-s", script.name]
+    elif shutil.which("yosys"):
+        cmd = [shutil.which("yosys"), "-q", "-s", script.name]
+    else:
+        raise SynthError("no Yosys found: pip install yowasp-yosys (or put a native yosys on PATH)")
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     log = (p.stdout + p.stderr).strip()
     if p.returncode != 0:

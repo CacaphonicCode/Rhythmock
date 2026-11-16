@@ -24,11 +24,14 @@ write:
 * They are **short on time**. Lead with the result. Give exact commands they
   can copy. Do not ask them to make technical decisions you can make
   yourself; decide, and tell them what you chose and why in one sentence.
+  Put new behaviour into the scripts rather than handing them extra one-off
+  commands to type.
 * They cannot check your technical claims. That makes your honesty the only
   quality control. Say what you **ran and saw** separately from what you
   **believe**. If something is untested, say "untested".
-* They have been burned by unclear deliveries. Deliver a normal `.zip`
-  (section 6), not a git bundle or any other file type they have to look up.
+* They have been burned by unclear deliveries. The project lives in their
+  GitHub repository; deliver by committing and pushing (section 6),
+  and tell them in plain words what you pushed.
 * They expect a reminder of their open to-do items (`REMINDERS.md`) at the
   start of a session and after each finished task, until they say an item is
   done. Explain each item in plain words, not as a code name.
@@ -57,10 +60,10 @@ Each rule has its reason. If you think a rule does not apply, it applies.
 2. **After clearance, kit files exist only in `virtmock/pdks/private/`** on
    the owner's PC. That folder is git-ignored. Nothing from the kit goes
    into: git commits, commit messages, tests, documents inside `virtmock/`,
-   zips, your chat answers, web searches, or any online service. That
+   your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
-   * Inside `virtmock/` do not even write the kit's name. The outer folder's
-     documents (`START_HERE.md`, `KIT_SUMMARY.md`, `REMINDERS.md`,
+   * Inside `virtmock/` do not even write the kit's name. The top folder's
+     documents (`README.md`, `KIT_SUMMARY.md`, `REMINDERS.md`,
      `FILES_TO_COLLECT.md`, `kit_data/`) may name the kit and its file paths,
      because the owner already shared those; they may not contain values.
    * Notes about the real kit that need names or values go into a file
@@ -110,13 +113,11 @@ Each rule has its reason. If you think a rule does not apply, it applies.
     commit has happened that way. Run the tests, read the last line, then
     commit as a separate command. Do not delete, skip or weaken a test to
     make it pass; if a test is wrong, say why in the commit message.
-12. **Deliver with `sh make_zip.sh`** (section 6). Never build the zip by
-    hand on a machine that holds private kit files. **Text meant for agents
-    goes only inside the zip**, never as a separate file sent to the owner
+12. **Deliver by pushing to GitHub** (section 6). **Text meant for agents
+    lives only in the repository**, never as a separate file sent to the owner
     (the owner's explicit wish). Documents written for the owner
     (`OWNER_GUIDE.md`, `FILES_TO_COLLECT.md`) may also be sent on their own.
-13. **Do not change `kit_summary.py`, the file-transfer helper or
-    the sweep helper unless the owner asks.** They run on the
+13. **Do not change `kit_summary.py` unless the owner asks.** It runs on the
     university machine, where a mistake costs the owner a lot of time. The
     one planned change is written out in `REMINDERS.md`.
 14. **Agents used for testing:** standard models (Sonnet, Haiku, Opus) at
@@ -150,7 +151,7 @@ Read in this order at the start of a session:
 1. this file;
 2. `virtmock/WORK_IN_PROGRESS.md` (top section: is something half-finished?);
 3. `REMINDERS.md` (the owner's open items);
-4. `START_HERE.md` (state and the constraints of the owner's setup);
+4. `README.md` (what the project is, where it stands, which file is which);
 5. `virtmock/docs/BACKLOG.md` (everything left to do, with steps);
 6. then, as needed: `virtmock/HANDOFF.md` (technical state, module map,
    record of agent runs), `virtmock/RESTART_GUIDE.md` (installation per
@@ -186,7 +187,8 @@ project (a list of "open" items that were long finished).
   itself cannot run there. Commands for the VM must be csh, and scripts for
   it must use only the standard library and Python 3.6 syntax. The owner
   pastes scripts into `nano` (not `vim`) and copies out with Ctrl+Shift+C.
-  Files travel with the file-transfer helper (`HelperUtilities/`), which turns them into
+  Files travel with the file-transfer helper (its own repository,
+  cloned next to this one), which turns them into
   pasteable text.
 * **The owner's PC**: Windows with **WSL Ubuntu**; Python 3, git and csh
   there; Windows itself has no Python. virtmock is developed and run in WSL.
@@ -230,31 +232,30 @@ project (a list of "open" items that were long finished).
 ### End of a session (every time, even if unfinished)
 
 1. `python -m pytest -q` in `virtmock/`; read the last line.
-2. Commit in `virtmock/`. If unfinished, `WORK_IN_PROGRESS.md` must say
-   exactly what is done, what is not, and what the next command is.
-3. Commit the outer folder if its documents changed.
-4. `sh make_zip.sh` in the outer folder; give the owner the zip it names.
-   Send nothing else, except a document written for the owner that changed.
-5. Tell the owner: what changed (results, not activity), what you verified
+2. Commit. If unfinished, `virtmock/WORK_IN_PROGRESS.md` must say exactly
+   what is done, what is not, and what the next command is.
+3. `git status` (nothing private listed?), then `git push` (section 6).
+4. Tell the owner: what changed (results, not activity), what you verified
    and how, what is not verified, and the open reminders.
 
 ---
 
-## 6. Delivering: `make_zip.sh`
+## 6. Delivering: commit and push
 
-    cd <the folder that contains this file>
-    sh make_zip.sh                 # writes ../COMPLETE_MOCK_ENVIRONMENT_RESTART_KIT.zip
+The project is the GitHub repository `CacaphonicCode/Rhythmock-public`
+(branch `master`). Delivering means committing and pushing:
 
-The script refuses to run while `virtmock/` has uncommitted changes, rebuilds
-the inner `virtmock.zip`, packs the outer folder with its git history,
-leaves out private kits, exports from the VM, work areas and caches, and
-afterwards checks that nothing from `pdks/private/`, `kit_export/`,
-`kit_manual/` or `via_export/` is inside; if something is, it deletes the zip
-and says so. If you ever have to change it, keep that last check.
+    git status                     # read the list: nothing from a private kit or a VM export
+    git push
 
-After a session with larger changes, prove that the zip is complete: unpack
-it into an empty folder, create a fresh Python 3.10 environment, install, and
-run the tests there (`virtmock/RESTART_GUIDE.md`, section 3.5).
+The `.gitignore` files keep `virtmock/pdks/private/`, `kit_export*/`,
+`kit_manual/` and `via_export/` out of git; never override them (`git add -f`).
+Larger or experimental work goes on a branch first and is merged into
+`master` when its tests pass.
+
+After a session with larger changes, prove that the repository is complete:
+clone it into an empty folder, create a fresh Python 3.10 environment,
+install, and run the tests there (`virtmock/RESTART_GUIDE.md`, section 3).
 
 ---
 
@@ -323,8 +324,8 @@ Each of these has happened in this project or nearly happened.
 * **Trusting a pass.** See section 7. Also: a misspelt design name used to
   return an empty, "clean" layout.
 * **Hiding a failure behind a pipe** (`pytest | tail && git commit`).
-* **Packing private files into a zip** with a plain `zip -r`. Use
-  `make_zip.sh`.
+* **Committing private files** with `git add -f`, or by copying kit files
+  outside the ignored folders. Read `git status` before every commit.
 * **Putting a kit name or value into `virtmock/`** (a document, a test, a
   commit message). Check with `grep -rn "<kit name>" virtmock --include=*.md
   --include=*.py --include=*.toml` before committing.
@@ -341,11 +342,13 @@ Each of these has happened in this project or nearly happened.
 * **Asking the owner to choose between technical options.**
 * **Giving bash commands for the VM.** It is csh: `set R = ...`, not `R=...`;
   no `$(...)`; redirect stderr with `>&`.
+  Hide permission errors with `|& grep -v 'Permission denied'`. To put a
+  script on the PATH: `~/bin`, `chmod +x`, `set path = ( $HOME/bin $path )`
+  at the end of `~/.cshrc`, then `source ~/.cshrc` and `rehash`.
 * **Assuming a Virtuoso or Calibre detail.** You have no access to those
   programs. Say "this is the usual menu name; I could not check it on your
   version".
 * **Starting a long or costly agent run without saying so.**
-* **Using a git bundle or an unusual archive** for delivery.
 * **Editing `kit_summary.py` casually.** It has a regression test
   (`bash test_kit_summary.sh`, 43 checks) and a version table; a change needs
   both updated, and the owner's request.

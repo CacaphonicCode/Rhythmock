@@ -196,7 +196,6 @@ def export_skill(layout: Layout, path: str | Path, cell_lib: str = "", lib: str 
                  cell: str | None = None) -> str:
     """SKILL script that recreates the layout in Virtuoso as a native
     cellview: PDK cells as instances, everything else as shapes."""
-    pdk = layout.pdk
     cell = cell or layout.name
     f = lambda v: f"{v:.6f}".rstrip("0").rstrip(".") or "0"
     q = lambda s: '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'

@@ -20,7 +20,6 @@ locked   geometry on the listed layers inside the region must not change
 """
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 
@@ -32,7 +31,6 @@ ORIENTS = {
     "R0": (0, False), "R90": (1, False), "R180": (2, False), "R270": (3, False),
     "MX": (0, True), "MXR90": (1, True), "MY": (2, True), "MYR90": (3, True),
 }
-SHAPE_TYPES = ("rect", "polygon", "path", "via")
 
 
 class LayoutError(Exception):
@@ -495,9 +493,6 @@ class Layout:
         lay, _ = self.build()
         lay.write(str(path))
         return str(path)
-
-    def clone(self) -> "Layout":
-        return Layout.from_json(self.pdk, copy.deepcopy(self.to_json()))
 
 
 def _region_to_pts(r: kdb.Region) -> list[list[list[int]]]:
