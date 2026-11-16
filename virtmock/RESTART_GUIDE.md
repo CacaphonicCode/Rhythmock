@@ -198,7 +198,7 @@ Things learned the hard way:
 | problem | fix |
 |---|---|
 | `pip install` fails on `klayout` | Python older than 3.10, glibc older than 2.28, or an unusual CPU architecture; check `python --version` and `ldd --version` |
-| first `synthesize` seems to hang | WebAssembly compile on first use, up to a minute; or install a native `yosys` |
+| first `synthesize` seems to hang | WebAssembly compile on first use, up to a minute; later runs take seconds |
 | `yosys failed` with a Liberty error | the `.lib` uses constructs Yosys rejects; try another corner file, or synthesize elsewhere and use `virtmock import` |
 | `No PDK given` | pass `--pdk` or set `VIRTMOCK_PDK`; the bundled kit is found only when running from the repository |
 | MCP client shows no tools | run the server command by hand and read stderr; paths in the client config must be absolute |
