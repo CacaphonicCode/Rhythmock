@@ -58,7 +58,6 @@ def check_antenna(layout: Layout, model: dict) -> list | None:
     if gate.is_empty():
         return []
     dbu2 = pdk.dbu ** 2
-    fn = pdk.tech.functions
     stages = [(cfg["poly"], "metal", None), (cfg["contact"], "cut", cfg["poly"])]
     prev = None
     for lo, cut, hi in pdk.metal_stack():

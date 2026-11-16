@@ -1,6 +1,5 @@
 """Schematic import, shared workspace between processes, web UI endpoints."""
 import json
-import threading
 import urllib.request
 from pathlib import Path
 

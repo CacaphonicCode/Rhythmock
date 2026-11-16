@@ -253,11 +253,3 @@ def run_lvs(layout: Layout, sch: Schematic) -> dict:
 
 def connectivity_pairs(layout: Layout) -> set[tuple[str, str]]:
     return set(connectivity_layers(layout)[1])
-
-
-def net_status(layout: Layout, sch: Schematic) -> dict:
-    """Per-net routing progress derived from an LVS run (for agents)."""
-    res = run_lvs(layout, sch)
-    open_nets = {e["net"]: e for e in res["errors"] if e["type"] == "open"}
-    shorts = [e["nets"] for e in res["errors"] if e["type"] == "short"]
-    return {"open_nets": open_nets, "shorts": shorts, "match": res["match"], "summary": res["summary"]}
