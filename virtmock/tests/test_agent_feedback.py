@@ -4,6 +4,7 @@ Each test pins the fix for one finding (F1..F7 in HANDOFF.md, section
 "Agent runs"). They are about what an agent is *told*, not about new checks.
 """
 import json
+import shutil
 
 import pytest
 
@@ -68,10 +69,20 @@ def test_f3_f4_via_listing_puts_usable_vias_first_and_flags_narrow_pads(S):
     assert "hint" not in next(f for f in v["fixed_via_defs"] if f["name"] == "via1_4")   # 0.07 wide pads
 
 
-def test_f4_adding_a_via_reports_pads_and_the_suggested_enclosure_is_clean(S):
+def test_f4_adding_a_via_reports_pads_and_a_hint(S):
     r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3}])
     assert r["added"][0]["pads"]["metal2"] == [0.4325, 0.2325, 0.4975, 0.3675]
     assert len(r["hints"]) == 1 and "minWidth(metal2) = 0.07" in r["hints"][0]
+    S.layout_undo("d")
+    r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3, "enc2": [0.0025, 0.035]}])
+    assert "hints" not in r                                       # the enclosure from the hint silences it
+
+
+# the rule deck is run by the KLayout application, as in test_crosscheck_deck.py
+@pytest.mark.skipif(shutil.which("klayout") is None, reason="klayout application not installed")
+def test_f4_the_suggested_enclosure_is_clean_for_tech_file_and_deck(S):
+    r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3}])
+    assert len(r["hints"]) == 1
     d = S.run_drc("d")
     assert d["summary"].get("minWidth(metal2)") and d["n_by_source"] == {"techfile": d["n_violations"] - d["decks"][0]["n_violations"],
                                                                         "deck": d["decks"][0]["n_violations"]}

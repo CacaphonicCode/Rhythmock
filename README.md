@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (virtmock v0.7.0, 96
+It works today on the open FreePDK45 + Nangate kit (virtmock v0.7.0, 97
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -62,10 +62,10 @@ in its own repository (cloned next to this one).
 ## Quick start
 
     cd virtmock
-    python3 -m venv .venv && source .venv/bin/activate
+    python3 -m venv .venv && source .venv/bin/activate  # Windows Command Prompt: py -m venv .venv && .venv\Scripts\activate.bat
     pip install -e ".[dev]"                             # Python 3.10 or newer
     python -m pytest -q
-    virtmock flow examples/counter4.v --top counter4    # the whole chain on the open kit
+    python -m virtmock flow examples/counter4.v --top counter4    # the whole chain on the open kit
 
 Per-platform setup and the system programs some tests need (`ngspice`,
 `klayout`, Chrome): `virtmock/RESTART_GUIDE.md`.

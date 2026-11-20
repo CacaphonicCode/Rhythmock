@@ -108,7 +108,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
     if to someone who has not seen the conversation. Look at `git log` in
     `virtmock/` for the expected level of detail.
 11. **Tests pass before every commit.** `python -m pytest -q` in `virtmock/`
-    (about 4 minutes; 96 tests on 2026-11-15). Never write
+    (about 4 minutes; 97 tests on 2026-11-20). Never write
     `pytest | tail && git commit`: the pipe hides a failure, and a broken
     commit has happened that way. Run the tests, read the last line, then
     commit as a separate command. Do not delete, skip or weaken a test to

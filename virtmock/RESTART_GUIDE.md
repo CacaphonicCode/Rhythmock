@@ -48,7 +48,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/virtmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 96 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 97 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -73,17 +73,25 @@ reachable at `/mnt/c/...`; copy them into `pdks/private/<name>/`. The web UI
 on `127.0.0.1:8800` inside WSL opens from a Windows browser at the same
 address.
 
-### 3.3 Native Windows (untested)
+### 3.3 Native Windows (lightly tested)
 
-```powershell
+```bat
 py -3.11 -m venv .venv
-.venv\Scripts\Activate.ps1
+.venv\Scripts\activate.bat       &REM Command Prompt; in PowerShell: .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
-pytest
+python -m pytest -q
+python -m virtmock flow examples/counter4.v --top counter4
 ```
 
-Run `pytest` before anything else and fix what fails; report the results in
-`HANDOFF.md`. Things most likely to need attention:
+Activate the environment in every new window, or `virtmock` is "not
+recognized as an internal or external command". `python -m virtmock` works
+whenever `python` is the environment's Python, even if the `Scripts` folder
+is not on `PATH`.
+
+The owner ran the suite natively on Windows on 2026-11-20: everything passed
+except two tests, both fixed since (one assumed one Yosys version, one needed
+the KLayout application without saying so). Things most likely to need
+attention:
 
 * file replacement while the MCP server and UI share a workspace (`Session._write` already retries on `PermissionError`);
 * text encoding of kit files (readers use `errors="replace"`; Windows defaults to cp1252);
@@ -199,6 +207,7 @@ Things learned the hard way:
 |---|---|
 | `pip install` fails on `klayout` | Python older than 3.10, glibc older than 2.28, or an unusual CPU architecture; check `python --version` and `ldd --version` |
 | first `synthesize` seems to hang | WebAssembly compile on first use, up to a minute; later runs take seconds |
+| synthesis picks other cells than on another machine (e.g. an `XNOR2_X1` in `counter4`) | Yosys versions differ, and 0.65 maps `counter4` differently from 0.40–0.60 and 0.70–0.71. Compare `pip show yowasp-yosys` on both; without the pip package a native `yosys` on `PATH` is used |
 | `yosys failed` with a Liberty error | the `.lib` uses constructs Yosys rejects; try another corner file, or synthesize elsewhere and use `virtmock import` |
 | `No PDK given` | pass `--pdk` or set `VIRTMOCK_PDK`; the bundled kit is found only when running from the repository |
 | MCP client shows no tools | run the server command by hand and read stderr; paths in the client config must be absolute |

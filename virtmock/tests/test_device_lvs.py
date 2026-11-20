@@ -1,4 +1,6 @@
 """Transistor-level LVS: device extraction from geometry."""
+from collections import Counter
+
 import klayout.db as kdb
 import pytest
 
@@ -6,6 +8,7 @@ from virtmock.api import Session
 from virtmock.layout import Layout
 from virtmock.lvs_devices import run_device_lvs
 from virtmock.schematic import Schematic
+from virtmock.spice import schematic_devices
 
 
 def test_routed_design_matches_at_transistor_level(pdk, counter_sch, tmp_path):
@@ -15,7 +18,11 @@ def test_routed_design_matches_at_transistor_level(pdk, counter_sch, tmp_path):
     S.add_power_straps("c")
     S.auto_route("c")
     r = S.run_lvs("c", level="transistor")
-    assert r["match"] and r["layout_devices"] == r["schematic_devices"] == {"NMOS_VTL": 94, "PMOS_VTL": 94}
+    # Yosys versions pick slightly different cells (0.65: 95 pairs, others: 94), so the
+    # expected count comes from the cells of this schematic and the library's CDL.
+    want = dict(sorted(Counter(m for k, _n, _no, m, _p in schematic_devices(counter_sch) if k == "M").items()))
+    assert set(want) == {"NMOS_VTL", "PMOS_VTL"} and min(want.values()) > 80, want
+    assert r["match"] and r["layout_devices"] == r["schematic_devices"] == want
     # remove every via of one net: both LVS levels must notice
     vias = [o["id"] for o in S.lay("c").objects.values() if o["type"] == "via" and o.get("net") == "en"]
     S.layout_delete("c", vias)
