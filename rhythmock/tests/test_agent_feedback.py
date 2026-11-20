@@ -8,7 +8,6 @@ import json
 import pytest
 
 from rhythmock import tasks
-from rhythmock.deck import klayout_app
 from rhythmock.api import ApiError, Session
 from rhythmock.jsonfmt import compact
 from rhythmock.tools import build_tools, check_arguments, usage
@@ -78,8 +77,7 @@ def test_f4_adding_a_via_reports_pads_and_a_hint(S):
     assert "hints" not in r                                       # the enclosure from the hint silences it
 
 
-# the rule deck is run by the KLayout application, as in test_crosscheck_deck.py
-@pytest.mark.skipif(not klayout_app()["works"], reason=str(klayout_app()["reason"]))
+# the rule deck's verdict comes from a recording, as in test_crosscheck_deck.py
 def test_f4_the_suggested_enclosure_is_clean_for_tech_file_and_deck(S):
     r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3}])
     assert len(r["hints"]) == 1

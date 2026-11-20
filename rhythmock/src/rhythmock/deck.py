@@ -163,6 +163,52 @@ def _run(pdk, cfg: dict, gds: Path) -> list[tuple[str, str, tuple]]:
         return out
 
 
+# ---------------------------------------------------------------- recorded results
+# The tests compare rhythmock's own DRC with this deck case by case. So that they
+# do not need the KLayout application, the deck's verdicts can be recorded once
+# and replayed. Only used where RHYTHMOCK_DECK_RECORDINGS names a folder (the
+# tests set it); the key is the deck file plus the layout's content, so a change
+# to either needs a new recording.
+#   RHYTHMOCK_DECK_MODE = replay (default): use a recording; without one, run the
+#                         deck (needs the application) and record the result
+#                       | record: always run the deck and (re)record
+#                       | live:   always run the deck, ignore recordings
+
+
+def _recording(pdk, cfg: dict, content: str) -> Path | None:
+    folder = os.environ.get("RHYTHMOCK_DECK_RECORDINGS")
+    if not folder:
+        return None
+    deck = (pdk.dir / cfg["file"]).read_bytes()
+    return Path(folder) / (hashlib.sha1(deck + content.encode()).hexdigest()[:24] + ".json")
+
+
+def _run_recorded(pdk, cfg: dict, gds: Path, content: str) -> tuple[list[tuple[str, str, tuple]], bool]:
+    """(results, replayed). See the comment above."""
+    rec = _recording(pdk, cfg, content)
+    mode = os.environ.get("RHYTHMOCK_DECK_MODE", "replay")
+    if rec is not None and mode == "replay" and rec.exists():
+        return [(r, d, tuple(b)) for r, d, b in json.loads(rec.read_text(encoding="utf-8"))], True
+    try:
+        found = _run(pdk, cfg, gds)
+    except RuntimeError as e:
+        if rec is None:
+            raise
+        raise RuntimeError(f"no recorded deck result for this layout ({rec.name} in {rec.parent}), and {e} "
+                           "To record it, run the tests once where the KLayout application works "
+                           "(RHYTHMOCK_DECK_MODE=record re-records everything); commit the new files.") from None
+    if rec is not None and mode in ("replay", "record"):
+        rec.parent.mkdir(parents=True, exist_ok=True)
+        rec.write_text(json.dumps([list(x) for x in found]) + "\n", encoding="utf-8")
+    return found, False
+
+
+def _content(layout: Layout, only_instances: bool = False) -> str:
+    objs = sorted((o for o in layout.objects.values() if not only_instances or o["type"] == "inst"),
+                  key=lambda o: o["id"])
+    return json.dumps({"name": layout.name, "only_instances": only_instances, "objects": objs}, sort_keys=True)
+
+
 def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
     """Run every configured deck.  Returns (design violations, violations that
     exist with the placed cells alone, status per deck)."""
@@ -178,7 +224,7 @@ def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
                 with tempfile.TemporaryDirectory() as td:
                     full = Path(td) / "full.gds"
                     layout.build()[0].write(str(full))
-                    found = _run(pdk, cfg, full)
+                    found, replayed = _run_recorded(pdk, cfg, full, _content(layout))
                     # the same placement without any drawn shapes: what the cells alone give
                     insts = sorted((o["master"], o["x"], o["y"], o.get("orient", "R0")) for o in layout.instances())
                     h = hashlib.sha1(json.dumps([name, insts]).encode()).hexdigest()
@@ -187,15 +233,15 @@ def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
                         if insts and len(layout.objects) > len(insts):
                             base = Path(td) / "base.gds"
                             layout.build(only_instances=True)[0].write(str(base))
-                            cache[h] = {(r, b) for r, _, b in _run(pdk, cfg, base)}
+                            cache[h] = {(r, b) for r, _, b in _run_recorded(pdk, cfg, base, _content(layout, True))[0]}
                         else:
                             cache[h] = set()
                         while len(cache) > 8:
                             cache.pop(next(iter(cache)))
-                    layout._cache[key] = (found, cache[h], None)
+                    layout._cache[key] = (found, cache[h], None, replayed)
             except RuntimeError as e:
-                layout._cache[key] = ([], set(), str(e))
-        found, base, err = layout._cache[key]
+                layout._cache[key] = ([], set(), str(e), False)
+        found, base, err, replayed = layout._cache[key]
         n = 0
         for rule, desc, b in found:
             # the deck gives a rule name, a text and a marker; the value is in the text
@@ -210,5 +256,6 @@ def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
                 n += 1
         status.append({"name": name, "file": cfg["file"], "available": err is None,
                        **({"reason": err} if err else {"n_violations": n}),
+                       **({"recorded": True} if replayed else {}),
                        "counts": bool(cfg.get("counts", True))})
     return design, baseline, status

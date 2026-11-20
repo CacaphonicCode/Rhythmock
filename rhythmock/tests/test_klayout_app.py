@@ -43,3 +43,15 @@ def test_working_program(tmp_path, monkeypatch):
                  'open(sys.argv[1]).read()).group(1); open(f,\'w\').write(\'ok\')" "$3"\n')
     st = deck.klayout_app(name)
     assert st["works"] and st["reason"] is None and st["version"] == "KLayout 0.30.13"
+
+
+def test_a_missing_recording_says_how_to_make_one(pdk, tmp_path, monkeypatch):
+    from rhythmock.drc import run_drc
+    from rhythmock.layout import Layout
+    monkeypatch.setenv("RHYTHMOCK_DECK_RECORDINGS", str(tmp_path / "recordings"))     # empty
+    monkeypatch.setitem(deck._APP, "klayout", {"path": None, "version": None, "works": False,
+                                               "reason": "the KLayout application is not on PATH."})
+    l = Layout(pdk, "never_recorded")
+    l.add({"type": "rect", "layer": "metal1", "bbox": [0, 0, 1, 1]})
+    st = run_drc(l)["decks"][0]
+    assert not st["available"] and "no recorded deck result" in st["reason"] and "RHYTHMOCK_DECK_MODE" in st["reason"]

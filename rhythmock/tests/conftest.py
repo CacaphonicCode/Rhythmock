@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,10 @@ import pytest
 from rhythmock.pdk import Pdk
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Rule-deck verdicts recorded with the KLayout application, so that the deck tests
+# run without it (see rhythmock/deck.py, "recorded results").
+os.environ.setdefault("RHYTHMOCK_DECK_RECORDINGS", str(ROOT / "tests" / "data" / "deck_recordings"))
 
 
 @pytest.fixture(scope="session")
