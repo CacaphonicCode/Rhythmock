@@ -16,6 +16,40 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.9.0 (2026-11-20): the web UI does everything, next to a running agent
+
+The owner asked for the UI and the MCP server not to be mutually exclusive,
+for everything to be possible from the UI, and for neither side to be able
+to do anything the other can't. Now:
+
+* **Whole flow in the UI**, from an empty workspace: new design (Verilog
+  typed or from a file, netlist, GDS/OASIS, empty), schematic, layout, DRC,
+  LVS (cell or transistor level), SPICE netlist, logic check, transient run
+  with a waveform plot. Every control calls an MCP tool.
+* **Parity is enforced** by `tests/test_parity.py`: same 39 tools on both
+  sides; every page control calls an existing tool; every UI URL has a named
+  MCP equivalent. Differences are permissions only: an agent cannot remove
+  the owner's region constraints (`"by": "owner"`; constraints in older files
+  count as the owner's), and `--no-auto` / `--freeze-constraints` hide tools
+  from agents.
+* **Side by side:** the MCP server keeps `workspace/agent_server.json` fresh
+  while it runs; the UI header shows "agent attached" and the workspace
+  path; `list_designs` reports the same.
+* **Pictures show where they are:** x = 0 / y = 0 axes, a round grid and
+  coordinates in microns, in the UI and in agents' `render`.
+* **KLayout application check:** `deck.klayout_app()` runs a one-line script
+  through it once; a crashing one (Ubuntu 22.04's `apt install klayout`,
+  0.26.2) gets a one-sentence explanation instead of a crash dump, the deck
+  tests skip with that reason, and `rhythmock doctor` warns. Tested working:
+  0.30.13 from klayout.de.
+* Test isolation fix: each test gets its own copy of the synthesized
+  counter (a shared one was renamed by another test).
+
+Verified on Linux with ngspice 36, Playwright's Chromium and KLayout 0.26.2
+(so the deck tests were skipped, not run): 112 passed, 7 skipped, 0 failed.
+The browser tests build a mux2 from typed Verilog to a transistor-level LVS
+match and a transient run, in a real browser.
+
 ## v0.8.0 (2026-11-20): renamed from virtmock to rhythmock
 
 Up to v0.7.0 the folder, Python package, commands, MCP server name,

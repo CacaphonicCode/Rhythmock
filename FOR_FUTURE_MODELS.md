@@ -111,7 +111,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
     if to someone who has not seen the conversation. Look at `git log` in
     `rhythmock/` for the expected level of detail.
 11. **Tests pass before every commit.** `python -m pytest -q` in `rhythmock/`
-    (about 4 minutes; 99 tests on 2026-11-20). Never write
+    (about 4 minutes; 119 tests on 2026-11-20). Never write
     `pytest | tail && git commit`: the pipe hides a failure, and a broken
     commit has happened that way. Run the tests, read the last line, then
     commit as a separate command. Do not delete, skip or weaken a test to
