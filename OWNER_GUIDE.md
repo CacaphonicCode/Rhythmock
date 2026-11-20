@@ -100,7 +100,7 @@ Good signs:
 
 * It tells you what it **verified** (ran, saw the result) separately from
   what it **assumes**.
-* It reports the test result as a line like `96 passed` and the number does
+* It reports the test result as a line like `97 passed` and the number does
   not go down from one session to the next.
 * Before larger work it writes its plan into `virtmock/WORK_IN_PROGRESS.md`,
   and at the end it commits and pushes its work to GitHub.
@@ -209,7 +209,7 @@ folder. A commit is one saved step with a note. **GitHub, push.** GitHub is
 the website that keeps a copy of the project with its whole history; your
 repository there is private. Pushing sends new commits to it.
 
-**Tests ("96 passed").** Small automatic checks that virtmock still works.
+**Tests ("97 passed").** Small automatic checks that virtmock still works.
 They are run before every commit. The count should only go up.
 
 **`pdk.toml`.** The settings file that tells virtmock where a kit's files are
