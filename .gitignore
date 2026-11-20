@@ -3,7 +3,7 @@
 __pycache__/
 
 # NDA: files exported from the university machine never go into git
-# (virtmock/.gitignore also excludes virtmock/pdks/private/).
+# (rhythmock/.gitignore also excludes rhythmock/pdks/private/).
 kit_export*/
 kit_manual/
 via_export/

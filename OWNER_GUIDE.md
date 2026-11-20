@@ -14,7 +14,7 @@ told to keep out of.
 The real program for this work is Cadence **Virtuoso**. An AI cannot easily
 be let loose in Virtuoso: it runs on a locked-down university machine, it is
 licensed, and it is built for people with a mouse. So this project built a
-stand-in, called **virtmock**: a program that
+stand-in, called **rhythmock**: a program that
 
 * reads the same kind of kit files Virtuoso reads (layers, rules, ready-made
   logic gates);
@@ -32,28 +32,28 @@ automatic self-tests. Three small experiments with real AI models (Claude
 Sonnet and Haiku) succeeded: connect two gates, connect them around a
 forbidden region, and draw a transistor-level inverter from bare rectangles.
 
-**Not yet shown:** that virtmock gives the same answers as the real tools *on
+**Not yet shown:** that rhythmock gives the same answers as the real tools *on
 your university's kit*. That needs files from the university machine, and
 permission to take them (they are under a confidentiality agreement).
-Everything still open is in one list: `virtmock/docs/BACKLOG.md`.
+Everything still open is in one list: `rhythmock/docs/BACKLOG.md`.
 
-**Honest limits.** virtmock checks the rules that are in the kit's
+**Honest limits.** rhythmock checks the rules that are in the kit's
 "technology file". The factory's complete, official rule set lives in other
-files that only the real checking program (Calibre) can run. So virtmock is a
+files that only the real checking program (Calibre) can run. So rhythmock is a
 faithful practice ground, not a replacement for the final check. On the
 practice kit it was compared against an independent rule set and agreed.
 
 ## 3. What you are being asked to do, in plain words
 
 There are four open requests to you. None is urgent; the project keeps
-working on the practice kit without them. Their point is to make virtmock
+working on the practice kit without them. Their point is to make rhythmock
 match *your* real kit.
 
 | # | request | in plain words | time | what it unlocks |
 |---|---|---|---|---|
 | 1 | "find the rule-deck path" | In Virtuoso, open the checking window and copy down the file name shown under "Rules". | 10 min | lets the collection script find the official rule files |
-| 2 | "NDA clearance, then export" | Get a yes from whoever manages the confidentiality agreement; then copy the kit files to your PC. | an email, then 30 min | virtmock can load your real kit at all |
-| 3 | "reference layouts with Calibre reports" | Let the real checker examine three small layouts and save its verdicts as text files. | 1 to 2 hours | the only proof that virtmock agrees with the real tools |
+| 2 | "NDA clearance, then export" | Get a yes from whoever manages the confidentiality agreement; then copy the kit files to your PC. | an email, then 30 min | rhythmock can load your real kit at all |
+| 3 | "reference layouts with Calibre reports" | Let the real checker examine three small layouts and save its verdicts as text files. | 1 to 2 hours | the only proof that rhythmock agrees with the real tools |
 | 4 | "stream out the custom via cells" | Save the small connector shapes from Virtuoso into a file. | 15 min | the special connectors become usable; optional |
 
 The exact clicks and commands for all four, and for every file involved, are
@@ -102,7 +102,7 @@ Good signs:
   what it **assumes**.
 * It reports the test result as a line like `97 passed` and the number does
   not go down from one session to the next.
-* Before larger work it writes its plan into `virtmock/WORK_IN_PROGRESS.md`,
+* Before larger work it writes its plan into `rhythmock/WORK_IN_PROGRESS.md`,
   and at the end it commits and pushes its work to GitHub.
 * When something does not work it says so, and says what it tried.
 * It reminds you of the open requests in section 3.
@@ -114,7 +114,7 @@ Warning signs. If you see one, paste the quoted sentence back to it:
 * The number of passing tests drops, or tests were "skipped" or "removed".
   → "Why did the test count change? Restore the tests."
 * It asks you to upload kit files, or copies kit names or values into its
-  answers or into documents inside `virtmock/`.
+  answers or into documents inside `rhythmock/`.
   → "Stop. Re-read the rules about the private kit in FOR_FUTURE_MODELS.md."
 * It wants to rewrite large parts "to clean up".
   → "Do not rewrite. Make the smallest change that solves the problem."
@@ -185,13 +185,13 @@ still needs (electrical grounding, gap filling, protection during
 manufacturing).
 
 **SPICE / simulation.** Calculating how a circuit behaves electrically.
-virtmock can do it on the practice kit; on your kit it would need the
+rhythmock can do it on the practice kit; on your kit it would need the
 confidential transistor models, which the project does not export.
 
 **Verilog.** A text language for describing digital circuits. **Synthesis.**
 Translating Verilog into a circuit made of the kit's cells.
 
-**MCP server.** A standard way to give an AI model a set of tools. virtmock
+**MCP server.** A standard way to give an AI model a set of tools. rhythmock
 is one: its tools are "draw", "place", "check" and so on. **Agent.** An AI
 model that works by calling such tools step by step.
 
@@ -200,7 +200,7 @@ model that works by calling such tools step by step.
 **VM (here: the university machine).** The university computer where Virtuoso and
 the kit live. You reach it only by copy and paste. **The file-transfer helper.** Your helper
 script that turns files into pasteable text and back. **WSL.** Linux running
-inside Windows on your PC; where virtmock is developed and run.
+inside Windows on your PC; where rhythmock is developed and run.
 
 **NDA.** The confidentiality agreement covering the kit.
 
@@ -209,14 +209,14 @@ folder. A commit is one saved step with a note. **GitHub, push.** GitHub is
 the website that keeps a copy of the project with its whole history; your
 repository there is private. Pushing sends new commits to it.
 
-**Tests ("97 passed").** Small automatic checks that virtmock still works.
+**Tests ("97 passed").** Small automatic checks that rhythmock still works.
 They are run before every commit. The count should only go up.
 
-**`pdk.toml`.** The settings file that tells virtmock where a kit's files are
+**`pdk.toml`.** The settings file that tells rhythmock where a kit's files are
 and what its layers are called. One exists for the practice kit; a
 half-filled one for your kit is in `kit_data/`.
 
-**`virtmock doctor`.** A command that examines a kit's settings and says, in
+**`rhythmock doctor`.** A command that examines a kit's settings and says, in
 sentences, what is missing and how to fix it.
 
 ## 7. Which document is for whom
@@ -229,9 +229,9 @@ sentences, what is missing and how to fix it.
 | `FOR_FUTURE_MODELS.md` | the model | rules, checklists, how to work and how to supervise other models |
 | `README.md` | anyone | what the project is, where it stands, which file is which |
 | `KIT_SUMMARY.md` | the model | the collection script and what is known about your kit |
-| `virtmock/docs/BACKLOG.md` | the model | everything left to do, with steps |
-| `virtmock/HANDOFF.md`, `RESTART_GUIDE.md`, `README.md` | the model | technical state, setup, usage |
-| `virtmock/WORK_IN_PROGRESS.md` | the model | what is being worked on right now |
+| `rhythmock/docs/BACKLOG.md` | the model | everything left to do, with steps |
+| `rhythmock/HANDOFF.md`, `RESTART_GUIDE.md`, `README.md` | the model | technical state, setup, usage |
+| `rhythmock/WORK_IN_PROGRESS.md` | the model | what is being worked on right now |
 
 ## 8. Questions you may have
 
@@ -247,7 +247,7 @@ The steps only read files and save copies into your own folder. Drawing the
 practice layout happens in a library of your own. Nothing in the kit is
 changed.
 
-**What does "finished" look like?** `virtmock doctor` reports no failures for
+**What does "finished" look like?** `rhythmock doctor` reports no failures for
 your kit, the comparison reports for the three reference layouts say AGREE
 (or every difference is explained), and an AI can be given a layout task on
 your kit and its result checked. The steps are part A of the backlog.

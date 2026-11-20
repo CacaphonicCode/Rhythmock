@@ -1,0 +1,387 @@
+# Backlog: everything that is left, and how to finish each item
+
+Written 2026-11-15 (v0.7.0) so that someone who did not build rhythmock, a
+person or a less capable model, can finish what remains. It replaces the old
+"Things worth doing next" list and the work plan that used to be in
+`RESTART_GUIDE.md`.
+
+Each item says: **state** (what exists today), **steps**, **done when** (a
+check you can run), and **traps**. Where an item needs judgement, a command
+does the judging: `rhythmock doctor`, `rhythmock via-cells`, `rhythmock compare`,
+`rhythmock task prepare-run`. Read their output before reading code.
+
+Who can do an item:
+
+| mark | meaning |
+|---|---|
+| ANY | any machine with this repository (the development sandbox included) |
+| KIT | the machine where the owner's private kit is allowed to be |
+| EDA | needs Virtuoso / Calibre: the owner does a step and brings files back |
+| OS | needs native Windows or macOS |
+
+## How to work (applies to every item)
+
+1. Before starting, write the goal and plan into `WORK_IN_PROGRESS.md` (top of
+   the file) and commit that. After finishing, tick it there, describe what and
+   why in the commit message, and update `HANDOFF.md`.
+2. `python -m pytest -q` must pass before every commit (about 4 minutes; install
+   `ngspice`, `klayout` and Chrome or tests are skipped). Never write
+   `pytest | tail && git commit`: the pipe hides a failure.
+3. Commit with the identity already in the repository's git config, then
+   push to GitHub (`../FOR_FUTURE_MODELS.md`, section 6).
+4. Every tool an agent can call is defined once in `src/rhythmock/tools.py`; the
+   MCP server and the web UI both take their tools from there. A new capability
+   goes there, or the owner's rule "whatever MCP can do, the GUI can do" breaks.
+5. A rule is either checked or listed under `unsupported_rules`. Never ignore
+   one silently.
+6. **Private kit:** it lives in `pdks/private/` (git-ignored). Nothing from it
+   goes into git, tests, documents, commit messages or off the machine: no
+   file, no value, no layer or cell name. Tests use `tests/data/minipdk`
+   (invented numbers) and FreePDK45. Rule decks in Calibre/PVS/Assura
+   languages are not parsed. Files under `pdks/freepdk45/` stay unmodified.
+
+---
+
+## Part A: the owner's real kit (in this order)
+
+### A1. Bring the kit up — KIT
+
+**State.** Never done; no private file has been seen by the developers. The
+loader handles the constructs of FreePDK45 and of the kit's *summary* (which
+constraint kinds and sections it has). `rhythmock doctor` checks a kit and
+names the fix for each problem.
+
+**Steps.**
+1. `mkdir -p pdks/private/<kit>`; start from the `pdk.toml` template in the
+   top folder's `kit_data/` (or copy `pdks/freepdk45/pdk.toml`); set
+   every path and name. `docs/PDK_GUIDE.md` explains each key,
+   `docs/FILES_NEEDED.md` says which files are needed and where they usually are.
+2. `rhythmock --pdk pdks/private/<kit> doctor`. Fix every `FAIL` it prints,
+   re-run, repeat. Then read the `WARN` lines and decide for each (A2, A4, A5,
+   A6, A7 cover them).
+3. `rhythmock --pdk pdks/private/<kit> --workspace ws flow examples/mux2.v --top mux2`,
+   then the same with `examples/counter4.v --top counter4`.
+
+**Done when** doctor prints `0 FAIL` and both flows print `DRC : clean` and
+`LVS : match`.
+
+**Traps.**
+
+| symptom | likely cause | where to look |
+|---|---|---|
+| "the kit does not load", parse error with a line number | a tech-file token or section the parser does not know | `techfile.parse_sexpr`, `load_techfile`; add the failing lines (numbers changed) to `tests/test_techfile.py` first |
+| doctor: `drc_groups names groups the tech file does not have` | the foundry group has another name | doctor prints the names; set `[tech] drc_groups` |
+| few rules, file mentions `refTechLibs` | the kit is split over several technology libraries | **not implemented**: let `[files] techfile` be a list, load each with `load_techfile` and merge (`layers`, `functions`, `rules`, `via_defs`, `custom_via_defs`; a later file overrides). Test by splitting `tests/data/minipdk/mini.tf` in two |
+| smoke test: one cell alone has many violations of one rule | shapes on non-mask purposes are counted as geometry, or a rule needs a parameter rhythmock ignores | `[tech] geometry_purposes` (list only the purposes that are mask data); compare that rule with `docs/LIMITATIONS.md` |
+| `macros have no GDS cell` | GDS cell names differ from LEF macro names | usually a different GDS file; a name map does not exist in `pdk.py` (add `[files] gds_cell_map` if really needed) |
+| transistor LVS finds no devices or the wrong models | layer roles or model names | `[lvs.devices]`; doctor lists the MOS models the cell netlists use |
+| the flow leaves nets open | router limits (B5), or pins on a layer other than `[routing] pin_layer` | try `--utilization 0.4`; check `pin_layer` |
+
+### A2. Custom vias — EDA, then KIT (the owner's open item 4)
+
+**State.** Works end to end with a GDS of the via cells
+(`tests/test_doctor_compare.py`). The SKILL script that prepares the export
+has not been run in Virtuoso.
+
+**Steps.** `rhythmock --pdk pdks/private/<kit> via-cells --out via_export/` and
+follow the `README_via_cells.md` it writes (owner: run the SKILL script or
+place the vias by hand, Stream Out, bring the GDS back; then add it to
+`[files] gds`).
+
+**Done when** `rhythmock --pdk ... via-cells` prints an empty
+`without_geometry` list and doctor has no `vias` warning.
+
+**Traps.** The GDS cell is matched by the via's **cell** name, not its via
+name; if Stream Out renamed cells use `[custom_vias.<via>] cell = "..."`. If
+`via_cells.il` fails in Virtuoso, the README has the manual way; fix the
+script from the error message and keep it in sync with `doctor._SKILL`.
+
+### A3. Prove agreement with Calibre — EDA, then KIT (the owner's open item 3)
+
+**State.** `rhythmock compare` exists and is tested with results files that the
+tests write in Calibre's ASCII format. It has **never read a real Calibre
+file**. Against an independent *open* deck for FreePDK45, rhythmock agrees
+(`docs/LIMITATIONS.md`, `tests/test_crosscheck_deck.py`).
+
+**What the owner makes in Virtuoso** (the owner's step-by-step version, with
+every click, is items B1 to B4 of `FILES_TO_COLLECT.md` in the top
+folder; keep the two in agreement). Three small layouts are enough:
+an inverter and a NAND that pass sign-off, and one layout with deliberate
+errors: a wire below minimum width, two wires too close, a via with too little
+metal around it, a contact partly outside its metal, a shape off the
+manufacturing grid, a notch, and a too-small metal island. For each layout:
+1. Stream Out to GDS.
+2. Run Calibre DRC with the results database in **ASCII** format (Calibre
+   Interactive: Outputs > DRC Results Database > Format: ASCII; in a runset:
+   `DRC RESULTS DATABASE "name.drc.results" ASCII`). Keep top-cell coordinates
+   (do not use `DRC CELL NAME ... CELL SPACE`).
+3. Export the netlist (CDL) and run Calibre LVS; keep the LVS report file.
+
+**Steps.**
+
+    rhythmock --pdk pdks/private/<kit> --workspace ws compare --gds ref1.gds --calibre ref1.drc.results \
+             --netlist ref1.cdl --lvs-report ref1.lvs.report --out ref1_compare.md
+
+Read `ref1_compare.md`. It has three tables and tells you what each means:
+"Matched" gives the rule mapping; "Calibre only" is what rhythmock misses;
+"rhythmock only" is a false alarm or a rule the deck does not have. For every
+row in the last two decide and act:
+* the tech file has a constraint for it and rhythmock reads it wrongly: fix
+  `drc._check_rule`, add a synthetic test (A4 describes how);
+* it is one of `rhythmock_unsupported_rules`: implement that kind (A4);
+* the rule exists only in the sign-off deck: write it down in a notes file
+  **inside `pdks/private/<kit>/`** (rule names are kit data), and consider a
+  KLayout deck rule for it (`[[drc.decks]]`, `docs/PDK_GUIDE.md`);
+* same defect, counted or placed differently: raise `--tolerance`, note it.
+
+**Done when** all three reports say `DRC: AGREE` and `LVS ... AGREE`, or every
+remaining row has a written reason in the private notes file. Then record in
+`HANDOFF.md`, using rule *kinds* only (never names or values), what agreed.
+
+**Traps.** If the file does not parse, the error names the line: fix
+`compare.parse_calibre_results` and add those lines, with names and numbers
+replaced, to `tests/test_doctor_compare.py`. Markers larger than a quarter of
+the layout (density, latch-up) are listed separately, not matched by place.
+Violations inside untouched library cells count on both sides; if Calibre
+finds the cells clean but rhythmock does not, a rule is misread (see A1 traps).
+Expect this when a library cell is used as a reference layout: on the open
+kit, `compare` on the library's own NAND2_X1 with an empty (clean) results
+file reports 16 rhythmock-only markers (`minSpacing(poly,contact)`,
+`minEnclosure(nimplant|pimplant,contact)`), all inside the cell. The open
+deck does not flag them either, so for the open kit they are a difference of
+rule interpretation that nobody has resolved; on the real kit, rows like
+these are the first thing to explain (tried 2026-11-15; LVS agreed).
+
+### A4. Rule kinds that are not checked — ANY (which kinds: KIT)
+
+**State.** Checked kinds: the table in `docs/LIMITATIONS.md` (`drc.SUPPORTED`).
+The `'side` form of antenna rules is not covered yet; doctor on the real
+files is the proof. `viaSpacing` with `numCuts`, `minStubInfluenceSpacing` and two-layer
+`minSameNetSpacing` are implemented from the Cadence description only, with
+synthetic tests (no open deck uses them): A3 is their first real check.
+Doctor prints the kinds that are not checked for a kit.
+
+**Steps for one kind** (the pattern is the same every time):
+1. Look up its meaning in Cadence's "Virtuoso Technology Data Constraints
+   Reference" (the owner has it with the Cadence documentation).
+2. See how the parser stored the entry: `techfile._parse_rule_entry` puts
+   `'key value` parameters into `Rule.params` and tables into `Rule.value`.
+3. Add a branch to `drc._check_rule` (it returns a list of markers, or `None`
+   for "unsupported"), the name to `drc.SUPPORTED`, its parameters to
+   `drc._KNOWN`. Geometry comes from `klayout.db.Region`: `width_check`,
+   `space_check`, `separation_check`, `enclosing_check`, `overlap_check`,
+   `sized`, `&`, `-`, `interacting`, `not_inside`.
+4. Add the kind to `tests/data/minipdk/mini.tf` with invented numbers, and a
+   passing and a failing case to `tests/test_drc.py` (copy a neighbouring test).
+5. Add a row to `docs/LIMITATIONS.md` and one sentence to the module text at
+   the top of `drc.py` (agents see it through `pdk_rules(detail=true)`).
+
+Kinds a commercial file is likely to bring, in one line each:
+`minNumCut` (wide metal needs at least N cuts in a via), `minEndOfLineSpacing`
+(larger spacing in front of a narrow wire end), `minStep` (no short edges in a
+staircase outline), `minViaSpacing`/`minCutSpacing` variants (cut-to-cut
+spacing, sometimes only for adjacent cuts), `maxLength`/`minLength`,
+`minEdgeLength`, `viaStackingLimits`, spacing tables with other index pairs.
+
+**Done when** doctor prints no "NOT checked" line for the kit, or each
+remaining kind has a row in `docs/LIMITATIONS.md` saying why it is left out.
+
+### A5. Diodes, resistors, capacitors in the kit's cells — KIT
+
+**State.** Transistor LVS extracts and compares R, D and C when
+`[[lvs.devices.resistor|diode|capacitor]]` describes them
+(`lvs_devices.py`; examples in `tests/test_device_lvs.py`: the antenna diode of
+the open library and a poly resistor). The capacitor path has no test. Doctor
+warns when the cell netlists contain such elements and the config has no entry.
+
+**Steps.** For each kind doctor lists, add a table as in
+`tests/test_device_lvs.py` (look for `[[lvs.devices.diode]]`); the layer
+expressions use `&`, `|`, ` - `, `~` (touching), `!~`.
+**Done when** `rhythmock --pdk ... lvs <design>` on a design using such a cell
+matches and `schematic_elements_not_compared` is empty.
+
+### A6. Well taps (`bulk = "extract"`) — ANY for the code, KIT to confirm
+
+**State.** Extraction of taps works and is tested on a hand-drawn inverter
+(`tests/test_device_lvs.py::test_bulk_extract_needs_well_taps`); a missing tap
+gives a `bulk_not_tied` error that says which tap to draw. **Missing:** the
+automatic placer does not insert tap cells, so a standard-cell design fails
+transistor LVS under `bulk = "extract"`. The open library has no tap cells,
+which is why it uses `assume_supply`; the owner's library has tap cells.
+
+**Steps.**
+1. `pdk.toml`: new keys `[stdcell] tap_cell = "<cell>"` and
+   `tap_distance = <microns>` (maximum distance between taps in a row).
+2. `place.py::auto_place`: after the cells of a row are placed and before the
+   fillers are added, insert a tap cell at the row start and then whenever
+   `tap_distance` has passed (snap to the site grid, shift the following
+   cells). Name the instances `TAP_<row>_<n>`.
+3. Cell-level LVS already treats cells without signal pins as physical-only
+   (`lvs.py`, `physical_only`); check that tap cells land there.
+4. Test: no open tap cell exists, so build one for the test: a small GDS+LEF
+   cell in `tests/data/` made of the two tap structures from
+   `test_bulk_extract_needs_well_taps`, added to a copy of the FreePDK45 config
+   in a temporary directory (the test in `tests/test_doctor_compare.py` that
+   writes a via GDS shows how to create a cell with `klayout.db`).
+**Done when** `mux2` placed and routed with that kit copy matches at
+transistor level with `bulk = "extract"`, and on the real kit the flows of A1
+match at transistor level.
+
+### A7. Simulation with the kit's models — KIT
+
+**State.** `[spice]` in `pdk.toml` takes `models` (files that are included) or
+`model_libs` (`[file, section]` pairs) and `compat = "hs"` for HSPICE-style
+model files; tested only with the open models. Model files stay on the
+owner's machine and are never exported.
+**Steps.** Fill `[spice]`; `rhythmock --pdk ... --workspace ws sim mux2 --source both`.
+**Done when** schematic and extracted layout give the same logic table. If
+ngspice rejects the model files, try `compat = "hs"`, then read ngspice's
+message: unsupported model levels cannot be fixed here; say so to the owner.
+
+### A8. Rule decks and the kit export script — the owner first
+
+The export script in the top folder (`kit_summary.py --nda-ok`) does not find
+the sign-off decks yet. That waits for two things from the owner (deck path,
+NDA clearance); the exact change is described in the top folder's
+`REMINDERS.md`. Do not change that script before the owner says so.
+
+---
+
+## Part B: without the kit
+
+### B1. Agent runs on the larger tasks — ANY (costs agent tokens)
+
+**State.** Three runs done on small tasks (`HANDOFF.md`, "Agent runs"); `t2`,
+`t3` (route 16 cells, with obstacles) and `t4` (place and route) are untried.
+**Steps.** `rhythmock --workspace ws task prepare-run t2_route_counter --dir run_t2 --calls 200`
+and follow `run_t2/RUN.md`. The owner's instructions: standard models, moderate
+effort, test the software and not the model, keep the cost down. So do `t2`
+first and only go on if it teaches something.
+**Done when** the run is in the table in `HANDOFF.md`, every point where the
+software misled the agent is fixed with a test in `tests/test_agent_feedback.py`,
+and you have looked at the picture of any layout reported "done".
+**Traps.** An agent's "done" is only as good as the checks (run 2 passed with
+contacts half outside their metal). Expect the larger tasks to need tools the
+small ones did not, for example routing many nets by hand; if agents drown in
+calls, that is an argument for B3/B5 or a `layout_route_net` helper, not for a
+bigger budget.
+
+### B2. A run through a native MCP client — ANY
+
+**State.** All runs used the command-line bridge. The server itself is tested
+with the official Python client (stdio and HTTP, SDK 1.30 and 2.3).
+**Steps.** Attach the server to an agent that supports MCP (README, "MCP
+server"), give it `TASK.md` of `t1_connect_two_cells`.
+**Done when** it reaches `done: true` and the activity log shows `source: mcp`
+calls. Things to watch: whether the client shows the server's usage notes, and
+whether it copes with answers being JSON text (structured output is off).
+
+### B3. Transistor generator `add_mos` — ANY
+
+**Why.** Full custom is the owner's real interest; drawing every contact by
+hand costs agents many calls. **State:** not started.
+**Specification.** New tool in `tools.py` (and so in the UI):
+`layout_add_mos(design, kind="n"|"p", w, l, x, y, fingers=1, gate_contact="top"|"bottom"|None, net_d=None, net_g=None, net_s=None)`
+returning the ids of the shapes and the absolute boxes of the three terminals
+(metal1 over source, drain, gate contact). It draws active, poly with the
+required extension, one column of contacts per source/drain (as many as fit),
+metal1 over each column, the implant, and the well for `kind="p"`. Every
+dimension comes from the rules through `pdk.rule_value(...)` and the roles in
+`[lvs.devices]` (`active`, `poly`, `contact`, `nplus`, `pplus`, `nwell`), never
+from constants: `minWidth`, `minSpacing`, `minEnclosure` / `minExtension` of
+contact in active, poly and metal, poly past active, active past poly,
+implant and well around active. Where the tech file has no value (the open kit
+has some only in the deck) take it from an optional `[generators.mos]` table in
+`pdk.toml` and fail with a message naming the missing key.
+**Done when** for both kinds, for w in {minimum, 2x, 5x} and l in {minimum,
+2x}, a generated device alone is DRC clean (tech file and deck) on FreePDK45,
+transistor LVS reports the requested W and L, and task `t5` can be solved with
+two `layout_add_mos` calls plus wires (add that as a test next to
+`tests/test_tasks.py::test_freeform_inverter_task`; the hand-drawn inverter
+there shows dimensions that are known to pass).
+
+### B4. DEF import and export — ANY
+
+**Why.** DEF keeps instance and net names, which GDS does not. **State:** not
+started; GDS/OASIS import and export and SKILL export exist (`interop.py`).
+**Specification.** `interop.export_def(layout, sch, path)` writes DIEAREA,
+COMPONENTS (placed instances with orientation), PINS (from labels) and NETS
+with the wires as routed segments; `import_def` reads COMPONENTS and NETS back.
+Units from `pdk.dbu`. Add `def` to `export_layout`'s formats and to
+`layout_import` (tools already exist; only the format list grows).
+**Done when** export then import of `counter4` gives a layout that is DRC
+clean and LVS matching, with the same instance names.
+
+### B5. Router and placer — ANY
+
+**State.** Grid router: Dijkstra per net, pin access with pads, retry with
+re-ordering. `alu8` (113 cells) routes at utilisation 0.5 and leaves 8 nets
+open at 0.7. No rip-up, no wrong-way jogs, no boundary pins.
+**Steps, in order of value:** (1) rip-up and re-route: when a net fails, remove
+the routed nets that block its cheapest path, route it, re-route those;
+(2) honour the `net` tag of wires an agent drew before calling `auto_route`;
+(3) I/O pins on the boundary; (4) placer: swap cells to shorten wires.
+**Done when** `rhythmock flow examples/alu8.v --top alu8 --utilization 0.7`
+routes with 0 failed nets, DRC clean, LVS match, and all tests still pass.
+
+### B6. Several threshold flavours per polarity — ANY
+
+**State.** One n and one p model; other names are aliases compared as the same
+device. **Steps.** Let `[lvs.devices]` take a list `[[lvs.devices.mos]]` with
+`model`, `polarity` and `marker` (a layer expression that must cover the gate,
+like the expressions of the R/D/C devices); extract one device class per
+entry in `lvs_devices.extract_devices`; keep the present keys working.
+**Done when** a test with two flavours told apart by a marker layer passes on
+`tests/data/minipdk`, and the old tests are unchanged.
+
+### B7. Smaller items — ANY
+
+* Rule-deck violations carry no measured value (the deck's markers have none);
+  for edge-pair markers the distance could be computed in `deck.py`.
+* Antenna rules with `'side` (side-wall area) are unsupported (`antenna.py`).
+* Same-net spacing uses drawn connectivity only; density is checked on the
+  whole layout, not in windows.
+* The capacitor path of transistor LVS has no test.
+* A SKILL script that dumps a Virtuoso layout as rhythmock JSON (names
+  preserved) would remove the need for Stream Out in A3.
+
+---
+
+## Part C: needs another environment
+
+### C1. Virtuoso exchange — EDA
+
+**State.** Nothing written by rhythmock has been loaded in Virtuoso, and no
+file written by Virtuoso has been read. **Owner, about half an hour:**
+1. `rhythmock --workspace ws export counter4 --format gds` and Stream In the
+   file in Virtuoso (with the kit's layer map). Report: does it open, are the
+   layers right, are instances bound to the library cells?
+2. `rhythmock --workspace ws export counter4 --format skill --cell-lib <library>`
+   and `load("...il")` in the CIW. Report the first error message, if any.
+3. Stream Out any small layout and `rhythmock import-layout file.gds --design x`;
+   report what `rhythmock status x` says.
+4. Run `via_cells.il` from A2.
+**Then (ANY):** fix `interop.export_skill`, `interop.import_stream` and
+`doctor._SKILL` from the reported messages; each fix gets a test with the
+offending construct.
+**Done when** all four work in a real session and `HANDOFF.md` says so.
+
+### C2. Native Windows and macOS — OS
+
+**State.** Developed and tested on Linux only; `RESTART_GUIDE.md` sections 3.2
+and 3.3 give the install steps. Known Windows-specific code: atomic file
+replace with retry (`api.py`), `vm.cmd` wrapper (`tasks.prepare_run`).
+**Steps.** Install as in the guide, run `python -m pytest -q`.
+**Done when** the tests pass or each failure is fixed or explained in
+`RESTART_GUIDE.md` section 9.
+
+---
+
+## Already done (do not redo)
+
+The old lists still named these as open; they are finished and tested:
+cross-check of DRC against an independent open deck, which also runs as a
+second rule source; resistors and diodes in transistor LVS; a first-order wire
+capacitance in layout simulation; the web UI driven in a real browser
+(`tests/test_ui_browser.py`); graded tasks with scoring; runs with real agents
+on the small tasks; placeable fixed vias from LEF or GDS.

@@ -1,0 +1,297 @@
+# rhythmock
+
+A mock Cadence-Virtuoso-style environment in Python. It takes a Verilog file,
+turns it into a schematic, and gives AI agents (or you) a layout canvas that is
+checked against the design rules of a real Virtuoso technology file. It runs as
+an MCP server, as a command line tool, or as a Python library.
+
+    Verilog --Yosys--> schematic (library cells / transistors)
+                          |
+                          v
+            layout canvas (cells, rects, paths, vias, labels)
+                          |
+       DRC from the .tf constraint groups + user keep-out / locked regions
+       LVS at cell level and at transistor level (device extraction)
+                          |
+                          v
+                     GDSII, PNG, reports
+
+The bundled PDK is FreePDK45 (NCSU's open 45 nm kit, real Virtuoso tech file)
+with the Nangate Open Cell Library. The PDK is a folder plus one `pdk.toml`;
+swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
+
+## Install
+
+Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS should work but are untested, see `RESTART_GUIDE.md`).
+
+    python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+    pip install -e ".[dev]"
+    pytest                     # 73 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+
+Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
+GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
+instead if present), `mcp` (server SDK, 1.x or 2.x), `tomli` (Python 3.10 only).
+
+Optional external programs (`sudo apt install ngspice klayout` on Debian,
+Ubuntu and WSL); without them the rest works and the related tests are skipped:
+
+| program | used for |
+|---|---|
+| `ngspice` | the simulation tools |
+| `klayout` (the application) | running rule decks as a second rule source in `run_drc` |
+| Chrome or Chromium + `pip install playwright` | `tests/test_ui_browser.py`, which drives the web UI in a real browser |
+
+## Quick start
+
+    rhythmock flow examples/counter4.v --top counter4
+
+    synthesis : {"AND3_X1": 1, "AND4_X1": 2, ... "DFF_X1": 4, ...}
+    placement : 16 cells, 6 rows, core [0.0, 0.0, 7.6, 8.4]
+    routing   : 20 nets routed, 0 failed
+    DRC       : clean {} constraint violations: 0 (library-internal, not counted: 535)
+    LVS       : match {}
+    GDS       : workspace/counter4/counter4.gds
+    picture   : workspace/counter4/counter4.png
+
+With obstacles:
+
+    rhythmock flow examples/counter4.v --top counter4 --design c4_obstacles \
+             --constraints examples/constraints_example.json
+
+Starting from an existing schematic instead of Verilog:
+
+    rhythmock import my_block.cdl --design my_block            # then place/route by agent or by hand
+    rhythmock flow my_block.cdl --design my_block              # or run the automatic flow on it
+
+Other commands: `rhythmock ui`, `rhythmock info`, `rhythmock status <design>`, `rhythmock drc <design>`,
+`rhythmock lvs <design>`, `rhythmock render <design>`,
+`rhythmock constrain <design> keepout --x 150 350 --y 0 500 [--layers metal2 metal3]`.
+
+## Web UI
+
+    rhythmock ui --workspace workspace --port 8800             # http://127.0.0.1:8800
+    rhythmock-mcp --workspace workspace --ui-port 8800         # or alongside the MCP server
+
+![web UI](docs/ui.png)
+
+The page shows the layout, status, DRC and LVS results of a design and
+follows the workspace files, so an agent's edits appear within a second or
+two. You can drag a region on the picture and then draw a rectangle on a
+layer, add a keep-out or locked region, list and delete the objects in it,
+place a via or a label at its centre, place an instance at its corner, or
+zoom; buttons run the placement and routing helpers, undo, and export GDS. An
+activity list shows the tool calls agents make as they happen. The "All tools" panel lists every tool of the MCP server (it is built
+from the same list, `src/rhythmock/tools.py`) with a form for its arguments,
+so anything an agent can do can also be done from the page. Changes you make are saved to the same files and are seen by the agent
+on its next tool call. Region constraints can be edited from the UI even when
+they are frozen for agents. It binds to 127.0.0.1 and has no login.
+
+The exported GDS also opens in KLayout or Virtuoso if you prefer those.
+
+## Agent experiments
+
+    rhythmock task list
+    rhythmock --workspace ws task setup t3_route_counter_obstacles      # creates the design and ws/<design>/TASK.md
+    rhythmock-mcp --workspace ws --no-auto --freeze-constraints --ui-port 8800
+    rhythmock --workspace ws score t3_route_counter_obstacles           # after the agent has finished
+
+`tasks/` holds six graded starting points, from connecting two placed cells
+to drawing an inverter from individual transistors with no library cells.
+Each has a solution in `tests/test_tasks.py`, so every task is known to be
+solvable. `TASK.md` is the text to hand to the agent. Every tool call made
+through the MCP server or the web UI is appended to
+`<workspace>/activity.jsonl`; `score` (also an MCP tool and in the UI)
+reports the outcome (done, DRC, constraint and LVS numbers) and the effort
+(calls, edits, checks, errors, time), and the UI shows the calls as they happen.
+
+## Simulation
+
+    rhythmock sim counter4 --clock clk --vectors vectors.json      # logic check, layout against schematic
+
+`simulate_logic` applies input vectors (all combinations by default, or one
+per clock cycle with `clock`), reads the outputs as 0/1/x and, with
+`source="both"`, lists every step where the netlist extracted from the layout
+behaves differently from the schematic. `simulate` runs a transient with
+stimuli given as levels, clocks, bit patterns or piecewise-linear points and
+returns edges, sampled waveforms, `meas` results and average supply power.
+With the layout as source every net also carries the capacitance of its
+wiring (area and edge terms per layer, from the technology LEF or
+`pdk.toml [parasitics]`), so long wires slow a gate down as they should.
+`spice_netlist` writes the subcircuit used. The simulator command and the
+model files are set in `pdk.toml [spice]`. See `docs/LIMITATIONS.md` for
+what the simulation does not include (parasitics, above all).
+
+## Schematic input
+
+Three ways to get a schematic:
+
+| source | how | notes |
+|---|---|---|
+| Verilog RTL | `synthesize` | Yosys maps it to library cells |
+| existing netlist | `schematic_import` / `rhythmock import` | SPICE or CDL (`X` cell instances, `M` transistors, hierarchy is flattened), gate-level Verilog of library cells (taken as-is), or rhythmock JSON |
+| by hand | `schematic_new` + `schematic_edit` | add cell instances, primitive transistors, ports |
+
+A Virtuoso schematic cellview is an OpenAccess database and cannot be read
+directly: export it from Virtuoso with File, Export, CDL and import that.
+Cells named in the netlist must exist in the loaded PDK's library;
+transistors (`M` lines with W and L) need no library.
+
+## Exchanging files with Virtuoso
+
+Virtuoso stores cellviews in OpenAccess, a binary database that can only be
+read or written through the OpenAccess libraries, so rhythmock does not touch
+it directly. It uses the formats Virtuoso itself imports and exports:
+
+| direction | what | rhythmock | in Virtuoso |
+|---|---|---|---|
+| Virtuoso to rhythmock | layout | `rhythmock import-layout chip.gds --design d` | File, Export, Stream (GDSII or OASIS) |
+| Virtuoso to rhythmock | schematic | `rhythmock import block.cdl --design d` | File, Export, CDL |
+| Virtuoso to rhythmock | technology | `pdk.toml` `techfile =` | Technology File Manager, Dump |
+| rhythmock to Virtuoso | layout | `rhythmock export d --format gds` (or `oasis`) | File, Import, Stream |
+| rhythmock to Virtuoso | layout, native | `rhythmock export d --format skill --cell-lib <lib>` | `load("d.il")` in the CIW, then call the function it prints |
+| rhythmock to Virtuoso | schematic | `rhythmock export d --format cdl` (or `verilog`) | File, Import, Spice / Verilog |
+
+The same operations are in the web UI under "Import / export" (type a file
+path, press a button) and are MCP tools (`layout_import`, `export_layout`,
+`schematic_import`, `schematic_export`).
+
+Notes:
+
+* On layout import, cells whose names match PDK library cells become
+  instances (the PDK's own copy of the cell is used), other hierarchy is
+  flattened to polygons, text becomes labels, and layers are translated
+  through the PDK layer map; shapes on unmapped layers are counted in the
+  result and dropped.
+* Stream files carry no instance names. If the design has a schematic,
+  instances are renamed to match it by cell type and connectivity so that
+  cell-level LVS works. rhythmock's own GDS/OASIS keeps names in property 1.
+* The SKILL script creates a real layout cellview with instances of your
+  standard-cell library plus rectangles, polygons and labels (vias are
+  written as their shapes). It was generated from the documented `db*`
+  functions but has not been run in Virtuoso.
+
+Three such runs were made with Claude Sonnet and Haiku (connect two cells;
+the same around a keep-out; draw an inverter from polygons). All three finished
+in 9 to 14 tool calls; their records are in `examples/agent_runs/`, and what
+they revealed about the software, including one hole in the DRC, is in
+`HANDOFF.md` under "Agent runs".
+
+An agent that cannot attach an MCP server itself (or a shell script) can use
+the same tools through a running HTTP server:
+
+    rhythmock-mcp --workspace ws --no-auto --transport streamable-http --port 8765 &
+    rhythmock tools --url http://127.0.0.1:8765/mcp                  # usage notes and tool list
+    rhythmock tools run_drc --url ...                                # one tool in full
+    rhythmock call design_status '{"design": "t1_connect_two_cells"}' --url ...
+
+(`RHYTHMOCK_URL` can replace `--url`; arguments may be `@file.json`; pictures
+are saved to `--out-dir`.)
+
+## MCP server
+
+    rhythmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio
+    rhythmock-mcp --transport streamable-http --port 8765               # HTTP
+
+Claude Code:
+
+    claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk /abs/path/pdks/freepdk45 --workspace /abs/path/workspace
+
+Generic client config (Claude Desktop, Cursor, ...):
+
+    {"mcpServers": {"rhythmock": {
+        "command": "/abs/path/.venv/bin/rhythmock-mcp",
+        "args": ["--pdk", "/abs/path/pdks/freepdk45", "--workspace", "/abs/path/workspace"]}}}
+
+Options for agent experiments:
+
+| option | effect |
+|---|---|
+| `--no-auto` | hides `auto_place`, `add_power_straps`, `auto_route`: the agent must do the layout itself |
+| `--constraints file.json` | region constraints applied to every new layout |
+| `--ui-port N` | also serves the web UI |
+| `--freeze-constraints` | hides `constraint_add` / `constraint_remove`: the agent cannot change the obstacles |
+
+Tools (all coordinates in microns):
+
+| group | tools |
+|---|---|
+| PDK | `pdk_info`, `pdk_rules`, `pdk_via_defs`, `pdk_list_cells`, `pdk_cell_info` |
+| schematic | `synthesize`, `schematic_import`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
+| layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_delete`, `layout_undo`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
+| helpers | `auto_place`, `add_power_straps`, `auto_route` |
+| checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
+| simulation | `spice_netlist`, `simulate`, `simulate_logic` |
+| monitoring | `activity`, `score` |
+| obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |
+| output / exchange | `export_layout`, `export_gds`, `layout_import`, `render`, `list_designs` |
+
+`docs/AGENT_GUIDE.md` is a walkthrough written for the agent that will use them.
+
+## Region constraints (obstacles)
+
+    {"kind": "keepout", "layers": "all",              "x": [150, 350], "y": [0, 500]}
+    {"kind": "locked",  "layers": ["metal1","poly"],  "bbox": [x1, y1, x2, y2], "mode": "enforce"}
+
+* `keepout`: no geometry on the listed layers may overlap the region.
+* `locked`: geometry on the listed layers inside the region is frozen as it
+  was when the constraint was added; adding, changing or deleting is refused,
+  and DRC compares against a stored snapshot.
+* `mode: notify` (default) lets a keep-out edit through with a warning and
+  reports it in DRC, so you can measure whether an agent avoids obstacles.
+  `mode: enforce` rejects the edit.
+
+Add them from a file (`--constraints`), the CLI (`rhythmock constrain`), the
+MCP tool `constraint_add`, or Python (`Layout.add_constraint`).
+
+## Is Verilog-to-schematic automated?
+
+Yes. Logic synthesis and technology mapping are a solved, deterministic
+problem, so Yosys does it: the result is correct by construction and
+repeatable, which an LLM cannot promise. Agents can still edit the schematic
+(`schematic_edit`) or build one from scratch, including primitive transistors
+for full-custom work.
+
+## Using your own kit
+
+    rhythmock --pdk pdks/private/mykit doctor                 # what is missing or unsupported, and what to do
+    rhythmock --pdk pdks/private/mykit via-cells --out dir    # script and steps to export custom vias from Virtuoso
+    rhythmock --pdk pdks/private/mykit --workspace ws compare --gds ref.gds --calibre ref.drc.results
+
+`doctor` checks a kit configuration (`pdk.toml`, see `docs/PDK_GUIDE.md`) and
+prints a fix for every problem. `compare` takes a reference layout and
+Calibre's ASCII DRC results for it and reports, by location, where rhythmock
+and Calibre agree and differ. The order of work for a real kit is in
+`docs/BACKLOG.md`, part A.
+
+## Rule decks
+
+A tech file holds only part of a kit's rules. `pdk.toml [[drc.decks]]` adds
+decks written for KLayout's DRC engine as a second rule source: `run_drc`
+runs them through the `klayout` program and merges their violations into the
+same report (`FreePDK45:METAL1.4`, ...). The bundled FreePDK45 deck was
+written independently from the kit's rule manual; it is what showed that the
+tech file lacks the kit's via-enclosure rule. Calibre, PVS and Assura decks
+cannot be run.
+
+## How faithful is the DRC?
+
+Read `docs/LIMITATIONS.md` before relying on it; it has a table of which
+rule kinds were cross-checked against the independent deck and which were
+not. In short: rule values and
+layers come straight from the constraint groups of the Virtuoso `.tf`, each
+rule type has a documented geometric interpretation, and rules that are not
+understood are listed in every report under `unsupported_rules`. It has not
+been compared against a real Virtuoso or sign-off run, and sign-off decks
+(Calibre, PVS, Assura) contain rules a tech file does not.
+
+## Layout of this repository
+
+    src/rhythmock/      the package (see HANDOFF.md for a module map)
+    pdks/freepdk45/    bundled PDK + pdk.toml + licences
+    examples/          Verilog examples, constraint file
+    tasks/             graded starting points for agent experiments
+    tests/             pytest suite, miniature test PDK
+    docs/              PDK_GUIDE, FILES_NEEDED, AGENT_GUIDE, LIMITATIONS
+    RESTART_GUIDE.md   how to continue the work on another machine (Linux server, WSL, Windows)
+    HANDOFF.md         project state, decisions, next steps (start here to continue the work)
+    THIRD_PARTY.md     where the bundled files came from and their licences
