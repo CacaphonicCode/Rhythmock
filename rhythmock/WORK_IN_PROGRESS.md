@@ -25,7 +25,7 @@ permissions, not operations: the agent cannot remove the owner's areas, and
    an agent server is attached.
 3. [x] Rendered pictures (UI and the agent's `render`) show the origin axes
    and a labelled grid.
-4. [ ] UI flow panels that work from an empty workspace: new design (Verilog
+4. [x] UI flow panels that work from an empty workspace: new design (Verilog
    text or file, netlist, GDS, empty), schematic view, layout helpers with
    their options, DRC, LVS (cell / transistor), SPICE netlist, logic and
    transient simulation with a waveform plot.
@@ -44,6 +44,7 @@ first.
 
 (newest first; one line per step with the commit that contains it)
 
+* step 4: the UI does the whole flow from an empty workspace
 * step 3: pictures show the origin axes and a labelled grid
 * step 2: the MCP server announces itself; the UI shows "agent attached"
 * step 1: areas belong to whoever made them (this commit, see `git log`)
