@@ -23,7 +23,7 @@ permissions, not operations: the agent cannot remove the owner's areas, and
    cannot remove the owner's. Areas in older files count as the owner's.
 2. [x] The MCP server announces itself in the workspace; the UI shows whether
    an agent server is attached.
-3. [ ] Rendered pictures (UI and the agent's `render`) show the origin axes
+3. [x] Rendered pictures (UI and the agent's `render`) show the origin axes
    and a labelled grid.
 4. [ ] UI flow panels that work from an empty workspace: new design (Verilog
    text or file, netlist, GDS, empty), schematic view, layout helpers with
@@ -44,6 +44,7 @@ first.
 
 (newest first; one line per step with the commit that contains it)
 
+* step 3: pictures show the origin axes and a labelled grid
 * step 2: the MCP server announces itself; the UI shows "agent attached"
 * step 1: areas belong to whoever made them (this commit, see `git log`)
 
