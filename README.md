@@ -51,9 +51,9 @@ is summarised in `kit_data/`. What is open:
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
 | `REMINDERS.md` | the owner's open items, and the `--nda-ok` deck fix to make before the export |
 | `rhythmock/` | the mock environment. Start with `rhythmock/docs/BACKLOG.md` (what is left), `HANDOFF.md` (state, module map), `RESTART_GUIDE.md` (installation) |
-| `kit_summary.py` | runs on the university machine. Summarises the real kit without revealing NDA data, or (`--nda-ok`) exports it after clearance |
-| `test_kit_summary.sh` | regression test for `kit_summary.py` (`bash test_kit_summary.sh`, expect 43 passed) |
-| `KIT_SUMMARY.md` | guide to `kit_summary.py`, and everything known about the real kit |
+| `VM-PDK-Exporter.py` | runs on the university machine. Summarises the real kit without revealing NDA data, or (`--nda-ok`) exports it after clearance |
+| `test_VM-PDK-Exporter.sh` | regression test for `VM-PDK-Exporter.py` (`bash test_VM-PDK-Exporter.sh`, expect 43 passed) |
+| `VM-PDK-Exporter.md` | guide to `VM-PDK-Exporter.py`, and everything known about the real kit |
 | `kit_data/kit_summary_v10.txt` | latest summary of the real kit, produced on the university machine by v10 |
 | `kit_data/<confidential kit>_pdk.toml.template` | the real kit's configuration, ready to copy into `rhythmock/pdks/private/<confidential kit>/` after clearance; lines marked TODO need values from the real files |
 
