@@ -35,14 +35,14 @@ Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
 instead if present), `mcp` (server SDK, 1.x or 2.x), `tomli` (Python 3.10 only).
 
-Optional external programs (`sudo apt install ngspice klayout` on Debian,
-Ubuntu and WSL); without them the rest works and the related tests are skipped:
+Optional external programs; without them the rest works and the related
+tests are skipped (the skip reason says what is missing):
 
 | program | used for |
 |---|---|
-| `ngspice` | the simulation tools |
-| `klayout` (the application) | running rule decks as a second rule source in `run_drc` |
-| Chrome or Chromium + `pip install playwright` | `tests/test_ui_browser.py`, which drives the web UI in a real browser |
+| `ngspice` (`sudo apt install ngspice`) | the simulation tools, and section 5 of the web UI |
+| `klayout`, the application: a current package from https://www.klayout.de/build.html (tested 0.30.13). Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes; rhythmock then skips the decks and says why | running rule decks as a second rule source in `run_drc` |
+| `pip install playwright`, then Chrome/Chromium or `python -m playwright install chromium` | `tests/test_ui_browser.py` and `tests/test_ui_flow_browser.py`, which drive the web UI in a real browser |
 
 ## Quick start
 

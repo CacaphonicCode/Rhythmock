@@ -4,11 +4,11 @@ Each test pins the fix for one finding (F1..F7 in HANDOFF.md, section
 "Agent runs"). They are about what an agent is *told*, not about new checks.
 """
 import json
-import shutil
 
 import pytest
 
 from rhythmock import tasks
+from rhythmock.deck import klayout_app
 from rhythmock.api import ApiError, Session
 from rhythmock.jsonfmt import compact
 from rhythmock.tools import build_tools, check_arguments, usage
@@ -79,7 +79,7 @@ def test_f4_adding_a_via_reports_pads_and_a_hint(S):
 
 
 # the rule deck is run by the KLayout application, as in test_crosscheck_deck.py
-@pytest.mark.skipif(shutil.which("klayout") is None, reason="klayout application not installed")
+@pytest.mark.skipif(not klayout_app()["works"], reason=str(klayout_app()["reason"]))
 def test_f4_the_suggested_enclosure_is_clean_for_tech_file_and_deck(S):
     r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3}])
     assert len(r["hints"]) == 1

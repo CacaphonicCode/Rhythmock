@@ -31,7 +31,7 @@ permissions, not operations: the agent cannot remove the owner's areas, and
    transient simulation with a waveform plot.
 5. [x] Parity test: the UI and the MCP server expose the same tools, and
    every control on the page calls one of them. Docs.
-6. [ ] KLayout application: say clearly when it is too old (Ubuntu 22.04's
+6. [x] KLayout application: say clearly when it is too old (Ubuntu 22.04's
    0.26.2 crashes on the deck; 0.30.13 is the version matching the Python
    package). Docs.
 
@@ -44,6 +44,7 @@ first.
 
 (newest first; one line per step with the commit that contains it)
 
+* step 6: KLayout application checked once, explained in one sentence
 * step 5: parity test (UI = MCP server) and docs
 * step 4: the UI does the whole flow from an empty workspace
 * step 3: pictures show the origin axes and a labelled grid

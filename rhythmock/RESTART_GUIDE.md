@@ -85,7 +85,9 @@ if the owner's licence allows it.
 
 ```sh
 # inside the WSL distribution (Ubuntu 22.04 or newer has Python 3.10+)
-sudo apt update && sudo apt install -y python3-venv git ngspice klayout
+sudo apt update && sudo apt install -y python3-venv git ngspice
+# KLayout application: Ubuntu's own package is too old on 22.04 (0.26.2 crashes on the deck);
+# install the current .deb for your Ubuntu version from https://www.klayout.de/build.html
 cd ~ && git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]" && pytest
