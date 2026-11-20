@@ -39,11 +39,19 @@ async def _run(ws: str, extra: list[str]):
                 out["render"] = await call("render", design="m")
                 out["score"] = await call("score", design="m")
                 out["activity"] = await call("activity", design="m")
+                # C1 was made by the owner before the server started; the agent may not remove it
+                out["rm_owner"] = await call("constraint_remove", design="m", id="C1")
+                await call("constraint_add", design="m", kind="keepout", bbox=[60, 60, 61, 61])
+                out["rm_own"] = await call("constraint_remove", design="m", id="C2")
     return out
 
 
-def test_mcp_roundtrip(tmp_path):
+def test_mcp_roundtrip(tmp_path, pdk):
+    from rhythmock.api import Session
+    Session(pdk, tmp_path).constraint_add("m", "keepout", [50, 50, 51, 51])     # as the web UI would
     out = asyncio.run(_run(str(tmp_path), []))
+    assert out["rm_owner"][0] is True and "belongs to the owner" in out["rm_owner"][1]
+    assert out["rm_own"] == (False, '{"removed": "C2"}')
     assert {"pdk_info", "synthesize", "layout_add_shapes", "run_drc", "run_lvs", "constraint_add",
             "auto_route", "render", "simulate", "simulate_logic", "spice_netlist"} <= set(out["tools"])
     assert out["synth"][0] is False and json.loads(out["synth"][1])["cell_counts"] == {"MUX2_X1": 1}

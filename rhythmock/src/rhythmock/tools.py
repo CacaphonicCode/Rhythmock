@@ -291,7 +291,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
         @tool
         def constraint_remove(design: str, id: str) -> dict:
-            """Remove a region constraint."""
+            """Remove a region constraint that you added (by = agent). Constraints
+            set by the owner (by = owner) cannot be removed."""
             return S.constraint_remove(design, id)
 
     # ---- output --------------------------------------------------------------

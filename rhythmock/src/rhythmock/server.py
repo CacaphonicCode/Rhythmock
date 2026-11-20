@@ -186,7 +186,8 @@ def main(argv: list[str] | None = None):
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
     preset = load_constraint_file(a.constraints) if a.constraints else None
-    session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto)
+    session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto,
+                      role="agent")
     print(f"rhythmock: PDK '{session.pdk.name}', workspace {session.ws}", file=sys.stderr)
     if a.ui_port:
         from .ui import serve

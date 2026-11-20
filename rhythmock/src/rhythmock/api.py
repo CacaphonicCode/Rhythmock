@@ -34,7 +34,12 @@ class ApiError(Exception):
 class Session:
     def __init__(self, pdk: Pdk | str | Path, workspace: str | Path = "workspace",
                  preset_constraints: list[dict] | None = None, freeze_constraints: bool = False,
-                 allow_auto: bool = True):
+                 allow_auto: bool = True, role: str = "owner"):
+        # role = owner (CLI, web UI, tasks) | agent (the MCP server). It decides who made a
+        # region constraint and which constraints a call may remove.
+        if role not in ("owner", "agent"):
+            raise ApiError("role must be 'owner' or 'agent'")
+        self.role = role
         self.pdk = pdk if isinstance(pdk, Pdk) else Pdk(pdk)
         self.ws = Path(workspace).resolve()
         self.ws.mkdir(parents=True, exist_ok=True)
@@ -873,7 +878,7 @@ class Session:
                 raise ApiError("give bbox=[x1,y1,x2,y2] or x_range=[x1,x2] and y_range=[y1,y2]")
             bbox = [x_range[0], y_range[0], x_range[1], y_range[1]]
         try:
-            res = l.add_constraint(kind, bbox, layers, mode, note)
+            res = l.add_constraint(kind, bbox, layers, mode, note, by=self.role)
         except LayoutError as e:
             raise ApiError(str(e)) from e
         self._save(design)
@@ -889,11 +894,18 @@ class Session:
                            "mode notify": "an offending edit is accepted but listed under violations (here and in "
                                           "run_drc); the design is not done while any remains",
                            "mode enforce": "an offending edit is rejected with an error",
-                           "frozen": "true = constraints cannot be added or removed through the tools"}}
+                           "frozen": "true = constraints cannot be added or removed through the tools",
+                           "by owner": "set by a person, a task or the harness; agents cannot remove it",
+                           "by agent": "added through the tools; can be removed again through them"}}
 
     def constraint_remove(self, design: str, id: str) -> dict:
+        l = self.lay(design)
+        c = next((c for c in l.constraints if c["id"] == id), None)
+        if c is not None and self.role == "agent" and c.get("by", "owner") != "agent":
+            raise ApiError(f"constraint {id} belongs to the owner (made in the web UI, by a task or by the "
+                           "harness); agents can only remove constraints they added themselves")
         try:
-            self.lay(design).remove_constraint(id)
+            l.remove_constraint(id)
         except LayoutError as e:
             raise ApiError(str(e)) from e
         self._save(design)
