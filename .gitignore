@@ -13,3 +13,6 @@ via_export/
 RhythmockVirtEnv/
 # Default workspace when rhythmock runs from the top folder.
 /workspace/
+
+# pixi: the installed environment (rebuilt from pixi.lock, never committed)
+.pixi/
