@@ -17,17 +17,28 @@ On every start:
      folder and from the current rhythmock/pyproject.toml. If it passes, run the
      command;
   C. if it fails, delete it;
-  D. build it again (python -m venv, then pip install -e "rhythmock[dev]");
+  D. build it again (python -m venv, then pip install -e "rhythmock[dev,browser]",
+     and Playwright's Chromium for the web-UI tests);
   E. check again and run the command.
 
 Whether the environment "fails" is decided by the check in B, not by the exit
 code of the command: a DRC that finds errors, or a mistyped argument, must not
 cause a rebuild that takes minutes. The command's own exit code is passed on.
 
+(Developer notes. Users: run ./launcher.py without arguments for the guide, USAGE below.)
+
 Launcher options (first argument only; everything else goes to `rhythmock`):
   --rebuild        delete and rebuild the environment, then stop
   --test [args]    run the test suite (pytest, inside rhythmock/)
+  --check          list the optional programs outside the environment and how
+                   to install the missing ones; exit code 1 if one is missing
   (no arguments)   print this help
+
+Optional programs outside the environment (Linux and WSL; see README.md, "What
+you need"): ngspice for SPICE simulation, and the KLayout application for rule
+decks. Rhythmock works without them; the features that need them say so. The
+launcher lists them after a build, with --test and with --check; on other
+starts it prints one line, only if one is missing.
 
 Messages from the launcher go to stderr and pip's output to a log file, so
 stdout carries only rhythmock's own output (`rhythmock mcp` speaks the MCP
@@ -46,7 +57,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-LAUNCHER_VERSION = 1            # bump to force a rebuild of every environment after a launcher change
+LAUNCHER_VERSION = 2            # bump to force a rebuild of every environment after a launcher change
 MIN_PYTHON = (3, 10)
 HERE = Path(__file__).resolve().parent
 PKG = HERE / "rhythmock"
@@ -54,6 +65,7 @@ ENV = HERE / "RhythmockVirtEnv"
 MARKER = ENV / "made-by-rhythmock-launcher.txt"
 STAMP = ENV / "rhythmock-stamp.json"
 LOG = ENV / "build.log"
+EXTERNAL = ENV / "external-programs.json"       # cached KLayout check (re-done when the program changes)
 WINDOWS = os.name == "nt"
 
 CHECK = r"""
@@ -174,10 +186,12 @@ def build() -> None:
     steps = [
         ("creating the environment", [py, "-m", "venv", str(ENV)], True),
         ("updating pip", pip + ["install", "--upgrade", "--retries", "0", "--timeout", "10", "pip"], False),
-        ("installing rhythmock and its packages (klayout, yowasp-yosys, mcp, pytest)",
-         pip + ["install", "-e", ".[dev]"], True),
+        ("installing rhythmock and its packages (klayout, yowasp-yosys, mcp, pytest, playwright)",
+         pip + ["install", "-e", ".[dev,browser]"], True),
         ("preparing Yosys (compiled once, so the first synthesis is not slow)",
          [str(env_python()), "-c", "import sys, yowasp_yosys; sys.exit(yowasp_yosys.run_yosys(['-V']))"], False),
+        ("downloading the browser for the web-UI tests (Playwright's Chromium, once per computer)",
+         [str(env_python()), "-m", "playwright", "install", "chromium"], False),
     ]
     with open(LOG, "w", encoding="utf-8") as log:
         for k, (what, cmd, needed) in enumerate(steps, 1):
@@ -203,11 +217,11 @@ def build() -> None:
     STAMP.write_text(json.dumps(wanted_stamp(), indent=1) + "\n")
 
 
-def ensure() -> None:
-    """Steps A-E up to the point where the command can run."""
+def ensure() -> bool:
+    """Steps A-E up to the point where the command can run. True if it (re)built."""
     reason = problem()
     if reason is None:
-        return
+        return False
     if ENV.exists():
         say(f"the environment in {ENV.name}/ cannot be used: {reason}. Deleting it and building it again.")
         wipe()
@@ -216,6 +230,75 @@ def ensure() -> None:
     if reason is not None:
         die(f"the environment was rebuilt but still cannot be used: {reason}. Build log: {LOG}")
     say("environment ready")
+    return True
+
+
+# ------------------------------------------------- optional programs outside the environment
+KLAYOUT_HOWTO = ("download the .deb for your Ubuntu version from https://www.klayout.de/build.html "
+                 "(tested: 0.30.13), then: sudo apt install ./klayout_<version>_amd64.deb. "
+                 "Ubuntu 22.04's own `apt install klayout` gives 0.26.2, which crashes")
+
+
+def _klayout_status() -> dict:
+    """rhythmock.deck.klayout_app() run in the environment, cached until the program file changes."""
+    exe = shutil.which("klayout")
+    key = None
+    if exe:
+        st = os.stat(exe)
+        key = [os.path.realpath(exe), st.st_mtime_ns, st.st_size]
+    try:
+        cached = json.loads(EXTERNAL.read_text())
+        if cached.get("key") == key:
+            return cached["status"]
+    except (OSError, ValueError, KeyError):
+        pass
+    code = "import json; from rhythmock.deck import klayout_app; print(json.dumps(klayout_app()))"
+    try:
+        p = subprocess.run([str(env_python()), "-c", code], capture_output=True, text=True, timeout=300,
+                           stdin=subprocess.DEVNULL)
+        status = json.loads(p.stdout.strip().splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.TimeoutExpired) as e:
+        status = {"works": False, "version": None, "reason": f"the check itself failed ({type(e).__name__})"}
+    try:
+        EXTERNAL.write_text(json.dumps({"key": key, "status": status}))
+    except OSError:
+        pass
+    return status
+
+
+def external_programs() -> list[dict]:
+    """[{name, ok, detail, needed_for, install}] for the programs rhythmock uses but cannot install."""
+    ng = shutil.which("ngspice")
+    kl = _klayout_status()
+    return [
+        {"name": "ngspice", "ok": bool(ng), "detail": ng or "not on PATH",
+         "needed_for": "SPICE simulation: simulate, simulate_logic and section 5 of the web UI",
+         "install": "sudo apt install ngspice"},
+        {"name": "KLayout application", "ok": bool(kl.get("works")),
+         "detail": kl.get("version") if kl.get("works") else (kl.get("reason") or "not working").split(". Install")[0],
+         "needed_for": "rule decks in run_drc (a second, independent rule check); the deck tests",
+         "install": KLAYOUT_HOWTO},
+    ]
+
+
+def report_external(full: bool) -> bool:
+    """Print the optional programs (all of them if `full`, else one line if one is missing). True if all ok."""
+    progs = external_programs()
+    missing = [p for p in progs if not p["ok"]]
+    if full:
+        say("optional programs outside the environment (Linux / WSL):")
+        for p in progs:
+            print(f"    {'ok     ' if p['ok'] else 'MISSING'}  {p['name']}: {p['detail']}", file=sys.stderr)
+            if not p["ok"]:
+                print(f"             needed for: {p['needed_for']}", file=sys.stderr)
+                print(f"             install: {p['install']}", file=sys.stderr)
+        if missing:
+            say("rhythmock works without them; only the features named above are unavailable.")
+    elif missing:
+        say("missing optional program(s): " + ", ".join(p["name"] for p in missing)
+            + ". Details and how to install: ./launcher.py --check")
+    sys.stderr.flush()
+    return not missing
 
 
 def run(cmd: list[str], cwd: Path | None) -> int:
@@ -227,17 +310,51 @@ def run(cmd: list[str], cwd: Path | None) -> int:
             continue
 
 
+USAGE = """\
+Rhythmock: a mock of Cadence Virtuoso, for testing whether AI agents can lay out chips.
+
+Usage:  ./launcher.py <command>          (Windows: python launcher.py <command>)
+The first command sets everything up by itself (about 3 minutes, needs internet).
+
+Getting started
+  ./launcher.py --test       check that everything works (runs all tests)
+  ./launcher.py ui           open the web UI at http://127.0.0.1:8800 and do everything there:
+                             Verilog -> schematic -> layout -> DRC and LVS -> SPICE simulation
+  ./launcher.py flow rhythmock/examples/counter4.v --top counter4
+                             run the whole chain once, on an example 4-bit counter
+
+Working with an AI agent
+  ./launcher.py mcp          start the MCP server an agent talks to (usually its program does this)
+  claude mcp add rhythmock -- "$PWD/launcher.py" mcp --workspace "$PWD/workspace"
+                             connect Claude Code once, from this folder. Then run
+                             ./launcher.py ui in a second window to watch the agent and
+                             mark areas it must not touch.
+
+More
+  ./launcher.py --help       every rhythmock command
+  ./launcher.py task list    the graded layout tasks agents are tested on
+  ./launcher.py --check      which optional programs (ngspice, KLayout) are installed
+  ./launcher.py --rebuild    set up the Python environment again from scratch
+
+Designs are kept in ./workspace. More in README.md ("Getting started").
+"""
+
+
 def main(argv: list[str]) -> int:
     if not argv:
-        print(__doc__)
+        print(USAGE)
         return 0
     if argv[0] == "--rebuild":
         if ENV.exists():
             say(f"deleting {ENV.name}/ as asked")
             wipe()
         ensure()
+        report_external(full=True)
         return 0
-    ensure()
+    built = ensure()
+    if argv[0] == "--check":
+        return 0 if report_external(full=True) else 1
+    report_external(full=built or argv[0] == "--test")
     if argv[0] == "--test":
         return run([str(env_python()), "-m", "pytest", *argv[1:]], PKG)
     return run([str(env_script("rhythmock")), *argv], None)
