@@ -26,6 +26,13 @@ called `virtmock`. Now: folder `rhythmock/`, commands `rhythmock` and
 (`"format": "virtmock-layout-1"`) still load, because the tag is not checked.
 MCP client configurations and scripts that call `virtmock` must be updated.
 
+Also new in v0.8.0: the launcher in the top folder (`rhythmock.sh`,
+`rhythmock.bat`, `launcher.py`). It builds its own environment in
+`RhythmockVirtEnv/`, checks it on every start, and deletes and rebuilds it
+when it is broken, moved or out of date (`RESTART_GUIDE.md` 3.0). Tested on
+Linux (first build, fast path 0.8 s, broken environment repaired, foreign
+folder refused, MCP handshake, test suite); `rhythmock.bat` is untested.
+
 ## State (v0.7.0): all of the above works
 
 Verified by `pytest` (96 tests, Python 3.10 and 3.13, with ngspice, klayout and Chrome present) and by running the flow on the examples:

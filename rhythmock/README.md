@@ -24,9 +24,13 @@ swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
 
 Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS should work but are untested, see `RESTART_GUIDE.md`).
 
+Easiest: the launcher in the top folder (`../rhythmock.sh`, on Windows
+`..\rhythmock.bat`) builds and maintains its own environment; see
+`../README.md`. By hand:
+
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 73 tests, about 10 s (the first run compiles Yosys' WebAssembly, ~30 s)
+    pytest                     # 99 tests, about 20 s without the optional programs, 4 min with them
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
@@ -192,7 +196,12 @@ are saved to `--out-dir`.)
     rhythmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio
     rhythmock-mcp --transport streamable-http --port 8765               # HTTP
 
-Claude Code:
+Through the launcher (it repairs the environment first if needed; run any
+launcher command once beforehand, so the first start is not a 3-minute build):
+
+    claude mcp add rhythmock -- /abs/path/rhythmock.sh mcp --pdk /abs/path/rhythmock/pdks/freepdk45 --workspace /abs/path/workspace
+
+Claude Code, with an environment made by hand:
 
     claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk /abs/path/pdks/freepdk45 --workspace /abs/path/workspace
 

@@ -36,7 +36,29 @@ machine; tests for new rule kinds use the invented kit `tests/data/minipdk/`.
 Requirements: Python 3.10 or newer, about 300 MB of disk, internet access to
 PyPI for the first install (or a wheel folder, see 3.4). No EDA tools.
 
-Tested: Linux, Python 3.10 and 3.13. **Not tested: native Windows, macOS.**
+Tested: Linux, Python 3.10 and 3.13; native Windows once (section 3.3).
+**Not tested: macOS.**
+
+### 3.0 The launcher (recommended, every platform)
+
+From the top folder of the repository:
+
+```sh
+./rhythmock.sh flow rhythmock/examples/counter4.v --top counter4    # Linux, macOS, WSL
+rhythmock flow rhythmock\examples\counter4.v --top counter4         # Windows (rhythmock.bat)
+./rhythmock.sh --test        # test suite        ./rhythmock.sh --rebuild    # from scratch
+```
+
+On every start `launcher.py` checks the environment in `RhythmockVirtEnv/`:
+its Python starts, every package imports, it was built for this folder and
+from the current `pyproject.toml`. If any of that fails, it deletes the
+environment, builds it again (`python -m venv`, `pip install -e ".[dev]"`,
+log in `RhythmockVirtEnv/build.log`) and then runs the command. A command
+that merely fails (a DRC with errors, a typo) never triggers a rebuild. Only
+Python 3.10+ is needed, plus internet for the build (otherwise see 3.4).
+
+Sections 3.1 to 3.3 are the manual way: for developers who want their own
+environment, or machines where the launcher cannot build one.
 
 ### 3.1 Linux server (where Virtuoso runs)
 
@@ -48,7 +70,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 97 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 99 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -88,7 +110,7 @@ recognized as an internal or external command". `python -m rhythmock` works
 whenever `python` is the environment's Python, even if the `Scripts` folder
 is not on `PATH`.
 
-The owner ran the suite natively on Windows on 2026-11-20: everything passed
+A collaborator ran the suite natively on Windows on 2026-11-20: everything passed
 except two tests, both fixed since (one assumed one Yosys version, one needed
 the KLayout application without saying so). Things most likely to need
 attention:
@@ -123,7 +145,14 @@ compiled; later runs take a few seconds. Compare with
 
 ## 4. Connecting agents
 
-Claude Code, from the repository root (use absolute paths):
+Claude Code, through the launcher, from the top folder (run any launcher
+command once first, so the server does not start with a 3-minute build):
+
+```sh
+claude mcp add rhythmock -- "$PWD/rhythmock.sh" mcp --pdk "$PWD/rhythmock/pdks/freepdk45" --workspace "$PWD/workspace" --ui-port 8800
+```
+
+With an environment made by hand, from `rhythmock/` (use absolute paths):
 
 ```sh
 claude mcp add rhythmock -- "$PWD/.venv/bin/rhythmock-mcp" --pdk "$PWD/pdks/freepdk45" --workspace "$PWD/workspace" --ui-port 8800

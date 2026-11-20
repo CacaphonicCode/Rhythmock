@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.8.0, 97
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.8.0, 99
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -45,6 +45,7 @@ is summarised in `kit_data/`. What is open:
 | path | what |
 |---|---|
 | `README.md` | this file |
+| `rhythmock.sh`, `rhythmock.bat`, `launcher.py` | the launcher: runs rhythmock, building or repairing its environment `RhythmockVirtEnv/` first when needed |
 | `FOR_FUTURE_MODELS.md` | **instructions for models**: rules, reading order, checklists, supervision, pitfalls |
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
@@ -61,14 +62,20 @@ in its own repository (cloned next to this one).
 
 ## Quick start
 
-    cd rhythmock
-    python3 -m venv .venv && source .venv/bin/activate  # Windows Command Prompt: py -m venv .venv && .venv\Scripts\activate.bat
-    pip install -e ".[dev]"                             # Python 3.10 or newer
-    python -m pytest -q
-    python -m rhythmock flow examples/counter4.v --top counter4    # the whole chain on the open kit
+Nothing to install or activate by hand. The launcher builds its own Python
+environment (`RhythmockVirtEnv/`) on first use, about 3 minutes with internet,
+and deletes and rebuilds it whenever it is broken, moved or out of date. It
+needs Python 3.10 or newer.
 
-Per-platform setup and the system programs some tests need (`ngspice`,
-`klayout`, Chrome): `rhythmock/RESTART_GUIDE.md`.
+    ./rhythmock.sh flow rhythmock/examples/counter4.v --top counter4   # Linux, macOS, WSL: the whole chain on the open kit
+    rhythmock flow rhythmock\examples\counter4.v --top counter4        # Windows Command Prompt (runs rhythmock.bat)
+    ./rhythmock.sh --test                                              # the test suite
+    ./rhythmock.sh --rebuild                                           # rebuild the environment from scratch
+
+Everything after the script name goes to the `rhythmock` command; with no
+arguments the launcher prints its help. Setting up by hand instead, and the
+optional programs a few tests use (`ngspice`, the KLayout application, Chrome;
+without them those tests are skipped): `rhythmock/RESTART_GUIDE.md`.
 
 ## Licence
 

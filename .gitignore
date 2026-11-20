@@ -7,3 +7,8 @@ __pycache__/
 kit_export*/
 kit_manual/
 via_export/
+
+# Built by launcher.py; rebuilt automatically, never committed.
+RhythmockVirtEnv/
+# Default workspace when rhythmock runs from the top folder.
+/workspace/
