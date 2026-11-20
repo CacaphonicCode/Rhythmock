@@ -136,7 +136,39 @@ class Session:
         for d in sorted(self.ws.iterdir()):
             if d.is_dir() and ((d / "schematic.json").exists() or (d / "layout.json").exists()):
                 out.append(d.name)
-        return {"workspace": str(self.ws), "designs": out}
+        return {"workspace": str(self.ws), "designs": out, "agent_server": self.agent_server()}
+
+    # ------------------------------------------------- agent server presence
+    # A running MCP server keeps <workspace>/agent_server.json fresh (heartbeat
+    # every few seconds) and deletes it on exit, so the web UI and the CLI can
+    # tell whether an agent is attached to this workspace and how it is set up.
+    AGENT_FILE = "agent_server.json"
+    AGENT_STALE_S = 15.0
+
+    def announce_agent_server(self, info: dict):
+        data = {**info, "pid": os.getpid(), "heartbeat": time.time()}
+        f = self.ws / self.AGENT_FILE
+        tmp = f.with_suffix(f".json.tmp{os.getpid()}")
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        os.replace(tmp, f)
+
+    def withdraw_agent_server(self):
+        f = self.ws / self.AGENT_FILE
+        try:
+            if json.loads(f.read_text(encoding="utf-8")).get("pid") == os.getpid():
+                f.unlink()
+        except (OSError, ValueError):
+            pass
+
+    def agent_server(self) -> dict:
+        """Whether an MCP server is attached to this workspace, and its settings."""
+        try:
+            data = json.loads((self.ws / self.AGENT_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"attached": False}
+        age = time.time() - float(data.get("heartbeat", 0))
+        return {**{k: v for k, v in data.items() if k != "heartbeat"},
+                "attached": age < self.AGENT_STALE_S, "seconds_since_heartbeat": round(age, 1)}
 
     # ---------------------------------------------------------------- PDK
     def pdk_info(self) -> dict:

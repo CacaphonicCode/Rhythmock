@@ -208,7 +208,8 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
 </style></head><body>
 <header><b>rhythmock</b><span id="pdk" class="muted"></span>
  <label>design <select id="design"></select></label>
- <span id="done" class="pill na">-</span><span id="live" class="muted"></span></header>
+ <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
+ <span id="live" class="muted"></span><span id="wsp" class="muted" style="margin-left:auto"></span></header>
 <div id="wrap"><div id="left">
  <div id="bar">
   <button onclick="fit()">Fit</button><button onclick="zoomSel()">Zoom to selection</button>
@@ -272,7 +273,10 @@ async function call(method,args){say('');try{const r=await fetch('/api/call',{me
   const j=await r.json();if(j.error){say(j.error);return null}
   const w=(j.result.added||[j.result]).flatMap(a=>a&&a.constraint_warnings||[]);if(w.length)say('warning: enters '+w.map(x=>x.kind+' '+x.constraint).join(', '));
   await refresh();return j.result}catch(e){say(e.message);return null}}
-async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;const s=$('design');const old=s.value;
+function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace.';return}
+  p.className='pill ok';p.textContent='agent attached'+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
+  p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address:''}`}
+async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
   if(!j.designs.length){say('No designs in the workspace yet. Create one with "rhythmock flow" or through the MCP server.');return}
   if(D!==s.value){D=s.value;cur=null;sel=null;await refresh()}}

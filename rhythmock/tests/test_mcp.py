@@ -20,6 +20,7 @@ async def _run(ws: str, extra: list[str]):
         async with ClientSession(r, w) as s:
             await s.initialize()
             out["tools"] = sorted(t.name for t in (await s.list_tools()).tools)
+            out["presence"] = json.loads((await s.call_tool("list_designs", {})).content[0].text)["agent_server"]
 
             async def call(name, **args):
                 res = await s.call_tool(name, args)
@@ -52,6 +53,11 @@ def test_mcp_roundtrip(tmp_path, pdk):
     out = asyncio.run(_run(str(tmp_path), []))
     assert out["rm_owner"][0] is True and "belongs to the owner" in out["rm_owner"][1]
     assert out["rm_own"] == (False, '{"removed": "C2"}')
+    # while it ran, the server announced itself in the workspace (the web UI shows this) ...
+    assert out["presence"]["attached"] and out["presence"]["transport"] == "stdio"
+    assert out["presence"]["freeze_constraints"] is False
+    # ... and withdrew the announcement when it stopped
+    assert Session(pdk, tmp_path).list_designs()["agent_server"] == {"attached": False}
     assert {"pdk_info", "synthesize", "layout_add_shapes", "run_drc", "run_lvs", "constraint_add",
             "auto_route", "render", "simulate", "simulate_logic", "spice_netlist"} <= set(out["tools"])
     assert out["synth"][0] is False and json.loads(out["synth"][1])["cell_counts"] == {"MUX2_X1": 1}

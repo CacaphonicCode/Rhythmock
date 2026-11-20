@@ -21,7 +21,7 @@ permissions, not operations: the agent cannot remove the owner's areas, and
 
 1. [x] Region constraints record who made them (`by`: owner | agent); an agent
    cannot remove the owner's. Areas in older files count as the owner's.
-2. [ ] The MCP server announces itself in the workspace; the UI shows whether
+2. [x] The MCP server announces itself in the workspace; the UI shows whether
    an agent server is attached.
 3. [ ] Rendered pictures (UI and the agent's `render`) show the origin axes
    and a labelled grid.
@@ -44,6 +44,7 @@ first.
 
 (newest first; one line per step with the commit that contains it)
 
+* step 2: the MCP server announces itself; the UI shows "agent attached"
 * step 1: areas belong to whoever made them (this commit, see `git log`)
 
 ## Status before this goal: nothing was half-finished (2026-11-20, v0.8.0)
