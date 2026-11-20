@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rhythmock"
+version = "0.8.0"
+description = "Mock Virtuoso-like schematic/layout environment with DRC from real Virtuoso tech files, exposed as an MCP server"
+requires-python = ">=3.10"
+dependencies = ["klayout>=0.29", "yowasp-yosys>=0.40", "mcp>=1.2", "tomli>=2; python_version < '3.11'"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+browser = ["playwright"]
+
+[project.scripts]
+rhythmock = "rhythmock.cli:main"
+rhythmock-mcp = "rhythmock.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
