@@ -55,10 +55,10 @@ match *your* real kit.
 | 2 | "NDA clearance, then export" | Get a yes from whoever manages the confidentiality agreement; then copy the kit files to your PC. | an email, then 30 min | rhythmock can load your real kit at all |
 | 3 | "reference layouts with Calibre reports" | Let the real checker examine three small layouts and save its verdicts as text files. | 1 to 2 hours | the only proof that rhythmock agrees with the real tools |
 | 4 | "stream out the custom via cells" | Save the small connector shapes from Virtuoso into a file. | 15 min | the special connectors become usable; optional |
-| 5 | "refresh the kit summary" | Run the current collection script once more on the university machine (the safe mode, no kit data) and bring its text output back. The saved copy is from an older version and still uses the program's old name. | 10 min | an up-to-date description of your kit |
+| 5 | "refresh the PDK summary" | Run the current collection script once more on the university machine (the safe mode, no kit data) and bring its text output back. The saved copy is from an older version and still uses the program's old name. | 10 min | an up-to-date description of your kit |
 
 The exact clicks and commands for items 1 to 4, and for every file involved,
-are in **`FILES_TO_COLLECT.md`**; for item 5, in `KIT_SUMMARY.md`, "Running
+are in **`FILES_TO_COLLECT.md`**; for item 5, in `VM-PDK-Exporter.md`, "Running
 it on the VM". Start there. Its section 4 gives the order.
 
 Two rules that override everything else:
@@ -230,7 +230,7 @@ sentences, what is missing and how to fix it.
 | `REMINDERS.md` | you and the model | the four open requests, kept short |
 | `FOR_FUTURE_MODELS.md` | the model | rules, checklists, how to work and how to supervise other models |
 | `README.md` | anyone | what the project is, where it stands, which file is which |
-| `KIT_SUMMARY.md` | the model | the collection script and what is known about your kit |
+| `VM-PDK-Exporter.md` | the model | the collection script and what is known about your kit |
 | `rhythmock/docs/BACKLOG.md` | the model | everything left to do, with steps |
 | `rhythmock/HANDOFF.md`, `RESTART_GUIDE.md`, `README.md` | the model | technical state, setup, usage |
 | `rhythmock/WORK_IN_PROGRESS.md` | the model | what is being worked on right now |

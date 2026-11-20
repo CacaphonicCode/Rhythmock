@@ -55,7 +55,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
 1. **The real kit is confidential.** It is an <confidential kit> kit (technology
    `<confidential kit>`, cells `<cell library>`, sites `<site library>`) on a
    university machine. Until the owner says they have clearance, nothing from
-   it leaves that machine except the normal output of `kit_summary.py`
+   it leaves that machine except the normal output of `VM-PDK-Exporter.py`
    (structure only: no values, no names).
 2. **After clearance, kit files exist only in `rhythmock/pdks/private/`** on
    the owner's PC. That folder is git-ignored. Nothing from the kit goes
@@ -63,7 +63,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
    * Inside `rhythmock/` do not even write the kit's name. The top folder's
-     documents (`README.md`, `KIT_SUMMARY.md`, `REMINDERS.md`,
+     documents (`README.md`, `VM-PDK-Exporter.md`, `REMINDERS.md`,
      `FILES_TO_COLLECT.md`, `kit_data/`) may name the kit and its file paths,
      because the owner already shared those; they may not contain values.
    * Notes about the real kit that need names or values go into a file
@@ -97,7 +97,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    repository; its history was merged in and is all still there. Because
    commits now reach GitHub, the confidentiality rules in section 2 apply to
    every commit: kit files and values never go in (the `.gitignore` files
-   exclude `rhythmock/pdks/private/`, `kit_export*/`, `kit_manual/` and
+   exclude `rhythmock/pdks/private/`, `VM-PDK-export*/`, `kit_manual/` and
    `via_export/`).
 9. **Write the goal down before you start.** Before any piece of work longer
    than a few minutes, put the goal, the reason and the plan at the top of
@@ -117,7 +117,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
     lives only in the repository**, never as a separate file sent to the owner
     (the owner's explicit wish). Documents written for the owner
     (`OWNER_GUIDE.md`, `FILES_TO_COLLECT.md`) may also be sent on their own.
-13. **Do not change `kit_summary.py` unless the owner asks.** It runs on the
+13. **Do not change `VM-PDK-Exporter.py` unless the owner asks.** It runs on the
     university machine, where a mistake costs the owner a lot of time. The
     one planned change is written out in `REMINDERS.md`.
 14. **Agents used for testing:** standard models (Sonnet, Haiku, Opus) at
@@ -156,7 +156,7 @@ Read in this order at the start of a session:
 6. then, as needed: `rhythmock/HANDOFF.md` (technical state, module map,
    record of agent runs), `rhythmock/RESTART_GUIDE.md` (installation per
    platform), `rhythmock/README.md` (usage), `rhythmock/docs/` (`LIMITATIONS`,
-   `PDK_GUIDE`, `AGENT_GUIDE`, `FILES_NEEDED`), `KIT_SUMMARY.md` (the real
+   `PDK_GUIDE`, `AGENT_GUIDE`, `FILES_NEEDED`), `VM-PDK-Exporter.md` (the real
    kit and the collection script).
 
 Each fact has **one home**. Change it there, and nowhere else:
@@ -171,7 +171,7 @@ Each fact has **one home**. Change it there, and nowhere else:
 | the owner's open items | `REMINDERS.md` |
 | plain-language explanations and glossary | `OWNER_GUIDE.md` |
 | files to fetch from the university machine | `FILES_TO_COLLECT.md` (owner version), `rhythmock/docs/FILES_NEEDED.md` (generic) |
-| the real kit: paths, counts, structure | `KIT_SUMMARY.md`, `kit_data/` |
+| the real kit: paths, counts, structure | `VM-PDK-Exporter.md`, `kit_data/` |
 | these rules | this file; `CLAUDE.md` and `AGENTS.md` only point here |
 
 When you finish something, update its home and remove statements elsewhere
@@ -248,7 +248,7 @@ The project is the GitHub repository `CacaphonicCode/Rhythmock-public`
     git status                     # read the list: nothing from a private kit or a VM export
     git push
 
-The `.gitignore` files keep `rhythmock/pdks/private/`, `kit_export*/`,
+The `.gitignore` files keep `rhythmock/pdks/private/`, `VM-PDK-export*/`,
 `kit_manual/` and `via_export/` out of git; never override them (`git add -f`).
 Larger or experimental work goes on a branch first and is merged into
 `master` when its tests pass.
@@ -349,8 +349,8 @@ Each of these has happened in this project or nearly happened.
   programs. Say "this is the usual menu name; I could not check it on your
   version".
 * **Starting a long or costly agent run without saying so.**
-* **Editing `kit_summary.py` casually.** It has a regression test
-  (`bash test_kit_summary.sh`, 43 checks) and a version table; a change needs
+* **Editing `VM-PDK-Exporter.py` casually.** It has a regression test
+  (`bash test_VM-PDK-Exporter.sh`, 43 checks) and a version table; a change needs
   both updated, and the owner's request.
 * **Forgetting the reminders** at the end of a task.
 
@@ -360,8 +360,8 @@ Each of these has happened in this project or nearly happened.
 
 | the owner says | what to do |
 |---|---|
-| "I have NDA clearance" | Confirm that kit files will only ever be on their PC. Then `REMINDERS.md`: apply the written-out deck fix to `kit_summary.py`, test it, give them the commands from `KIT_SUMMARY.md`. If the script fails on the VM, `FILES_TO_COLLECT.md` is the manual route. |
-| "the script failed" / pastes an error from the VM | Mind the VM's shell and Python version. Fix the script for that, test with `bash test_kit_summary.sh`, or switch to `FILES_TO_COLLECT.md`. Do not ask for more than the error text. |
+| "I have NDA clearance" | Confirm that kit files will only ever be on their PC. Then `REMINDERS.md`: apply the written-out deck fix to `VM-PDK-Exporter.py`, test it, give them the commands from `VM-PDK-Exporter.md`. If the script fails on the VM, `FILES_TO_COLLECT.md` is the manual route. |
+| "the script failed" / pastes an error from the VM | Mind the VM's shell and Python version. Fix the script for that, test with `bash test_VM-PDK-Exporter.sh`, or switch to `FILES_TO_COLLECT.md`. Do not ask for more than the error text. |
 | "I have the kit files on my PC" | You must be running on that PC. `rhythmock/docs/BACKLOG.md` part A, starting with `rhythmock --pdk pdks/private/<kit> doctor`. |
 | "here are Calibre results" | Backlog A3: `rhythmock compare`. The parser has never seen a real file; expect to fix it, and add the offending lines to the tests with names and numbers replaced. |
 | "which file do I need / where is it" | `FILES_TO_COLLECT.md`. If the answer is not there, add it there. |

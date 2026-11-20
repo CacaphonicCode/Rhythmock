@@ -240,7 +240,7 @@ message: unsupported model levels cannot be fixed here; say so to the owner.
 
 ### A8. Rule decks and the kit export script — the owner first
 
-The export script in the top folder (`kit_summary.py --nda-ok`) does not find
+The export script in the top folder (`VM-PDK-Exporter.py --nda-ok`) does not find
 the sign-off decks yet. That waits for two things from the owner (deck path,
 NDA clearance); the exact change is described in the top folder's
 `REMINDERS.md`. Do not change that script before the owner says so.
