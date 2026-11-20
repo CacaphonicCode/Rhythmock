@@ -77,6 +77,24 @@ Other commands: `rhythmock ui`, `rhythmock info`, `rhythmock status <design>`, `
 
 ![web UI](docs/ui.png)
 
+The page can do everything the MCP server can, step by step from an empty
+workspace: **1 · New design** (Verilog typed in or from a file, a netlist, a
+GDS/OASIS file, or an empty schematic), **2 · Schematic** (drawing and
+editing), **3 · Layout**, **4 · Check** (DRC; LVS at cell or transistor
+level) and **5 · Simulate** (SPICE netlist, logic check with a table,
+transient run with a waveform plot; needs ngspice). Every control calls one of
+the MCP tools, so what you do is logged like an agent's call, and
+`tests/test_parity.py` fails if one side gains an operation the other lacks.
+
+Pictures show the x = 0 and y = 0 axes, a grid and its coordinates in
+microns, so you can tell where you are; agents' `render` shows the same.
+
+It also runs **next to a running agent**: start it on the agent's workspace
+and the header says "agent attached" (the MCP server keeps
+`workspace/agent_server.json` fresh while it runs; `list_designs` reports it
+too). Region constraints record who made them: the agent cannot remove the
+ones you make here, frozen or not.
+
 The page shows the layout, status, DRC and LVS results of a design and
 follows the workspace files, so an agent's edits appear within a second or
 two. You can drag a region on the picture and then draw a rectangle on a

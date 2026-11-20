@@ -29,7 +29,7 @@ permissions, not operations: the agent cannot remove the owner's areas, and
    text or file, netlist, GDS, empty), schematic view, layout helpers with
    their options, DRC, LVS (cell / transistor), SPICE netlist, logic and
    transient simulation with a waveform plot.
-5. [ ] Parity test: the UI and the MCP server expose the same tools, and
+5. [x] Parity test: the UI and the MCP server expose the same tools, and
    every control on the page calls one of them. Docs.
 6. [ ] KLayout application: say clearly when it is too old (Ubuntu 22.04's
    0.26.2 crashes on the deck; 0.30.13 is the version matching the Python
@@ -44,6 +44,7 @@ first.
 
 (newest first; one line per step with the commit that contains it)
 
+* step 5: parity test (UI = MCP server) and docs
 * step 4: the UI does the whole flow from an empty workspace
 * step 3: pictures show the origin axes and a labelled grid
 * step 2: the MCP server announces itself; the UI shows "agent attached"

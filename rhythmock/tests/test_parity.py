@@ -1,0 +1,62 @@
+"""The owner's rule: the MCP server must not be able to do anything the web UI
+can't, and vice versa. Both offer the same operations (the tools); only
+permissions differ (an agent cannot remove the owner's constraints, and the
+--no-auto / --freeze-constraints experiment switches hide tools from agents).
+
+If one of these tests fails, a change added an operation to one side only:
+add it to the other side (or, for a new web endpoint, name its MCP
+equivalent in UI_ENDPOINTS) instead of loosening the test."""
+import asyncio
+import re
+from pathlib import Path
+
+from rhythmock import ui
+from rhythmock.api import Session
+from rhythmock.server import build_server
+from rhythmock.ui import tool_table
+
+# every URL the web UI serves, and the MCP tool that gives an agent the same
+UI_ENDPOINTS = {
+    "/": None,                        # the page itself
+    "/favicon.ico": None,
+    "/api/tools": None,               # = the MCP protocol's own tools/list
+    "/api/rev": None,                 # change polling for the page; an agent gets results directly
+    "/api/designs": "list_designs",
+    "/api/activity": "activity",
+    "/api/state": "design_status",    # with run_drc, run_lvs and constraint_list
+    "/schematic.svg": "schematic_export",
+    "/img": "render",
+}
+
+
+def _server_tools(pdk, ws, *flags):
+    S = Session(pdk, ws, role="agent", freeze_constraints="freeze" in flags, allow_auto="no-auto" not in flags)
+    return {t.name for t in asyncio.run(build_server(S).list_tools())}
+
+
+def test_ui_and_mcp_server_offer_the_same_operations(pdk, tmp_path):
+    assert set(tool_table(Session(pdk, tmp_path))) == _server_tools(pdk, tmp_path)
+
+
+def test_experiment_switches_only_hide_tools_from_agents(pdk, tmp_path):
+    full = _server_tools(pdk, tmp_path)
+    assert full - _server_tools(pdk, tmp_path, "freeze") == {"constraint_add", "constraint_remove"}
+    assert full - _server_tools(pdk, tmp_path, "no-auto") == {"auto_place", "add_power_straps", "auto_route"}
+
+
+def test_every_control_on_the_page_calls_an_existing_tool(pdk, tmp_path):
+    tools = set(tool_table(Session(pdk, tmp_path)))
+    used = set(re.findall(r"""(?:call|openTool|exp|imp)\('(\w+)'""", ui.PAGE)) | set(re.findall(r"method:'([a-z_]+)'", ui.PAGE))
+    assert used and used <= tools, sorted(used - tools)
+    # the whole flow is on the page as first-class controls, not only in the generic tool form
+    flow = {"synthesize", "schematic_import", "layout_import", "schematic_new", "schematic_edit", "auto_place",
+            "add_power_straps", "auto_route", "run_drc", "run_lvs", "spice_netlist", "simulate_logic", "simulate",
+            "constraint_add", "constraint_remove", "layout_add_shapes", "layout_place", "export_layout"}
+    assert flow <= used, sorted(flow - used)
+
+
+def test_every_web_endpoint_has_an_mcp_equivalent(pdk, tmp_path):
+    served = set(re.findall(r'u\.path == "([^"]+)"', Path(ui.__file__).read_text()))
+    assert served == set(UI_ENDPOINTS), f"name the MCP equivalent of {sorted(served - set(UI_ENDPOINTS))}"
+    tools = set(tool_table(Session(pdk, tmp_path)))
+    assert {t for t in UI_ENDPOINTS.values() if t} <= tools
