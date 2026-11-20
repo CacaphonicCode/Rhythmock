@@ -59,6 +59,10 @@ log in `RhythmockVirtEnv/build.log`) and then runs the command. A command
 that merely fails (a DRC with errors, a typo) never triggers a rebuild. Only
 Python 3.10+ is needed, plus internet for the build (otherwise see 3.4).
 
+What has to be installed outside the environment (ngspice, the KLayout
+application, on Linux or WSL) is listed in `../README.md`, "What you need";
+`./launcher.py --check` shows what is installed and what is missing.
+
 Sections 3.1 to 3.3 are the manual way: for developers who want their own
 environment, or machines where the launcher cannot build one.
 
@@ -72,7 +76,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 119 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 121 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in

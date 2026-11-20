@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.9.0, 119
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.9.0, 121
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -59,6 +59,26 @@ is summarised in `kit_data/`. What is open:
 
 Files travel to and from the university machine with the file-transfer helper, which lives
 in its own repository (cloned next to this one).
+
+## What you need (Linux or WSL)
+
+Supported for now: Linux on a real machine, or WSL on Windows (Ubuntu 22.04
+or newer). Native Windows and macOS may work but are not looked after.
+
+| what | needed for | how to get it (Ubuntu / Debian / WSL) |
+|---|---|---|
+| Python 3.10+ with venv, and git | everything | `sudo apt install python3 python3-venv git` |
+| internet access, the first time | the launcher downloads the Python packages and the test browser | - |
+| **ngspice** (optional) | SPICE simulation: `simulate`, `simulate_logic`, section 5 of the web UI | `sudo apt install ngspice` |
+| **KLayout application** (optional), 0.30 (tested: 0.30.13) | rule decks in `run_drc` (a second, independent rule check) and the deck tests | download the `.deb` for your Ubuntu version from https://www.klayout.de/build.html, then `sudo apt install ./klayout_<version>_amd64.deb`. Ubuntu 22.04's own `sudo apt install klayout` gives 0.26.2, which crashes |
+
+Everything else (the Python packages, Yosys, the browser for the web-UI
+tests) is installed by the launcher into `RhythmockVirtEnv/`; nothing else
+needs root. Without an optional program rhythmock still works; only the
+features named above are unavailable, and they say so. To see what is
+installed and what is missing: `./launcher.py --check` (it also lists them
+after every build and with `--test`, and prints one line on other starts if
+something is missing).
 
 ## Getting started
 

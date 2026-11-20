@@ -55,3 +55,25 @@ def test_wipe_deletes_only_environments(L):
     (L.ENV / "pyvenv.cfg").write_text("home = /usr/bin\n")
     L.wipe()
     assert not L.ENV.exists()
+
+
+def test_missing_optional_programs_are_named_with_their_install_command(L, monkeypatch, capsys):
+    monkeypatch.setenv("PATH", "/nonexistent")                       # no ngspice
+    monkeypatch.setattr(L, "_klayout_status", lambda: {"works": False, "version": "KLayout 0.26.2",
+                                                       "reason": "KLayout 0.26.2 at /usr/bin/klayout cannot run "
+                                                                 "scripts (a test script crashed). Install ..."})
+    assert L.report_external(full=True) is False
+    err = capsys.readouterr().err
+    assert "MISSING  ngspice" in err and "sudo apt install ngspice" in err
+    assert "MISSING  KLayout application: KLayout 0.26.2" in err and "klayout.de/build.html" in err
+    assert L.report_external(full=False) is False
+    assert "./launcher.py --check" in capsys.readouterr().err       # other starts: one line only
+
+
+def test_all_optional_programs_present_prints_nothing_on_normal_starts(L, monkeypatch, capsys, tmp_path):
+    fake = tmp_path / "ngspice"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(L, "_klayout_status", lambda: {"works": True, "version": "KLayout 0.30.13", "reason": None})
+    assert L.report_external(full=False) is True and capsys.readouterr().err == ""

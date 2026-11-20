@@ -29,7 +29,7 @@ maintains its own environment; see `../README.md`, "Getting started". By hand:
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 119 tests, about 30 s without the optional programs, 4 min with them
+    pytest                     # 121 tests, about 30 s without the optional programs, 4 min with them
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
