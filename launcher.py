@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 the owner of the Rhythmock repository (GitHub user CacaphonicCode).
+# Licensed under the GNU GPL, version 3 or later.
+# See LICENSE in the Rhythmock repository.
 """Rhythmock launcher: runs rhythmock from its own Python environment, which it
 builds, checks and repairs by itself. Nothing needs to be installed or activated
 by hand; only Python 3.10 or newer (and internet access the first time).

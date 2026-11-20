@@ -98,5 +98,5 @@ Setting up by hand instead of with the launcher, per platform:
 
 ## Licence
 
-All Rights Reserved; see `LICENSE`. The bundled open kit files keep their own
+Licensed under the GNU GPL, version 3 or later; see `LICENSE`. The bundled open kit files keep their own
 licences (`rhythmock/THIRD_PARTY.md`).

@@ -85,7 +85,10 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    limited to the kit folders (`FILES_TO_COLLECT.md` shows the pattern).
 7. **Third-party files stay unmodified:** everything under
    `rhythmock/pdks/freepdk45/` (licences in its `licenses/` folder and in
-   `rhythmock/THIRD_PARTY.md`).
+   `rhythmock/THIRD_PARTY.md`). The project's own files are Licensed under the GNU GPL, version 3 or later (`LICENSE`).
+   A file that may be copied or run away from the repository (a standalone
+   script, anything sent to the VM) starts with the three-line licence
+   comment that `launcher.py` has.
 
 ### Process
 
