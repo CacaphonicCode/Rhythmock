@@ -5,6 +5,6 @@ follow it:** it holds the rules (confidential kit, git, tests, delivery), the re
 the checklists. Then `WORK_IN_PROGRESS.md` (is something half-finished?) and `docs/BACKLOG.md`
 (what is left, with steps).
 
-    pip install -e ".[dev]"     # Python >= 3.10 (or let ../launcher.py build ../RhythmockVirtEnv/)
+    pip install -e ".[dev]"     # Python >= 3.10 (or, from the top folder: pixi run test)
     python -m pytest -q         # must stay green; read the last line before committing
     rhythmock flow examples/counter4.v --top counter4

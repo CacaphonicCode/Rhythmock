@@ -39,32 +39,27 @@ PyPI for the first install (or a wheel folder, see 3.4). No EDA tools.
 Tested: Linux, Python 3.10 and 3.13; native Windows once (section 3.3).
 **Not tested: macOS.**
 
-### 3.0 The launcher (recommended, every platform)
+### 3.0 pixi (recommended, every platform)
 
-From the top folder of the repository:
+Install [pixi](https://pixi.sh) once (Linux, WSL, macOS:
+`curl -fsSL https://pixi.sh/install.sh | sh`; Windows:
+`winget install prefix-dev.pixi`). Then, from the top folder of the
+repository:
 
 ```sh
-./launcher.py --test             # Linux, macOS, WSL
-python launcher.py --test        # Windows
+pixi run test        # installs everything the first time, then runs all tests
 ```
 
-The other commands (example flow, MCP server, web UI) are in `../README.md`,
-"Getting started".
+`../pixi.toml` lists every dependency (Python, the Python packages, ngspice);
+`../pixi.lock` pins their exact versions for Linux, Windows and macOS, so
+every machine runs the same ones. pixi installs them into `../.pixi/` and
+re-installs by itself when that is missing or out of date. The other
+commands (example flow, MCP server, web UI) are in `../README.md`, "Getting
+started". The KLayout application is optional (see there, "What you need").
 
-On every start `launcher.py` checks the environment in `RhythmockVirtEnv/`:
-its Python starts, every package imports, it was built for this folder and
-from the current `pyproject.toml`. If any of that fails, it deletes the
-environment, builds it again (`python -m venv`, `pip install -e ".[dev]"`,
-log in `RhythmockVirtEnv/build.log`) and then runs the command. A command
-that merely fails (a DRC with errors, a typo) never triggers a rebuild. Only
-Python 3.10+ is needed, plus internet for the build (otherwise see 3.4).
-
-What has to be installed outside the environment (ngspice, the KLayout
-application, on Linux or WSL) is listed in `../README.md`, "What you need";
-`./launcher.py --check` shows what is installed and what is missing.
-
-Sections 3.1 to 3.3 are the manual way: for developers who want their own
-environment, or machines where the launcher cannot build one.
+Sections 3.1 to 3.3 are the manual way without pixi: for developers who
+want their own environment. Then ngspice comes from the system
+(`sudo apt install ngspice`).
 
 ### 3.1 Linux server (where Virtuoso runs)
 
@@ -76,7 +71,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 121 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 118 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -153,11 +148,11 @@ compiled; later runs take a few seconds. Compare with
 
 ## 4. Connecting agents
 
-Claude Code, through the launcher, from the top folder (run any launcher
-command once first, so the server does not start with a 3-minute build):
+Claude Code, through pixi, from the top folder (run `pixi run test` once
+first, so the server does not start with the installation):
 
 ```sh
-claude mcp add rhythmock -- "$PWD/launcher.py" mcp --pdk "$PWD/rhythmock/pdks/freepdk45" --workspace "$PWD/workspace" --ui-port 8800
+claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace" --ui-port 8800
 ```
 
 With an environment made by hand, from `rhythmock/` (use absolute paths):

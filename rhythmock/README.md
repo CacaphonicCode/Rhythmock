@@ -24,12 +24,12 @@ swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
 
 Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS should work but are untested, see `RESTART_GUIDE.md`).
 
-Easiest: the launcher in the top folder (`../launcher.py`) builds and
-maintains its own environment; see `../README.md`, "Getting started". By hand:
+Easiest: pixi, from the top folder (`pixi run test`); it installs and pins
+everything, see `../README.md`, "What you need". By hand:
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 121 tests, about 30 s without the optional programs, 4 min with them
+    pytest                     # 118 tests, under a minute
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
@@ -213,10 +213,10 @@ are saved to `--out-dir`.)
     rhythmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio
     rhythmock-mcp --transport streamable-http --port 8765               # HTTP
 
-Through the launcher (it repairs the environment first if needed; run any
-launcher command once beforehand, so the first start is not a 3-minute build):
+Through pixi (run `pixi run test` once beforehand, so the first start is not
+the installation):
 
-    claude mcp add rhythmock -- /abs/path/launcher.py mcp --pdk /abs/path/rhythmock/pdks/freepdk45 --workspace /abs/path/workspace
+    claude mcp add rhythmock -- pixi run --manifest-path /abs/path/pixi.toml mcp --workspace /abs/path/workspace
 
 Claude Code, with an environment made by hand:
 

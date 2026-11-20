@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.9.0, 121
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.10.0, 118
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -45,7 +45,7 @@ is summarised in `kit_data/`. What is open:
 | path | what |
 |---|---|
 | `README.md` | this file |
-| `launcher.py` | the launcher: runs rhythmock, building or repairing its environment `RhythmockVirtEnv/` first when needed (see Getting started) |
+| `pixi.toml`, `pixi.lock` | every dependency and its exact version, for every platform (see What you need) |
 | `FOR_FUTURE_MODELS.md` | **instructions for models**: rules, reading order, checklists, supervision, pitfalls |
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
@@ -60,69 +60,69 @@ is summarised in `kit_data/`. What is open:
 Files travel to and from the university machine with the file-transfer helper, which lives
 in its own repository (cloned next to this one).
 
-## What you need (Linux or WSL)
+## What you need
 
-Supported for now: Linux on a real machine, or WSL on Windows (Ubuntu 22.04
-or newer). Native Windows and macOS may work but are not looked after.
+**One program: [pixi](https://pixi.sh).** It installs everything else into
+`.pixi/` in this folder: Python, the Python packages, Yosys, the ngspice
+simulator and the browser for the web-UI tests. `pixi.lock` pins the exact
+version of every one of them, so every computer runs the same versions. No
+root, nothing installed system-wide.
 
-| what | needed for | how to get it (Ubuntu / Debian / WSL) |
-|---|---|---|
-| Python 3.10+ with venv, and git | everything | `sudo apt install python3 python3-venv git` |
-| internet access, the first time | the launcher downloads the Python packages and the test browser | - |
-| **ngspice** (optional) | SPICE simulation: `simulate`, `simulate_logic`, section 5 of the web UI | `sudo apt install ngspice` |
-| **KLayout application** (optional), 0.30 (tested: 0.30.13) | rule decks in `run_drc` (a second, independent rule check) and the deck tests | download the `.deb` for your Ubuntu version from https://www.klayout.de/build.html, then `sudo apt install ./klayout_<version>_amd64.deb`. Ubuntu 22.04's own `sudo apt install klayout` gives 0.26.2, which crashes |
+| system | install pixi once (per user, no root) |
+|---|---|
+| Linux, WSL, macOS | `curl -fsSL https://pixi.sh/install.sh \| sh`, then open a new terminal |
+| Windows | `winget install prefix-dev.pixi` (or see https://pixi.sh) |
 
-Everything else (the Python packages, Yosys, the browser for the web-UI
-tests) is installed by the launcher into `RhythmockVirtEnv/`; nothing else
-needs root. Without an optional program rhythmock still works; only the
-features named above are unavailable, and they say so. To see what is
-installed and what is missing: `./launcher.py --check` (it also lists them
-after every build and with `--test`, and prints one line on other starts if
-something is missing).
+Plus git, to get the repository, and internet access the first time.
+Supported and tested: Linux. WSL and Windows get the same packages through
+pixi but are lightly tested; on Apple-silicon Macs there is no ngspice
+package, so simulation is unavailable there.
+
+**Optional, not needed for anything else:** the KLayout *application*, to run
+the open kit's rule deck live as a second opinion in `run_drc`. The tests do
+not need it (they replay the deck's recorded verdicts). Linux: the `.deb` for
+your Ubuntu version from https://www.klayout.de/build.html (tested 0.30.13;
+Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes). Without
+it, DRC says the deck was not run and why.
 
 ## Getting started
 
-Everything runs through `launcher.py` in this folder; nothing has to be
-installed or activated by hand. You need Python 3.10 or newer. The first
-command builds the program's own environment in `RhythmockVirtEnv/` (about
-3 minutes, needs internet); after that every command starts in about a
-second. If the environment ever breaks, is moved, or the package list
-changes, the launcher deletes and rebuilds it by itself.
-
-On Windows type the commands as shown. On Linux, macOS and WSL write
-`./launcher.py` where it says `python launcher.py` (on many Linux systems
-`python` does not exist, only `python3`).
+Run every command from this folder. The first one installs everything (a
+few minutes, needs internet); after that, commands start at once. If the
+installed environment ever goes missing or out of date, pixi rebuilds it
+from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `python launcher.py --test` | **Checks the installation.** Runs all automatic tests (99, about 20 s). The last line should say `... passed, ... skipped` and no `failed`. Skipped tests need optional programs (`ngspice`, the KLayout application, Chrome) and can be ignored. |
-| `python launcher.py flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
-| `python launcher.py mcp` | **Starts the MCP server**, which is how AI agents use rhythmock. It then waits silently for an agent; stop it with Ctrl+C. Normally the agent's program starts it for you (below). Add `--ui-port 8800` to watch what the agent does in a browser. |
-| `python launcher.py ui` | **Opens the web UI** at http://127.0.0.1:8800. Everything can be done there, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. It also works **while an agent is running** (see below). Stop with Ctrl+C. |
-| `python launcher.py task list` | Lists the graded layout tasks that agents are tested on. |
-| `python launcher.py --help` | Lists every rhythmock command (`python launcher.py` alone explains the launcher). |
-| `python launcher.py --rebuild` | Deletes the environment and builds it again from scratch. |
-
-**Watching an agent, and setting it limits.** Start the agent as usual (below),
-then run `python launcher.py ui` in a second window, in this same folder, so
-both use the same `workspace/`. The UI's header then says **agent attached**;
-the agent's edits appear within a second or two, and every tool call it makes
-is listed. Areas you mark there (keep-out or locked regions) belong to you:
-the agent sees them and is warned or stopped by them, but cannot remove them.
-The UI and the MCP server offer exactly the same operations, so neither can do
-anything the other can't (a test enforces this).
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (118, under a minute). The last line should say `... passed` and no `failed`. |
+| `pixi run ui` | **Opens the web UI** at http://127.0.0.1:8800. Everything can be done there, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. It also works **while an agent is running** (see below). Stop with Ctrl+C. |
+| `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
+| `pixi run mcp` | **Starts the MCP server**, which is how AI agents use rhythmock. It then waits silently for an agent; stop it with Ctrl+C. Normally the agent's program starts it for you (below). |
+| `pixi run rhythmock task list` | Lists the graded layout tasks that agents are tested on. |
+| `pixi run rhythmock --help` | Lists every rhythmock command. |
 
 **Connecting an AI agent.** For Claude Code, run this once in this folder;
 from then on Claude Code starts the server itself:
 
-    claude mcp add rhythmock -- "$PWD/launcher.py" mcp --workspace "$PWD/workspace"
+    claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace"
 
-On Windows use `python` and the full path to `launcher.py` instead. Run any
-launcher command once beforehand, so the agent's first start is not the
-3-minute build. Other agent programs, and the server options for experiments
-(obstacles, hiding the automatic helpers): `rhythmock/README.md`, "MCP server".
+Run `pixi run test` (or any command) once beforehand, so the agent's first
+start is not the installation. Other agent programs, and the server options
+for experiments (obstacles, hiding the automatic helpers):
+`rhythmock/README.md`, "MCP server".
 
-Setting up by hand instead of with the launcher, per platform:
+**Watching an agent, and setting it limits.** With the agent running, run
+`pixi run ui` in a second window, in this same folder, so both use the same
+`workspace/`. The UI's header then says **agent attached**; the agent's edits
+appear within a second or two, and every tool call it makes is listed. Areas
+you mark there (keep-out or locked regions) belong to you: the agent sees
+them and is warned or stopped by them, but cannot remove them. The UI and
+the MCP server offer exactly the same operations, so neither can do anything
+the other can't (a test enforces this).
+
+**Changing a version** (for whoever maintains this): edit `pixi.toml` (or
+`pixi add` / `pixi update`), run `pixi run test`, and commit `pixi.toml`
+together with `pixi.lock`. Setting up by hand without pixi:
 `rhythmock/RESTART_GUIDE.md`.
 
 ## Licence

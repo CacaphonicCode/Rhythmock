@@ -28,8 +28,41 @@ from .api import ApiError, Session, load_constraint_file
 from .pdk import find_default_pdk
 
 
+GUIDE = """\
+Rhythmock: a mock of Cadence Virtuoso, for testing whether AI agents can lay out chips.
+
+Run every command from the Rhythmock folder, prefixed with `pixi run`. The first one
+installs everything by itself (a few minutes, needs internet).
+
+Getting started
+  pixi run test              check that everything works (runs all tests)
+  pixi run ui                open the web UI at http://127.0.0.1:8800 and do everything there:
+                             Verilog -> schematic -> layout -> DRC and LVS -> SPICE simulation
+  pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4
+                             run the whole chain once, on an example 4-bit counter
+
+Working with an AI agent
+  pixi run mcp               start the MCP server an agent talks to (usually its program does this)
+  claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace"
+                             connect Claude Code once, from this folder. Then run
+                             `pixi run ui` in a second window to watch the agent and
+                             mark areas it must not touch.
+
+More
+  pixi run rhythmock --help  every rhythmock command
+  pixi run rhythmock task list
+                             the graded layout tasks agents are tested on
+  pixi run rhythmock doctor  check a kit, including whether its rule decks can run
+
+Designs are kept in ./workspace. More in README.md ("Getting started").
+"""
+
+
 def main(argv: list[str] | None = None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print(GUIDE)
+        return 0
     if argv and argv[0] == "mcp":
         from .server import main as server_main
         return server_main(argv[1:])
