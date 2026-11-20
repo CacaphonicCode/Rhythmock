@@ -3,9 +3,10 @@
 builds, checks and repairs by itself. Nothing needs to be installed or activated
 by hand; only Python 3.10 or newer (and internet access the first time).
 
-    ./rhythmock.sh flow rhythmock/examples/counter4.v --top counter4      Linux, macOS, WSL
-    rhythmock flow rhythmock\\examples\\counter4.v --top counter4           Windows (rhythmock.bat)
-    python launcher.py flow ...                                           anywhere
+    ./launcher.py --test              Linux, macOS, WSL (this file is executable)
+    python launcher.py --test         Windows (if `python` is not found: py launcher.py ...)
+
+The commands worth knowing are listed in README.md, "Getting started".
 
 On every start:
   A. use the environment in RhythmockVirtEnv/ next to this file, if there is one;

@@ -44,10 +44,12 @@ Tested: Linux, Python 3.10 and 3.13; native Windows once (section 3.3).
 From the top folder of the repository:
 
 ```sh
-./rhythmock.sh flow rhythmock/examples/counter4.v --top counter4    # Linux, macOS, WSL
-rhythmock flow rhythmock\examples\counter4.v --top counter4         # Windows (rhythmock.bat)
-./rhythmock.sh --test        # test suite        ./rhythmock.sh --rebuild    # from scratch
+./launcher.py --test             # Linux, macOS, WSL
+python launcher.py --test        # Windows
 ```
+
+The other commands (example flow, MCP server, web UI) are in `../README.md`,
+"Getting started".
 
 On every start `launcher.py` checks the environment in `RhythmockVirtEnv/`:
 its Python starts, every package imports, it was built for this folder and
@@ -149,7 +151,7 @@ Claude Code, through the launcher, from the top folder (run any launcher
 command once first, so the server does not start with a 3-minute build):
 
 ```sh
-claude mcp add rhythmock -- "$PWD/rhythmock.sh" mcp --pdk "$PWD/rhythmock/pdks/freepdk45" --workspace "$PWD/workspace" --ui-port 8800
+claude mcp add rhythmock -- "$PWD/launcher.py" mcp --pdk "$PWD/rhythmock/pdks/freepdk45" --workspace "$PWD/workspace" --ui-port 8800
 ```
 
 With an environment made by hand, from `rhythmock/` (use absolute paths):

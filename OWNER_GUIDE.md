@@ -45,7 +45,7 @@ practice kit it was compared against an independent rule set and agreed.
 
 ## 3. What you are being asked to do, in plain words
 
-There are four open requests to you. None is urgent; the project keeps
+There are five open requests to you. None is urgent; the project keeps
 working on the practice kit without them. Their point is to make rhythmock
 match *your* real kit.
 
@@ -55,9 +55,11 @@ match *your* real kit.
 | 2 | "NDA clearance, then export" | Get a yes from whoever manages the confidentiality agreement; then copy the kit files to your PC. | an email, then 30 min | rhythmock can load your real kit at all |
 | 3 | "reference layouts with Calibre reports" | Let the real checker examine three small layouts and save its verdicts as text files. | 1 to 2 hours | the only proof that rhythmock agrees with the real tools |
 | 4 | "stream out the custom via cells" | Save the small connector shapes from Virtuoso into a file. | 15 min | the special connectors become usable; optional |
+| 5 | "refresh the kit summary" | Run the current collection script once more on the university machine (the safe mode, no kit data) and bring its text output back. The saved copy is from an older version and still uses the program's old name. | 10 min | an up-to-date description of your kit |
 
-The exact clicks and commands for all four, and for every file involved, are
-in **`FILES_TO_COLLECT.md`**. Start there. Its section 4 gives the order.
+The exact clicks and commands for items 1 to 4, and for every file involved,
+are in **`FILES_TO_COLLECT.md`**; for item 5, in `KIT_SUMMARY.md`, "Running
+it on the VM". Start there. Its section 4 gives the order.
 
 Two rules that override everything else:
 

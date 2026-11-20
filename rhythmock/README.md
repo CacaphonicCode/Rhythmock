@@ -24,9 +24,8 @@ swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
 
 Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS should work but are untested, see `RESTART_GUIDE.md`).
 
-Easiest: the launcher in the top folder (`../rhythmock.sh`, on Windows
-`..\rhythmock.bat`) builds and maintains its own environment; see
-`../README.md`. By hand:
+Easiest: the launcher in the top folder (`../launcher.py`) builds and
+maintains its own environment; see `../README.md`, "Getting started". By hand:
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
@@ -199,7 +198,7 @@ are saved to `--out-dir`.)
 Through the launcher (it repairs the environment first if needed; run any
 launcher command once beforehand, so the first start is not a 3-minute build):
 
-    claude mcp add rhythmock -- /abs/path/rhythmock.sh mcp --pdk /abs/path/rhythmock/pdks/freepdk45 --workspace /abs/path/workspace
+    claude mcp add rhythmock -- /abs/path/launcher.py mcp --pdk /abs/path/rhythmock/pdks/freepdk45 --workspace /abs/path/workspace
 
 Claude Code, with an environment made by hand:
 

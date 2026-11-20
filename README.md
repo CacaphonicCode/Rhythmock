@@ -45,7 +45,7 @@ is summarised in `kit_data/`. What is open:
 | path | what |
 |---|---|
 | `README.md` | this file |
-| `rhythmock.sh`, `rhythmock.bat`, `launcher.py` | the launcher: runs rhythmock, building or repairing its environment `RhythmockVirtEnv/` first when needed |
+| `launcher.py` | the launcher: runs rhythmock, building or repairing its environment `RhythmockVirtEnv/` first when needed (see Getting started) |
 | `FOR_FUTURE_MODELS.md` | **instructions for models**: rules, reading order, checklists, supervision, pitfalls |
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
@@ -60,22 +60,41 @@ is summarised in `kit_data/`. What is open:
 Files travel to and from the university machine with the file-transfer helper, which lives
 in its own repository (cloned next to this one).
 
-## Quick start
+## Getting started
 
-Nothing to install or activate by hand. The launcher builds its own Python
-environment (`RhythmockVirtEnv/`) on first use, about 3 minutes with internet,
-and deletes and rebuilds it whenever it is broken, moved or out of date. It
-needs Python 3.10 or newer.
+Everything runs through `launcher.py` in this folder; nothing has to be
+installed or activated by hand. You need Python 3.10 or newer. The first
+command builds the program's own environment in `RhythmockVirtEnv/` (about
+3 minutes, needs internet); after that every command starts in about a
+second. If the environment ever breaks, is moved, or the package list
+changes, the launcher deletes and rebuilds it by itself.
 
-    ./rhythmock.sh flow rhythmock/examples/counter4.v --top counter4   # Linux, macOS, WSL: the whole chain on the open kit
-    rhythmock flow rhythmock\examples\counter4.v --top counter4        # Windows Command Prompt (runs rhythmock.bat)
-    ./rhythmock.sh --test                                              # the test suite
-    ./rhythmock.sh --rebuild                                           # rebuild the environment from scratch
+On Windows type the commands as shown. On Linux, macOS and WSL write
+`./launcher.py` where it says `python launcher.py` (on many Linux systems
+`python` does not exist, only `python3`).
 
-Everything after the script name goes to the `rhythmock` command; with no
-arguments the launcher prints its help. Setting up by hand instead, and the
-optional programs a few tests use (`ngspice`, the KLayout application, Chrome;
-without them those tests are skipped): `rhythmock/RESTART_GUIDE.md`.
+| command | what it does |
+|---|---|
+| `python launcher.py --test` | **Checks the installation.** Runs all automatic tests (99, about 20 s). The last line should say `... passed, ... skipped` and no `failed`. Skipped tests need optional programs (`ngspice`, the KLayout application, Chrome) and can be ignored. |
+| `python launcher.py flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
+| `python launcher.py mcp` | **Starts the MCP server**, which is how AI agents use rhythmock. It then waits silently for an agent; stop it with Ctrl+C. Normally the agent's program starts it for you (below). Add `--ui-port 8800` to watch what the agent does in a browser. |
+| `python launcher.py ui` | **Opens the web UI** at http://127.0.0.1:8800, to look at and edit designs by hand. Stop with Ctrl+C. |
+| `python launcher.py task list` | Lists the graded layout tasks that agents are tested on. |
+| `python launcher.py --help` | Lists every rhythmock command (`python launcher.py` alone explains the launcher). |
+| `python launcher.py --rebuild` | Deletes the environment and builds it again from scratch. |
+
+**Connecting an AI agent.** For Claude Code, run this once in this folder;
+from then on Claude Code starts the server itself:
+
+    claude mcp add rhythmock -- "$PWD/launcher.py" mcp --workspace "$PWD/workspace"
+
+On Windows use `python` and the full path to `launcher.py` instead. Run any
+launcher command once beforehand, so the agent's first start is not the
+3-minute build. Other agent programs, and the server options for experiments
+(obstacles, hiding the automatic helpers): `rhythmock/README.md`, "MCP server".
+
+Setting up by hand instead of with the launcher, per platform:
+`rhythmock/RESTART_GUIDE.md`.
 
 ## Licence
 
