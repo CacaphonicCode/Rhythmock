@@ -6,10 +6,12 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextvars
 import functools
 import inspect
 import sys
+import threading
 import time
 from typing import Any
 
@@ -186,8 +188,24 @@ def main(argv: list[str] | None = None):
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
     preset = load_constraint_file(a.constraints) if a.constraints else None
-    session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto)
+    session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto,
+                      role="agent")
     print(f"rhythmock: PDK '{session.pdk.name}', workspace {session.ws}", file=sys.stderr)
+    # tell the web UI (and anyone else on this workspace) that an agent server is attached
+    info = {"started": time.strftime("%Y-%m-%d %H:%M:%S"), "transport": a.transport,
+            "address": None if a.transport == "stdio" else f"http://{a.host}:{a.port}",
+            "freeze_constraints": a.freeze_constraints, "helpers_hidden": a.no_auto, "ui_port": a.ui_port}
+    session.announce_agent_server(info)
+    atexit.register(session.withdraw_agent_server)
+
+    def heartbeat():
+        while True:
+            time.sleep(5)
+            try:
+                session.announce_agent_server(info)
+            except OSError:
+                pass
+    threading.Thread(target=heartbeat, daemon=True).start()
     if a.ui_port:
         from .ui import serve
         # the UI gets its own session; both sides re-read the workspace files when they change

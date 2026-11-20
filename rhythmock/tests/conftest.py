@@ -18,6 +18,14 @@ def minipdk():
 
 
 @pytest.fixture(scope="session")
-def counter_sch(pdk):
+def _counter_sch_synthesized(pdk):
     from rhythmock.synth import synthesize
     return synthesize(pdk, ROOT / "examples" / "counter4.v", "counter4")
+
+
+@pytest.fixture()
+def counter_sch(pdk, _counter_sch_synthesized):
+    """A fresh copy per test: synthesis runs once, but a test that changes its
+    schematic (Session._adopt_schematic renames it) cannot affect the next."""
+    from rhythmock.schematic import Schematic
+    return Schematic.from_json(pdk, _counter_sch_synthesized.to_json())

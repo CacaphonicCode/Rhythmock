@@ -13,11 +13,12 @@ import shutil
 
 import pytest
 
+from rhythmock.deck import klayout_app
 from rhythmock.drc import run_drc
 from rhythmock.layout import Layout
 from rhythmock.pdk import Pdk
 
-pytestmark = pytest.mark.skipif(shutil.which("klayout") is None, reason="klayout application not installed")
+pytestmark = pytest.mark.skipif(not klayout_app()["works"], reason=str(klayout_app()["reason"]))
 
 EQUIV_GROUP = """
  ( "deck_equiv" nil

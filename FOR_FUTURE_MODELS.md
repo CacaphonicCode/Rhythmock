@@ -111,7 +111,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
     if to someone who has not seen the conversation. Look at `git log` in
     `rhythmock/` for the expected level of detail.
 11. **Tests pass before every commit.** `python -m pytest -q` in `rhythmock/`
-    (about 4 minutes; 99 tests on 2026-11-20). Never write
+    (about 4 minutes; 119 tests on 2026-11-20). Never write
     `pytest | tail && git commit`: the pipe hides a failure, and a broken
     commit has happened that way. Run the tests, read the last line, then
     commit as a separate command. Do not delete, skip or weaken a test to
@@ -200,9 +200,10 @@ project (a list of "open" items that were long finished).
   kit files.
 * **Install** (`rhythmock/RESTART_GUIDE.md` has it per platform):
   `pip install -e ".[dev,browser]"` in `rhythmock/`, plus the system programs
-  `ngspice` and `klayout` (`sudo apt install ngspice klayout`) and Chrome for
-  the browser test; without them some tests are skipped, which is not the
-  same as passing.
+  `ngspice` (`sudo apt install ngspice`), the KLayout application, a current one from https://www.klayout.de/build.html (tested: 0.30.13; Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes), and a
+  browser for the browser tests (`python -m playwright install chromium`);
+  without them some tests are skipped, which is not the same as passing.
+  `rhythmock doctor` says whether the KLayout application can run decks.
 
 ---
 

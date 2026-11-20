@@ -204,11 +204,15 @@ button:hover{background:#eef2f7} input,select{font:inherit;padding:2px 5px;borde
 table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px solid #eef0f3;vertical-align:top}
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0} .lnk{color:#0a58ca;cursor:pointer}
 #msg{color:#8f1d1d;min-height:18px;white-space:pre-wrap} code{background:#eef0f3;padding:0 3px;border-radius:3px}
-.muted{color:#778}
+.muted{color:#778} .out{white-space:pre-wrap;word-break:break-all;background:#f3f5f8;padding:6px;max-height:300px;overflow:auto;margin:4px 0}
+textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:4px;padding:4px}
+.step{border-top:2px solid #1c2330;margin-top:14px} .step>h3{color:#1c2330}
+#hint{color:#556;min-height:0}
 </style></head><body>
 <header><b>rhythmock</b><span id="pdk" class="muted"></span>
  <label>design <select id="design"></select></label>
- <span id="done" class="pill na">-</span><span id="live" class="muted"></span></header>
+ <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
+ <span id="live" class="muted"></span><span id="wsp" class="muted" style="margin-left:auto"></span></header>
 <div id="wrap"><div id="left">
  <div id="bar">
   <button onclick="fit()">Fit</button><button onclick="zoomSel()">Zoom to selection</button>
@@ -220,8 +224,25 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
  <div id="stage"><div id="canvas"><img id="img" draggable="false"><div id="sel"></div></div></div>
 </div>
 <div id="right">
- <div id="msg"></div>
+ <div id="msg"></div><div id="hint"></div>
  <h3>Status</h3><div id="status"></div>
+ <div class="step"><h3>1 · New design</h3>
+ <div class="row"><input id="ndname" size="12" placeholder="design name">
+  <select id="ndsrc" onchange="ndSrc()"><option value="vtext">Verilog, typed or pasted</option><option value="vfile">Verilog file</option>
+   <option value="netlist">netlist file (CDL / SPICE / gate-level Verilog)</option><option value="gds">layout file (GDS / OASIS)</option>
+   <option value="empty">empty schematic (draw it by hand)</option></select></div>
+ <div class="row" id="ndfilerow" style="display:none"><input id="ndpath" size="44" placeholder="file path, e.g. rhythmock/examples/counter4.v (relative to where rhythmock runs)"></div>
+ <textarea id="ndtext" rows="7" placeholder="module inv(input a, output y);&#10;  assign y = ~a;&#10;endmodule"></textarea>
+ <div class="row"><span id="ndtoprow"><input id="ndtop" size="12" placeholder="top module"></span><button id="ndcreate" onclick="newDesign()">Create</button>
+  <span class="muted">Verilog is synthesized into a schematic of library cells.</span></div>
+ </div>
+ <div class="step"><h3>2 · Schematic</h3>
+ <div id="schbox" class="muted">no schematic</div>
+ <div class="row"><button onclick="openTool('schematic_edit')">Edit schematic…</button><button onclick="openTool('schematic_get',{part:'nets'})">List nets…</button>
+  <button onclick="openTool('schematic_export',{fmt:'spice'})">Export…</button></div>
+ </div>
+ <div class="step"><h3>3 · Layout</h3>
+ <div class="muted">The picture on the left is the layout. Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
  <h3>Selection</h3>
  <div class="muted">Drag on the picture to select a region.</div>
  <div id="selinfo" class="row"></div>
@@ -235,12 +256,31 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
   <button onclick="addCons()">Add region constraint</button></div>
  <div class="row"><button onclick="listSel()">List objects in selection</button></div>
  <div id="objs"></div>
+ <h3>Automatic helpers</h3>
+ <div class="row"><button onclick="call('auto_place',{utilization:+$('util').value||0.5})">Auto place</button> utilization <input id="util" size="3" value="0.5">
+  <button onclick="call('add_power_straps',{})">Power straps</button>
+  <button onclick="call('auto_route',{rip_up:$('ripup').checked})">Auto route</button><label><input type="checkbox" id="ripup" checked> rip up old routing</label></div>
  <h3>Actions</h3>
  <div class="row"><button onclick="call('layout_undo',{})">Undo (edits made here)</button>
-  <button onclick="call('auto_place',{})">Auto place</button><button onclick="call('add_power_straps',{})">Power straps</button>
-  <button onclick="call('auto_route',{rip_up:true})">Auto route</button>
   <button onclick="if(confirm('Remove all drawn shapes, vias and labels?'))call('layout_clear',{scope:'routing'})">Clear routing</button>
   </div>
+ </div>
+ <div class="step"><h3>4 · Check</h3>
+ <div class="row"><button id="bdrc" onclick="runDrc()">Run DRC</button><label><input type="checkbox" id="drclib"> also report errors inside library cells</label></div>
+ <div class="row"><button id="blvs" onclick="runLvs()">Run LVS</button><select id="lvslevel"><option value="cell">cell level</option><option value="transistor">transistor level</option></select></div>
+ <div id="chkout" class="out" style="display:none"></div>
+ <div class="muted">The DRC and LVS lists further down show every finding; "show" zooms to it.</div>
+ </div>
+ <div class="step"><h3>5 · Simulate (SPICE, ngspice)</h3>
+ <div class="row">netlist from <select id="simsrc"><option>schematic</option><option>layout</option></select>
+  <label title="layout source: each net carries its wiring capacitance"><input type="checkbox" id="simpar" checked> wiring capacitance</label></div>
+ <div class="row"><button id="bnet" onclick="spiceNet()">SPICE netlist</button>
+  <button id="blogic" onclick="logicSim()">Logic check</button><label><input type="checkbox" id="simboth"> schematic and layout side by side</label></div>
+ <div class="row">clock <input id="simclk" size="6" placeholder="(none)"> vectors <input id="simvec" size="24" placeholder='all combinations, or [{"a":1},...]'></div>
+ <div class="row"><button id="btran" onclick="tranSim()">Transient</button> for <input id="simstop" size="4" value="10"> ns, inputs:</div>
+ <textarea id="siminputs" rows="3" placeholder='{"a": {"clock": {"period_ns": 2}}, "b": 1}   (0/1, {"volts":..}, {"clock":..}, {"bits":"0110","period_ns":1}, {"pwl":[[t,v],..]})'></textarea>
+ <div id="simout"></div>
+ </div>
  <h3>Import / export (Virtuoso exchange)</h3>
  <div class="row"><input id="iopath" size="34" placeholder="file path on this computer (blank = workspace default)"></div>
  <div class="row">import
@@ -272,13 +312,19 @@ async function call(method,args){say('');try{const r=await fetch('/api/call',{me
   const j=await r.json();if(j.error){say(j.error);return null}
   const w=(j.result.added||[j.result]).flatMap(a=>a&&a.constraint_warnings||[]);if(w.length)say('warning: enters '+w.map(x=>x.kind+' '+x.constraint).join(', '));
   await refresh();return j.result}catch(e){say(e.message);return null}}
-async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;const s=$('design');const old=s.value;
+function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace.';return}
+  p.className='pill ok';p.textContent='agent attached'+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
+  p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address:''}`}
+async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
-  if(!j.designs.length){say('No designs in the workspace yet. Create one with "rhythmock flow" or through the MCP server.');return}
+  $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "1 · New design" on the right (or let an agent create one).';
+  if(!j.designs.length){D=null;st=null;$('img').removeAttribute('src');return}
   if(D!==s.value){D=s.value;cur=null;sel=null;await refresh()}}
 $('design').onchange=()=>{D=$('design').value;cur=null;sel=null;refresh()};
 async function refresh(){if(!D||busy)return;busy=true;try{st=await get('/api/state?design='+encodeURIComponent(D));rev=st.rev;panels();await draw()}catch(e){say(e.message)}busy=false}
-async function draw(){if(!D||!st||!st.bbox){$('img').removeAttribute('src');return}
+async function draw(){if(!D||!st){$('img').removeAttribute('src');return}
+  if(!st.bbox){view=null;$('sel').style.display='none';           // no layout yet: show the schematic instead
+    if(st.schematic)$('img').src='/schematic.svg?design='+encodeURIComponent(D)+'&r='+encodeURIComponent(st.rev);else $('img').removeAttribute('src');return}
   let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent($('layers').value.replace(/\s/g,''))}`;
   if(cur)u+='&bbox='+cur.join(',');
   const r=await fetch(u);if(!r.ok){say((await r.json()).error);return}
@@ -328,8 +374,64 @@ async function runTool(){const t=TOOLS.find(x=>x.name==$('tname').value);const a
     refresh()}catch(e){$('tout').textContent='error: '+e.message}}
 async function loadActivity(){if(!D)return;try{const a=await get('/api/activity?limit=12&design='+encodeURIComponent(D));
   $('actl').innerHTML=`<div>${a.n_calls} calls, ${a.n_errors} errors</div><table>`+a.recent.slice().reverse().map(r=>`<tr><td>${esc(r.t.slice(11))}</td><td>${esc(r.source)}</td><td>${esc(r.tool)}</td><td>${r.ok?'':'<span class="pill bad" title="'+esc(r.error||'')+'">error</span>'}</td><td>${Math.round(r.ms)} ms</td></tr>`).join('')+'</table>'}catch(e){}}
+function ndSrc(){const v=$('ndsrc').value;$('ndtext').style.display=v=='vtext'?'':'none';
+  $('ndfilerow').style.display=(v=='vtext'||v=='empty')?'none':'';$('ndtoprow').style.display=v=='empty'?'none':''}
+async function newDesign(){const n=$('ndname').value.trim(),v=$('ndsrc').value,top=$('ndtop').value.trim(),path=$('ndpath').value.trim();
+  if(!n){say('Give the new design a name.');return}
+  if([...$('design').options].some(o=>o.value==n)&&!confirm(`Design "${n}" exists. Replace its schematic (and reset its layout)?`))return;
+  let r=null;
+  if(v=='vtext'){const src=$('ndtext').value;const m=/\bmodule\s+(\w+)/.exec(src);
+    if(!src.trim()){say('Type or paste the Verilog first.');return}
+    r=await call('synthesize',{design:n,top:top||(m&&m[1])||n,verilog_source:src})}
+  else if(v=='vfile'){if(!path){say('Give the path of the Verilog file.');return}
+    r=await call('synthesize',{design:n,top:top||n,verilog_path:path})}
+  else if(v=='netlist'){if(!path){say('Give the path of the netlist.');return}
+    r=await call('schematic_import',{design:n,path,...(top?{top}:{})})}
+  else if(v=='gds'){if(!path){say('Give the path of the layout file.');return}
+    r=await call('layout_import',{design:n,path,...(top?{top}:{})})}
+  else r=await call('schematic_new',{design:n});
+  if(!r)return;await init();$('design').value=n;D=n;cur=null;sel=null;await refresh();
+  say(`created "${n}"`+(r.cell_counts?': '+Object.entries(r.cell_counts).map(([c,k])=>k+' '+c).join(', '):''),1)}
+function openTool(name,preset){$('tname').value=name;pickTool();
+  for(const [k,val] of Object.entries(preset||{})){const el=$('targs').querySelector(`[data-arg="${k}"]`);if(el)el.value=typeof val=='string'?val:JSON.stringify(val)}
+  $('tname').scrollIntoView({behavior:'smooth',block:'center'})}
+function showOut(html){const o=$('chkout');o.style.display='';o.innerHTML=html}
+async function runDrc(){const r=await call('run_drc',{include_library:$('drclib').checked});if(!r)return;
+  showOut(`<span class="pill ${r.clean?'ok':'bad'}">${r.clean?'clean':'not clean'}</span> ${r.n_violations} rule violation(s), ${r.n_constraint_violations} region violation(s)<br>`+
+    Object.entries(r.summary).map(([k,v])=>`${esc(k)}: ${v}`).join('<br>'))}
+async function runLvs(){const r=await call('run_lvs',{level:$('lvslevel').value});if(!r)return;
+  showOut(`<span class="pill ${r.match?'ok':'bad'}">${r.match?'match':'mismatch'}</span> ${esc(r.level||'')} level, ${r.n_errors!=null?r.n_errors:(r.errors||[]).length} error(s)`+
+    (r.layout_devices?`<br>devices: layout ${esc(JSON.stringify(r.layout_devices))}, schematic ${esc(JSON.stringify(r.schematic_devices))}`:'')+
+    (r.errors||[]).slice(0,12).map(e=>'<br>'+esc(JSON.stringify(e))).join(''))}
+function simArgs(){const a={source:$('simsrc').value};return a}
+async function spiceNet(){const r=await call('spice_netlist',{source:$('simsrc').value,parasitics:$('simpar').checked});if(!r)return;
+  $('simout').innerHTML=`<div class="muted">${r.n_devices} devices, written to ${esc(r.path)}</div><pre class="out">${esc(r.preview)}</pre>`}
+async function logicSim(){const a={source:$('simboth').checked?'both':$('simsrc').value};
+  if($('simclk').value.trim())a.clock=$('simclk').value.trim();
+  if($('simvec').value.trim()){try{a.vectors=JSON.parse($('simvec').value)}catch(e){say('vectors must be JSON, e.g. [{"a":1,"b":0}]');return}}
+  $('simout').innerHTML='<div class="muted">simulating...</div>';const r=await call('simulate_logic',a);if(!r){$('simout').innerHTML='';return}
+  const rows=r.table||[],srcs=rows.length?Object.keys(rows[0]).filter(k=>k!='step'&&k!='in'):[];
+  const fmt=o=>esc(Object.entries(o||{}).map(([k,v])=>k+'='+v).join(' '));
+  $('simout').innerHTML=(r.mismatches&&r.mismatches.length?`<div class="pill bad">${r.mismatches.length} step(s) where layout and schematic differ</div>`:'')+
+    '<table><tr><td>step</td><td>inputs</td>'+srcs.map(s=>`<td>${esc(s)}</td>`).join('')+'</tr>'+
+    rows.map(x=>`<tr><td>${x.step}</td><td>${fmt(x.in)}</td>`+srcs.map(s=>`<td>${fmt(x[s])}</td>`).join('')+'</tr>').join('')+'</table>'}
+async function tranSim(){let inputs;try{inputs=JSON.parse($('siminputs').value||'{}')}catch(e){say('inputs must be JSON, see the example in the box');return}
+  $('simout').innerHTML='<div class="muted">simulating...</div>';
+  const r=await call('simulate',{inputs,tstop_ns:+$('simstop').value||10,source:$('simsrc').value,parasitics:$('simpar').checked});
+  if(!r){$('simout').innerHTML='';return}
+  $('simout').innerHTML=plotWaves(r.waveforms,r.vdd)+'<div class="muted">'+Object.entries(r.signals).map(([k,v])=>`${esc(k)}: ${v.min_v}..${v.max_v} V, ${v.n_edges} edge(s)`).join('<br>')+
+    `<br>average supply power ${(r.avg_supply_power_w*1e6).toFixed(2)} uW</div>`}
+function plotWaves(wf,vdd){const t=wf.time_ns,sig=Object.keys(wf).filter(k=>k!='time_ns'),W=380,H=46,L=46;if(!t||!t.length)return'';
+  const T=t[t.length-1]||1,V=Math.max(vdd||1,...sig.flatMap(s=>wf[s]));
+  let svg=`<svg width="${W}" height="${sig.length*(H+8)+18}" style="font:11px sans-serif;background:#fff">`;
+  sig.forEach((s,i)=>{const y0=i*(H+8)+4;const pts=wf[s].map((v,k)=>`${(L+(t[k]/T)*(W-L-4)).toFixed(1)},${(y0+H-(v/V)*H).toFixed(1)}`).join(' ');
+    svg+=`<text x="2" y="${y0+H/2+4}">${esc(s)}</text><rect x="${L}" y="${y0}" width="${W-L-4}" height="${H}" fill="none" stroke="#dde3ea"/>`+
+      `<polyline fill="none" stroke="#1f77b4" stroke-width="1.5" points="${pts}"/>`});
+  return svg+`<text x="${L}" y="${sig.length*(H+8)+14}">0</text><text x="${W-60}" y="${sig.length*(H+8)+14}">${T} ns</text></svg>`}
 function zoomTo(b){const m=Math.max(0.3,(b[2]-b[0]),(b[3]-b[1]));cur=[b[0]-m,b[1]-m,b[2]+m,b[3]+m];$('drc').checked=true;draw()}
-function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
+function panels(){const s=st;
+  $('schbox').innerHTML=s.schematic?`<a href="/schematic.svg?design=${encodeURIComponent(D)}" target="_blank"><img src="/schematic.svg?design=${encodeURIComponent(D)}&r=${encodeURIComponent(s.rev)}" style="max-width:100%;max-height:260px;border:1px solid #dde3ea"></a><div class="muted">${s.schematic.n_instances} cells, ${s.schematic.n_nets} nets. Click to open full size.</div>`:'<span class="muted">no schematic yet</span>';
+  $('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';
   if(!$('vdef').options.length){$('vdef').innerHTML=s.via_defs.map(v=>`<option>${esc(v)}</option>`).join('');$('iorient').innerHTML=s.orients.map(o=>`<option>${o}</option>`).join('')}
   if(!$('rlayer').options.length)$('rlayer').innerHTML=s.layers.map(l=>`<option${l=='metal1'?' selected':''}>${l}</option>`).join('');
@@ -340,12 +442,12 @@ function panels(){const s=st;$('schlink').href='/schematic.svg?design='+encodeUR
    <tr><td>unplaced cells</td><td>${s.unplaced.length?esc(s.unplaced.slice(0,30).join(', ')):'none'}</td></tr>
    <tr><td>DRC</td><td><span class="pill ${s.drc.clean?'ok':'bad'}">${s.drc.n_violations} rule, ${s.drc.n_constraint_violations} region</span> <span class="muted">${s.library_internal} inside library cells, not counted</span>${s.drc.decks.map(k=>`<div class="muted">deck ${esc(k.name)}: ${k.available?k.n_violations+' violation(s)':'not run ('+esc(k.reason)+')'}</div>`).join('')}</td></tr>
    <tr><td>LVS</td><td>${s.lvs?`<span class="pill ${s.lvs.match?'ok':'bad'}">${s.lvs.match?'match':'mismatch'}</span> ${s.lvs.level=='cell'?s.lvs.nets_ok+'/'+s.lvs.nets_total+' nets ok':'transistor level'}`:'<span class="pill na">not run</span>'}</td></tr></table>`;
-  $('cons').innerHTML=(s.constraints.length?'<table>'+s.constraints.map(k=>`<tr><td>${k.id}</td><td>${k.kind}</td><td>${esc(k.layers=='all'?'all layers':k.layers.join(','))}</td><td class="lnk" onclick="zoomTo([${k.bbox}])">[${k.bbox.join(', ')}]</td><td>${k.mode}</td><td><span class="lnk" onclick="call('constraint_remove',{id:'${k.id}'})">remove</span></td></tr>`).join('')+'</table>':'<span class="muted">none</span>')+(s.frozen?'<div class="muted">frozen for agents</div>':'');
+  $('cons').innerHTML=(s.constraints.length?'<table>'+s.constraints.map(k=>`<tr><td>${k.id}</td><td>${k.kind}</td><td>${esc(k.layers=='all'?'all layers':k.layers.join(','))}</td><td class="lnk" onclick="zoomTo([${k.bbox}])">[${k.bbox.join(', ')}]</td><td>${k.mode}</td><td title="owner: an agent cannot remove it">${esc(k.by||'owner')}</td><td><span class="lnk" onclick="call('constraint_remove',{id:'${k.id}'})">remove</span></td></tr>`).join('')+'</table>':'<span class="muted">none</span>')+(s.frozen?'<div class="muted">frozen for agents</div>':'');
   const vs=s.drc.constraint_violations.concat(s.drc.violations);
   $('drcl').innerHTML=vs.length?'<table>'+vs.map(v=>`<tr><td>${esc(v.rule)}</td><td>${v.measured!=null?v.measured+' / '+v.required:''}</td><td class="lnk" onclick="zoomTo([${v.bbox}])">show</td></tr>`).join('')+'</table>':'<span class="muted">no violations</span>';
   $('lvsl').innerHTML=s.lvs&&s.lvs.errors.length?'<table>'+s.lvs.errors.map(e=>`<tr><td>${e.type}</td><td>${esc(e.net||(e.nets||[]).join(' + ')||e.port||e.instance||(e.instances||[]).join(', ')||e.label||[e.layout,e.schematic].filter(x=>x).join(' / ')||e.detail||'')}</td><td>${e.pieces?esc(e.pieces.map(p=>p.join(' ')).join('  |  ')):''}${e.bbox?`<span class="lnk" onclick="zoomTo([${e.bbox}])">show</span>`:''}</td></tr>`).join('')+'</table>':'<span class="muted">'+(s.lvs?'no errors':'-')+'</span>'}
 setInterval(async()=>{try{await init();if(!D)return;const r=await get('/api/rev?design='+encodeURIComponent(D));
   $('live').textContent='live';loadActivity();if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);
-init();loadTools();
+ndSrc();init();loadTools();
 </script></body></html>
 """

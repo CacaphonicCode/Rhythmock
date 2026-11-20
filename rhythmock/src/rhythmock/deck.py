@@ -16,7 +16,11 @@ pdk.toml:
     counts     = true                   # false: report only, do not make the design dirty
     timeout_s  = 600
 
-Needs the `klayout` program on PATH (Debian/Ubuntu/WSL: sudo apt install klayout).
+Needs the KLayout application on PATH, a current one: rhythmock is tested with
+0.30.13 (the version of the klayout Python package). Ubuntu 22.04's package
+(`apt install klayout`, 0.26.2) crashes when it starts its Ruby interpreter;
+get a current package from https://www.klayout.de/build.html. `klayout_app()`
+checks this once per process with a tiny script.
 """
 from __future__ import annotations
 
@@ -30,6 +34,49 @@ import tempfile
 from pathlib import Path
 
 from .layout import Layout
+
+
+_APP: dict[str, dict] = {}
+_HINT = ("Install a current KLayout from https://www.klayout.de/build.html (rhythmock is tested with 0.30.13; "
+         "Ubuntu 22.04's package 0.26.2 crashes).")
+
+
+def klayout_app(program: str = "klayout") -> dict:
+    """Whether the KLayout application can run decks here:
+    {"path", "version", "works", "reason"}. Checked once per process by running
+    a one-line Ruby script through it, since decks run in its Ruby interpreter."""
+    if program in _APP:
+        return _APP[program]
+    exe = shutil.which(program)
+    if not exe:
+        res = {"path": None, "version": None, "works": False,
+               "reason": f"the KLayout application ('{program}') is not on PATH. " + _HINT}
+    else:
+        env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+        try:
+            ver = subprocess.run([exe, "-v"], capture_output=True, text=True, timeout=60, env=env).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            ver = ""
+        works, how = False, "failed"
+        with tempfile.TemporaryDirectory() as td:
+            mark = Path(td) / "ok.txt"
+            probe = Path(td) / "probe.rb"
+            probe.write_text(f"File.write({json.dumps(str(mark))}, 'ok')\n")
+            try:
+                p = subprocess.run([exe, "-b", "-r", str(probe)], capture_output=True, text=True,
+                                   timeout=120, env=env, cwd=td)
+                works = mark.exists()
+                if p.returncode < 0 or "libc" in (p.stdout + p.stderr):
+                    how = "crashed"
+            except subprocess.TimeoutExpired:
+                how = "did not finish within 2 minutes"
+            except OSError as e:
+                how = f"could not be started ({e})"
+        res = {"path": exe, "version": ver or None, "works": works,
+               "reason": None if works else f"{ver or 'the KLayout application'} at {exe} cannot run scripts "
+                                            f"(a test script {how}). " + _HINT}
+    _APP[program] = res
+    return res
 
 
 def deck_configs(pdk) -> list[dict]:
@@ -70,9 +117,10 @@ def _run(pdk, cfg: dict, gds: Path) -> list[tuple[str, str, tuple]]:
     deck = (pdk.dir / cfg["file"]).resolve()
     if not deck.exists():
         raise RuntimeError(f"deck file not found: {deck}")
-    exe = shutil.which(cfg.get("program", "klayout"))
-    if not exe:
-        raise RuntimeError("the 'klayout' program is not on PATH (Debian/Ubuntu/WSL: sudo apt install klayout)")
+    app = klayout_app(cfg.get("program", "klayout"))
+    if not app["works"]:
+        raise RuntimeError(app["reason"])
+    exe = app["path"]
     with tempfile.TemporaryDirectory() as td:
         rep = Path(td) / "report.lyrdb"
         cmd = [exe, "-b", "-r", str(deck), "-rd", f"{cfg.get('input_var', 'in_gds')}={gds}",
@@ -86,7 +134,8 @@ def _run(pdk, cfg: dict, gds: Path) -> list[tuple[str, str, tuple]]:
         except subprocess.TimeoutExpired:
             raise RuntimeError("deck run timed out") from None
         if not rep.exists():
-            raise RuntimeError("deck produced no report: " + (p.stdout + p.stderr).strip()[-400:])
+            last = [l for l in (p.stdout + p.stderr).strip().splitlines() if l.strip()][-1:] or ["no output"]
+            raise RuntimeError(f"deck produced no report (exit code {p.returncode}): {last[0][:200]}")
         db = rdb.ReportDatabase("deck")
         db.load(str(rep))
         out = []

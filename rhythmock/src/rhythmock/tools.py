@@ -97,7 +97,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
     # ---- designs / schematic -----------------------------------------
     @tool
     def list_designs() -> dict:
-        """Designs present in the workspace."""
+        """Designs present in the workspace, and whether an MCP server (an
+        agent) is attached to it, with its settings."""
         return S.list_designs()
 
     @tool
@@ -291,7 +292,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
         @tool
         def constraint_remove(design: str, id: str) -> dict:
-            """Remove a region constraint."""
+            """Remove a region constraint that you added (by = agent). Constraints
+            set by the owner (by = owner) cannot be removed."""
             return S.constraint_remove(design, id)
 
     # ---- output --------------------------------------------------------------

@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.8.0, 99
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.9.0, 119
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -78,10 +78,19 @@ On Windows type the commands as shown. On Linux, macOS and WSL write
 | `python launcher.py --test` | **Checks the installation.** Runs all automatic tests (99, about 20 s). The last line should say `... passed, ... skipped` and no `failed`. Skipped tests need optional programs (`ngspice`, the KLayout application, Chrome) and can be ignored. |
 | `python launcher.py flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `python launcher.py mcp` | **Starts the MCP server**, which is how AI agents use rhythmock. It then waits silently for an agent; stop it with Ctrl+C. Normally the agent's program starts it for you (below). Add `--ui-port 8800` to watch what the agent does in a browser. |
-| `python launcher.py ui` | **Opens the web UI** at http://127.0.0.1:8800, to look at and edit designs by hand. Stop with Ctrl+C. |
+| `python launcher.py ui` | **Opens the web UI** at http://127.0.0.1:8800. Everything can be done there, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. It also works **while an agent is running** (see below). Stop with Ctrl+C. |
 | `python launcher.py task list` | Lists the graded layout tasks that agents are tested on. |
 | `python launcher.py --help` | Lists every rhythmock command (`python launcher.py` alone explains the launcher). |
 | `python launcher.py --rebuild` | Deletes the environment and builds it again from scratch. |
+
+**Watching an agent, and setting it limits.** Start the agent as usual (below),
+then run `python launcher.py ui` in a second window, in this same folder, so
+both use the same `workspace/`. The UI's header then says **agent attached**;
+the agent's edits appear within a second or two, and every tool call it makes
+is listed. Areas you mark there (keep-out or locked regions) belong to you:
+the agent sees them and is warned or stopped by them, but cannot remove them.
+The UI and the MCP server offer exactly the same operations, so neither can do
+anything the other can't (a test enforces this).
 
 **Connecting an AI agent.** For Claude Code, run this once in this folder;
 from then on Claude Code starts the server itself:

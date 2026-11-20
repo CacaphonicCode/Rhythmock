@@ -13,7 +13,9 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
    `schematic_import(design, path)` when you are given a netlist (SPICE/CDL,
    gate-level Verilog) instead of RTL.
 3. `schematic_get(design, "instances")` and `schematic_get(design, "nets")`.
-4. `constraint_list(design)`: obstacles you must respect.
+4. `constraint_list(design)`: obstacles you must respect. Those with
+   `"by": "owner"` were set by a person or the task and cannot be removed;
+   a person may add more while you work.
 5. Place every instance: `layout_place(design, instance, x, y, orient)`.
    Standard cells sit in rows of the site height (`pdk_info.sites`), rows
    alternate `R0` and `MX` so the supply rails of neighbours abut; an `MX`
@@ -31,7 +33,8 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
 9. Every schematic port, and each supply net, needs one
    `{"type":"label","layer":L,"x":X,"y":Y,"text":PORT}` on a shape of its net.
 10. `run_drc` (use `bbox` to look at one area), `run_lvs`, `design_status`.
-    `render` returns a PNG; `show_drc=true` marks violations.
+    `render` returns a PNG; `show_drc=true` marks violations. Blue lines are
+    the x = 0 and y = 0 axes; the numbers along the edges are microns.
 
 `simulate_logic(design)` checks function with SPICE: it applies input vectors
 to the schematic and to the netlist extracted from your layout and lists the

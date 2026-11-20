@@ -29,20 +29,20 @@ maintains its own environment; see `../README.md`, "Getting started". By hand:
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 99 tests, about 20 s without the optional programs, 4 min with them
+    pytest                     # 119 tests, about 30 s without the optional programs, 4 min with them
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
 instead if present), `mcp` (server SDK, 1.x or 2.x), `tomli` (Python 3.10 only).
 
-Optional external programs (`sudo apt install ngspice klayout` on Debian,
-Ubuntu and WSL); without them the rest works and the related tests are skipped:
+Optional external programs; without them the rest works and the related
+tests are skipped (the skip reason says what is missing):
 
 | program | used for |
 |---|---|
-| `ngspice` | the simulation tools |
-| `klayout` (the application) | running rule decks as a second rule source in `run_drc` |
-| Chrome or Chromium + `pip install playwright` | `tests/test_ui_browser.py`, which drives the web UI in a real browser |
+| `ngspice` (`sudo apt install ngspice`) | the simulation tools, and section 5 of the web UI |
+| `klayout`, the application: a current package from https://www.klayout.de/build.html (tested 0.30.13). Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes; rhythmock then skips the decks and says why | running rule decks as a second rule source in `run_drc` |
+| `pip install playwright`, then Chrome/Chromium or `python -m playwright install chromium` | `tests/test_ui_browser.py` and `tests/test_ui_flow_browser.py`, which drive the web UI in a real browser |
 
 ## Quick start
 
@@ -76,6 +76,24 @@ Other commands: `rhythmock ui`, `rhythmock info`, `rhythmock status <design>`, `
     rhythmock-mcp --workspace workspace --ui-port 8800         # or alongside the MCP server
 
 ![web UI](docs/ui.png)
+
+The page can do everything the MCP server can, step by step from an empty
+workspace: **1 · New design** (Verilog typed in or from a file, a netlist, a
+GDS/OASIS file, or an empty schematic), **2 · Schematic** (drawing and
+editing), **3 · Layout**, **4 · Check** (DRC; LVS at cell or transistor
+level) and **5 · Simulate** (SPICE netlist, logic check with a table,
+transient run with a waveform plot; needs ngspice). Every control calls one of
+the MCP tools, so what you do is logged like an agent's call, and
+`tests/test_parity.py` fails if one side gains an operation the other lacks.
+
+Pictures show the x = 0 and y = 0 axes, a grid and its coordinates in
+microns, so you can tell where you are; agents' `render` shows the same.
+
+It also runs **next to a running agent**: start it on the agent's workspace
+and the header says "agent attached" (the MCP server keeps
+`workspace/agent_server.json` fresh while it runs; `list_designs` reports it
+too). Region constraints record who made them: the agent cannot remove the
+ones you make here, frozen or not.
 
 The page shows the layout, status, DRC and LVS results of a design and
 follows the workspace files, so an agent's edits appear within a second or

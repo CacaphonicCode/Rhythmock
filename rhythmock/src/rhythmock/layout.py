@@ -294,7 +294,9 @@ class Layout:
 
     # --------------------------------------------------------- constraints
     def add_constraint(self, kind: str, bbox: list[float], layers="all", mode: str = "notify",
-                       note: str = "") -> dict:
+                       note: str = "", by: str = "owner") -> dict:
+        """by = owner (a person, a task or a --constraints file) | agent (made
+        through the MCP tools). Agents cannot remove the owner's constraints."""
         if self.constraints_frozen:
             raise LayoutError("constraints are frozen for this session")
         if kind not in ("keepout", "locked"):
@@ -311,8 +313,10 @@ class Layout:
                 bad = [l for l in layers if l not in self.pdk.layer_names()]
                 if bad:
                     raise LayoutError(f"unknown layer(s) {bad}")
+        if by not in ("owner", "agent"):
+            raise LayoutError("by must be 'owner' or 'agent'")
         c = {"id": f"C{len(self.constraints) + 1}", "kind": kind, "bbox": bbox, "layers": layers,
-             "mode": mode, "note": note}
+             "mode": mode, "note": note, "by": by}
         while any(x["id"] == c["id"] for x in self.constraints):
             c["id"] += "_"
         if kind == "locked":

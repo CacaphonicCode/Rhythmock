@@ -21,6 +21,7 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
+from .deck import klayout_app
 from .pdk import Pdk
 
 
@@ -199,9 +200,10 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
     for d in decks:
         if not (pdk.dir / d["file"]).exists():
             out.append(_f("FAIL", "decks", f"rule deck file not found: {d['file']}", "fix the path in [[drc.decks]]"))
-        elif not shutil.which("klayout"):
-            out.append(_f("WARN", "decks", "the KLayout application is not on PATH, so configured decks are skipped",
-                          "install it (Linux: sudo apt install klayout)"))
+        elif not klayout_app(d.get("program", "klayout"))["works"]:
+            out.append(_f("WARN", "decks", "configured decks are skipped: "
+                          + klayout_app(d.get("program", "klayout"))["reason"].split(". Install")[0],
+                          "install a current KLayout from https://www.klayout.de/build.html (tested: 0.30.13)"))
 
     # ---------------------------------------------------------------- smoke test: one library cell on its own
     if smoke and macros and not any(f["level"] == "FAIL" for f in out):
