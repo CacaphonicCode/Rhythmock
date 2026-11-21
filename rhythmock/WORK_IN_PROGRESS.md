@@ -24,7 +24,7 @@ the MCP side gets no "start an assistant" tool (not a design operation).
 
 **Plan** (tick when committed):
 
-1. [ ] `assistants.py` (config, prompt, runs: start / output / stop) and the
+1. [x] `assistants.py` (config, prompt, runs: start / output / stop) and the
        Host/Origin check for the web server; tests.
 2. [ ] Assistant tab; endpoints; browser test with a stand-in assistant.
 3. [ ] Docs (README, rhythmock/README, OWNER_GUIDE, example file, HANDOFF

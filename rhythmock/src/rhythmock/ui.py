@@ -77,11 +77,38 @@ def _legend(S: Session) -> list[dict]:
     return out
 
 
-def make_handler(S: Session, lock: threading.Lock):
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1"):
+    from . import assistants as _assist
     tools = tool_table(S)
+    apath = Path(assistants_path) if assistants_path else Path.cwd() / "assistants.toml"
+    runner = _assist.Runner(Path.cwd())
+
+    def mcp_url():
+        a = S.agent_server()
+        return f"{a['address']}/mcp" if a.get("attached") and a.get("address") else None
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):          # keep stdout/stderr quiet (stdio MCP uses them)
             pass
+
+        def _trusted(self) -> bool:
+            """Only this page may use the API. A web site open in the same browser could
+            otherwise send requests to 127.0.0.1 (changing designs, starting an assistant);
+            and a site whose name resolves to 127.0.0.1 ("DNS rebinding") arrives with its
+            own name in Host. So: Host must be this machine (or the address rhythmock was
+            told to listen on), and a browser's Origin, when sent, must be the same."""
+            h = urlparse("//" + (self.headers.get("Host") or ""))
+            if host not in ("0.0.0.0", "::") and (h.hostname or "") not in LOOPBACK | {host}:
+                return False
+            origin = self.headers.get("Origin")
+            if origin and origin != "null":
+                o = urlparse(origin)
+                if (o.hostname, o.port) != (h.hostname, h.port):
+                    return False
+            return self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
 
         def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None):
             self.send_response(code)
@@ -99,7 +126,20 @@ def make_handler(S: Session, lock: threading.Lock):
         def do_GET(self):
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if not self._trusted():
+                return self._json({"error": "refused: request from another site"}, 403)
             try:
+                if u.path == "/api/assistants":
+                    try:
+                        found, err = _assist.load(apath), None
+                    except _assist.AssistantError as e:
+                        found, err = [], str(e)
+                    return self._json({"config": str(apath), "exists": apath.exists(), "error": err,
+                                       "mcp_url": mcp_url(), "running": runner.status()["run"],
+                                       "assistants": [{"name": a["name"], "program": a["command"][0],
+                                                       "found": a["found"]} for a in found]})
+                if u.path == "/api/assistant/run":
+                    return self._json(runner.status(int(q.get("since", 0))))
                 if u.path == "/":
                     return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
                 if u.path == "/favicon.ico":
@@ -138,9 +178,24 @@ def make_handler(S: Session, lock: threading.Lock):
                 self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
         def do_POST(self):
+            u = urlparse(self.path)
+            if not self._trusted():
+                return self._json({"error": "refused: request from another site"}, 403)
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(n) or b"{}")
+                if u.path == "/api/assistant/ask":
+                    # the command comes from assistants.toml only; the page sends the request text
+                    try:
+                        found = {a["name"]: a for a in _assist.load(apath)}
+                        if req.get("name") not in found:
+                            raise _assist.AssistantError(f"no assistant called {req.get('name')!r} in {apath}")
+                        return self._json({"result": runner.start(found[req["name"]], str(req.get("request", "")),
+                                                                  req.get("design"), req.get("selected"), mcp_url())})
+                    except _assist.AssistantError as e:
+                        return self._json({"error": str(e)}, 400)
+                if u.path == "/api/assistant/stop":
+                    return self._json({"result": runner.stop()})
                 method, args = req.get("method"), req.get("args", {})
                 if urlparse(self.path).path != "/api/call" or method not in tools:
                     return self._json({"error": f"no such tool: {method}"}, 400)
@@ -183,8 +238,11 @@ def make_handler(S: Session, lock: threading.Lock):
     return Handler
 
 
-def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bool = True):
-    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock()))
+def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bool = True,
+          assistants_path: Path | str | None = None):
+    """assistants_path: the assistants.toml for the Assistant tab (default: in the
+    folder rhythmock runs from)."""
+    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock(), assistants_path, host))
     httpd.daemon_threads = True
     if block:
         print(f"rhythmock UI: http://{host}:{httpd.server_address[1]}  (workspace {session.ws})")

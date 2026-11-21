@@ -26,6 +26,13 @@ UI_ENDPOINTS = {
     "/api/state": "design_status",    # with run_drc, run_lvs, constraint_list and design_history
     "/schematic.svg": "schematic_export",
     "/img": "render",
+    # The Assistant tab starts an AI agent program listed in assistants.toml. That is not a
+    # design operation (the assistant then works through the MCP tools like any agent), so
+    # agents get no "start another agent" tool: the one deliberate difference.
+    "/api/assistants": None,
+    "/api/assistant/run": None,
+    "/api/assistant/ask": None,
+    "/api/assistant/stop": None,
 }
 
 
