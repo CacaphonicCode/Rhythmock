@@ -29,7 +29,7 @@ messages, and its section here is removed.
 2. [x] Remove the real kit's names and data from every core file (README,
    OWNER_GUIDE, FOR_FUTURE_MODELS, REMINDERS, tests, rhythmock/ docs); the
    allowed exceptions point to the new places.
-3. [ ] `rhythmock pdk new NAME`: labeled subfolders with a README each and a
+3. [x] `rhythmock pdk new NAME`: labeled subfolders with a README each and a
    commented pdk.toml; `pdk scan NAME` fills in the file paths found there.
 4. [ ] `rhythmock tool NAME key=value ...` runs any of the agents' tools (same
    table and checks as MCP); `tool --list`, `tool NAME --help`; a test that

@@ -153,3 +153,42 @@ def test_no_core_file_names_the_real_kit():
             text = raw.decode("utf-8", "ignore")
             found += [f"{f}:{text.count(chr(10), 0, m.start()) + 1}" for m in pattern.finditer(text)]
     assert not found, "the real kit is named in core files: " + ", ".join(found[:20])
+
+
+def test_a_new_kit_gets_labeled_folders_and_scan_fills_its_pdk_toml(kits, capsys):
+    import tomllib
+    code, out = run(capsys, "pdk", "new", "Fresh")
+    k = kits / "Fresh"
+    assert code == 0 and k.is_dir()
+    for folder in ("technology", "design_rules", "cell_library", "device_models", "reference"):
+        assert "Put here:" in (k / folder / "README.md").read_text()
+    assert "pdk scan Fresh" in (k / "README.md").read_text()
+    assert tomllib.loads((k / "pdk.toml").read_text())["files"]["techfile"] == ""
+    assert run(capsys, "pdk", "new", "Fresh")[0] == 2                         # never over an existing kit
+    code, out = run(capsys, "pdk", "list")
+    assert "pdk scan Fresh" in out.split("Fresh", 1)[1].splitlines()[0]
+    # the owner drops the kit's files into the folders (here: the free kit's)
+    free = ROOT_KITS / "freepdk45"
+    for f, folder in [("FreePDK45.tf", "technology"), ("layers.map", "technology"),
+                      ("NangateOpenCellLibrary.macro.lef", "cell_library"),
+                      ("NangateOpenCellLibrary.tech.lef", "cell_library"),
+                      ("NangateOpenCellLibrary.gds", "cell_library"), ("NangateOpenCellLibrary.cdl", "cell_library"),
+                      ("NangateOpenCellLibrary_typical.lib", "cell_library"), ("FreePDK45.lydrc", "design_rules")]:
+        shutil.copy(free / f, k / folder / f)
+    shutil.copy(free / "models" / "NMOS_VTL.inc", k / "device_models")
+    (k / "design_rules" / "signoff.svrf").write_text("not read\n")
+    code, out = run(capsys, "pdk", "scan", "Fresh", "--json")
+    r = json.loads(out)
+    assert code == 0 and r["filled"]["techfile"] == "technology/FreePDK45.tf"
+    assert r["filled"]["lef"][0].endswith("tech.lef")                         # the technology LEF first
+    assert r["decks_added"] == ["design_rules/FreePDK45.lydrc"]
+    assert r["kept_for_reference"] == ["design_rules/signoff.svrf"]
+    cfg = tomllib.loads((k / "pdk.toml").read_text())
+    assert cfg["spice"]["models"] == ["device_models/NMOS_VTL.inc"] and cfg["drc"]["decks"][0]["engine"] == "klayout"
+    assert json.loads(run(capsys, "pdk", "scan", "Fresh", "--json")[1])["filled"] == {}   # nothing twice
+    # what scan cannot choose, it leaves to the owner
+    shutil.copy(free / "FreePDK45.tf", k / "technology" / "Other.tf")
+    (k / "pdk.toml").write_text((k / "pdk.toml").read_text().replace('techfile = "technology/FreePDK45.tf"',
+                                                                      'techfile = ""'))
+    r = json.loads(run(capsys, "pdk", "scan", "Fresh", "--json")[1])
+    assert "techfile" in r["choose_by_hand"] and "techfile" not in r["filled"]
