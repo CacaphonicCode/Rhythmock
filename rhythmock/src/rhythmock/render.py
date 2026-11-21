@@ -8,8 +8,12 @@ import klayout.lay as klay
 
 from .layout import Layout
 
-_PALETTE = {"nwell": 0xb0c4de, "pwell": 0xe6d8ad, "active": 0x2e8b57, "poly": 0xd62728, "contact": 0x222222,
-            "nimplant": 0x98df8a, "pimplant": 0xffbb78}
+# Layer styles. Large background layers (wells) are solid and pale, implants only outlined,
+# so nothing is drawn with dot patterns: KLayout blends overlapping dot patterns
+# differently at each zoom level, which made the picture change colour as it zoomed.
+_PALETTE = {"nwell": 0xdde7f3, "pwell": 0xf3ecd6, "active": 0x7cc49a, "poly": 0xd62728, "contact": 0x222222,
+            "nimplant": 0x3a9d4f, "pimplant": 0xd98a2b}
+_SOLID, _HOLLOW, _HATCH = 0, 1, 5           # KLayout dither pattern numbers
 _METALS = [0x1f77b4, 0xe377c2, 0x17becf, 0xff7f0e, 0x9467bd, 0x8c564b, 0xbcbd22, 0x7f7f7f, 0x2ca02c, 0xd62728]
 
 
@@ -77,11 +81,10 @@ def render_png(layout: Layout, path: str, bbox: list[float] | None = None, layer
         if layers and name not in layers:
             lp.visible = False
             continue
-        fn = pdk.tech.functions.get(name, "")
-        col = metal_color.get(name) or _PALETTE.get(name) or (0x111111 if fn == "cut" else 0x999999)
-        lp.fill_color = lp.frame_color = col
-        lp.dither_pattern = 0 if fn == "cut" else (5 if fn == "metal" else 2)
-        lp.transparent = fn == "metal"
+        style = layer_style(pdk, name, metal_color)
+        lp.fill_color, lp.frame_color = style["fill"], style["frame"]
+        lp.dither_pattern = style["pattern"]
+        lp.transparent = style["transparent"]
     view.resize(width, height)
     view.zoom_box(kdb.DBox(*bbox))
     view.save_image(path, width, height)
@@ -89,6 +92,36 @@ def render_png(layout: Layout, path: str, bbox: list[float] | None = None, layer
         vb = view.box()
         info.update({"view": [vb.left, vb.bottom, vb.right, vb.top], "width": width, "height": height})
     return path
+
+
+def layer_style(pdk, name: str, metal_color: dict | None = None) -> dict:
+    """How a drawn layer looks in pictures: fill and frame colour (0xRRGGBB), KLayout
+    dither pattern, and whether it lets lower layers show through. Also used for the
+    legend in the web UI."""
+    if metal_color is None:
+        metal_color = _metal_colors(pdk)
+    fn = pdk.tech.functions.get(name, "")
+    if name in metal_color:
+        return {"fill": metal_color[name], "frame": metal_color[name], "pattern": _HATCH, "transparent": True}
+    if fn == "cut" or name == "contact":
+        return {"fill": 0x222222, "frame": 0x222222, "pattern": _SOLID, "transparent": False}
+    col = _PALETTE.get(name, 0x999999)
+    if "implant" in name or fn in ("nplus", "pplus", "implant"):
+        return {"fill": col, "frame": col, "pattern": _HOLLOW, "transparent": True}
+    if "well" in name:                      # pale background: everything else shows through it
+        return {"fill": col, "frame": col, "pattern": _SOLID, "transparent": True}
+    if name in _PALETTE:
+        return {"fill": col, "frame": col, "pattern": _SOLID, "transparent": False}
+    return {"fill": col, "frame": col, "pattern": _HOLLOW, "transparent": True}
+
+
+def _metal_colors(pdk) -> dict:
+    out, i = {}, 0
+    for l in pdk.tech.function_order:
+        if pdk.tech.functions.get(l) == "metal":
+            out[l] = _METALS[i % len(_METALS)]
+            i += 1
+    return out
 
 
 def _nice_step(span: float, n: int = 8) -> float:

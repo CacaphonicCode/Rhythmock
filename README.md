@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.11.0, 131
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.12.0, 133
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -104,7 +104,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (131, about a minute). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (133, about a minute). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Opens the web UI** at http://127.0.0.1:8800, for working **without an agent**. Everything can be done there, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. Stop with Ctrl+C. (With an agent you don't need this: the MCP server serves the same UI, see the next rows.) |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The MCP server**, which is how an AI agent uses rhythmock, **together with the web UI** at http://127.0.0.1:8800 in the same program. You normally don't type this: the agent's program (Claude Code etc.) runs it whenever the agent starts, and talks to it privately through its input and output, which is why it shows nothing in a terminal; see "Connecting an AI agent" below. Typed by hand it just waits (stop with Ctrl+C), which is only useful to check that it starts. Options: `pixi run mcp --help`. |

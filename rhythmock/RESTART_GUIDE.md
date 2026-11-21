@@ -82,7 +82,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 131 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 133 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -200,7 +200,7 @@ agent, `pixi run ui` serves it.
 | `pdks/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State (v0.11.0)
+## 6. State (v0.12.0)
 
 What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
 whole flow (Verilog or netlist in, placed and routed layout out, DRC against

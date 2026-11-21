@@ -26,7 +26,7 @@ With [pixi](https://pixi.sh) (the supported way; see `../README.md`, "What
 you need"):
 
     pixi run test              # first time: installs Python, the packages, ngspice and the test browser
-                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 131 tests
+                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 133 tests
 
 In this README, commands are written bare (`rhythmock ...`); prefix them with
 `pixi run`, or run `pixi shell` once to get a shell where they work as
@@ -92,7 +92,7 @@ stderr; a UI on the same workspace shows the agent's work either way.
 
 ![web UI](docs/ui.png)
 
-**Editing and saving.** Click a shape, via, label or cell on the picture to
+**Editing and saving.** With Select, click a shape, via, label or cell to
 select it (click the same spot again for the next object underneath); its
 fields appear under "Selected object" and can be changed. Drag it to move it,
 drag a corner of a rectangle to resize it; arrow keys nudge it (Shift: ten
@@ -106,12 +106,22 @@ changes there are since the last save; **Revert** goes back to it and **Save
 as** copies the design under a new name. An agent can undo only its own
 changes. The history lives in `workspace/<design>/history/`.
 
-The page can do everything the MCP server can, step by step from an empty
-workspace: **1 · New design** (Verilog typed in or from a file, a netlist, a
-GDS/OASIS file, or an empty schematic), **2 · Schematic** (drawing and
-editing), **3 · Layout**, **4 · Check** (DRC; LVS at cell or transistor
-level) and **5 · Simulate** (SPICE netlist, logic check with a table,
-transient run with a waveform plot; needs ngspice). Every control calls one of
+The page can do everything the MCP server can, from an empty workspace. The
+picture of the layout is on the left with a **tool strip** above it; the
+right-hand panel has a tab per step: **Design** (new design from Verilog
+typed in or from a file, a netlist, a GDS/OASIS file, or an empty schematic;
+the schematic; import and export), **Layout** (the selected object, the
+automatic helpers, keep-out and locked areas, the layer legend), **Check**
+(DRC; LVS at cell or transistor level), **Simulate** (SPICE netlist, logic
+check with a table, transient run with a waveform plot; needs ngspice),
+**History**, **Agent** (every tool call) and **All tools**.
+
+**Drawing.** Pick a tool above the picture (or press its key): **Select**
+(V), **Rectangle** (R, drag), **Via** (A, click), **Label** (T, click),
+**Keep-out** (K, drag), **Locked** (L, drag), **Region** (G, drag). Layer,
+net, via type, label text and the area settings sit beside the tools. Esc
+returns to Select. The mouse wheel zooms around the pointer; the middle
+button, or Space and drag, pans. Every control calls one of
 the MCP tools, so what you do is logged like an agent's call, and
 `tests/test_parity.py` fails if one side gains an operation the other lacks.
 

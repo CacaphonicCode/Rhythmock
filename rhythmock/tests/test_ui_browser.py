@@ -64,9 +64,11 @@ def test_ui_in_a_real_browser(ui, tmp_path):
         page.on("response", lambda r: failed.append((r.status, r.url.split("/", 3)[3])) if r.status >= 400 else None)
         page.goto(url)
         page.wait_for_function("document.getElementById('img').naturalWidth > 0")
+        page.click("#tabs [data-tab=check]")                     # the status table is on the Check tab
         page.wait_for_selector("#status table")
         assert "done: DRC clean, LVS match" in page.inner_text("#done")
-        assert "1 cells" in page.inner_text("#status") and "live" in page.inner_text("#live") or True
+        assert "1 cells" in page.inner_text("#status")
+        page.click("#tabs [data-tab=layout]")
 
         # --- drag a selection with the mouse, then draw a rectangle on metal3
         box = page.locator("#img").bounding_box()
@@ -136,6 +138,7 @@ def test_ui_in_a_real_browser(ui, tmp_path):
         page.wait_for_function("s => document.getElementById('img').src !== s", arg=zoomed)
 
         # --- tool console: a tool with an argument, a simulation, a picture
+        page.click("#tabs [data-tab=tools]")
         tools = page.locator("#tname option").all_inner_texts()
         assert {"pdk_rules", "simulate_logic", "render", "layout_add_shapes", "run_lvs"} <= set(tools)
         page.select_option("#tname", "pdk_rules")
