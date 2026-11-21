@@ -498,16 +498,18 @@ function resized(b,c,p){let [x1,y1,x2,y2]=b;const x=snap(p[0]),y=snap(p[1]);
   return [Math.min(x1,x2),Math.min(y1,y2),Math.max(x1,x2),Math.max(y1,y2)]}
 async function q(method,args){const r=await fetch('/api/call',{method:'POST',body:JSON.stringify({method,args:{design:D,...args}})});
   const j=await r.json();if(j.error){say(j.error);return null}return j.result}
-async function pick(p){sel=null;showSel();const t=4*upp();
-  const r=await q('layout_query',{bbox:[p[0]-t,p[1]-t,p[0]+t,p[1]+t],limit:60});if(!r)return;
+async function pick(p){sel=null;showSel();const t=4*upp(),my=++selSeq;
+  const r=await q('layout_query',{bbox:[p[0]-t,p[1]-t,p[0]+t,p[1]+t],limit:60});if(!r||my!==selSeq)return;
   const rank={label:0,via:1,rect:2,path:2,polygon:2,inst:3},area=b=>(b[2]-b[0])*(b[3]-b[1]);
   const c=r.objects.sort((a,b)=>(rank[a.type]-rank[b.type])||(area(a.bbox_abs)-area(b.bbox_abs)));
   if(!c.length){selObj=null;pickAt=null;showObj();return}
   const same=pickAt&&Math.abs(pickAt[0]-p[0])<=t&&Math.abs(pickAt[1]-p[1])<=t;
   pickI=same?(pickI+1)%c.length:0;pickAt=p;selObj=c[pickI];showObj();tab('layout');
   if(c.length>1)$('objhint').textContent=`object ${pickI+1} of ${c.length} under the pointer; click again for the next`}
-async function reselect(id,bbox){const r=bbox&&await q('layout_query',{bbox,limit:400});
-  selObj=r&&r.objects.find(o=>o.id==id)||null;showObj()}
+// a selection answer that arrives after a newer selection was made is dropped
+let selSeq=0;
+async function reselect(id,bbox){const my=++selSeq,r=bbox&&await q('layout_query',{bbox,limit:400});
+  if(my!==selSeq)return;selObj=r&&r.objects.find(o=>o.id==id)||null;showObj()}
 function pxBox(b){const v=view.view,W=$('img').width,H=$('img').height;
   return {l:(b[0]-v[0])/(v[2]-v[0])*W,t:(v[3]-b[3])/(v[3]-v[1])*H,w:(b[2]-b[0])/(v[2]-v[0])*W,h:(b[3]-b[1])/(v[3]-v[1])*H}}
 function showObj(d,box){const h=$('hl');
