@@ -24,7 +24,7 @@ a workspace it makes a new one.
 
 The agent program runs in the run folder, unless the workspace sits inside a
 folder with instruction files for agents (CLAUDE.md, AGENTS.md, a git
-repository, such as this repository's ./workspace): those would be read as
+repository, such as any workspace in this repository's USER-DATA/): those would be read as
 instructions, so it then runs in an empty temporary folder.
 """
 from __future__ import annotations

@@ -35,12 +35,12 @@ Who can do an item:
    goes there, or the owner's rule "whatever MCP can do, the GUI can do" breaks.
 5. A rule is either checked or listed under `unsupported_rules`. Never ignore
    one silently.
-6. **Private kit:** it lives in its own folder in the top folder's `ProcessDesignKit/`
+6. **Private kit:** it lives in its own folder in `USER-DATA/ProcessDesignKit/`
    (git ignores every folder there but `freepdk45/`). Nothing from it
    goes into git, tests, documents, commit messages or off the machine: no
    file, no value, no layer or cell name. Tests use `tests/data/minipdk`
    (invented numbers) and FreePDK45. Rule decks in Calibre/PVS/Assura
-   languages are not parsed. Files under `ProcessDesignKit/freepdk45/` stay unmodified.
+   languages are not parsed. Files under `USER-DATA/ProcessDesignKit/freepdk45/` stay unmodified.
 
 ---
 
@@ -54,11 +54,10 @@ tech file documentation. `rhythmock doctor` checks a kit and
 names the fix for each problem.
 
 **Steps.**
-1. `mkdir -p ../ProcessDesignKit/<kit>` (the top folder's `ProcessDesignKit/`,
-   which git ignores; not one inside `rhythmock/`); start from the `pdk.toml`
-   template in `USER-DATA/kit_records/` (or copy
-   `../ProcessDesignKit/freepdk45/pdk.toml`); set
-   every path and name. `docs/PDK_GUIDE.md` explains each key,
+1. `rhythmock pdk new <kit>` (makes `USER-DATA/ProcessDesignKit/<kit>/`, which
+   git ignores, with labeled folders for the kit's files); put the files in;
+   `rhythmock pdk scan <kit>` fills in their paths; the owner's half-filled
+   template in `USER-DATA/kit_records/` has the rest; set every other name. `docs/PDK_GUIDE.md` explains each key,
    `docs/FILES_NEEDED.md` says which files are needed and where they usually are.
 2. `rhythmock --pdk <kit> doctor`. Fix every `FAIL` it prints,
    re-run, repeat. Then read the `WARN` lines and decide for each (A2, A4, A5,
@@ -134,7 +133,7 @@ row in the last two decide and act:
   `drc._check_rule`, add a synthetic test (A4 describes how);
 * it is one of `rhythmock_unsupported_rules`: implement that kind (A4);
 * the rule exists only in the sign-off deck: write it down in a notes file
-  **inside `ProcessDesignKit/<kit>/`** (rule names are kit data), and consider a
+  **inside `USER-DATA/ProcessDesignKit/<kit>/`** (rule names are kit data), and consider a
   KLayout deck rule for it (`[[drc.decks]]`, `docs/PDK_GUIDE.md`);
 * same defect, counted or placed differently: raise `--tolerance`, note it.
 

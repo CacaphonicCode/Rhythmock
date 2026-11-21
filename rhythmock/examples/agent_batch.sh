@@ -4,7 +4,7 @@
 #   bash rhythmock/examples/agent_batch.sh          (from the Rhythmock folder)
 #
 # It uses your AI allowance: every `agent prompt` is a full agent run.
-# Each task gets its own workspace in Rhythmock/workspaces/; everything a run
+# Each task gets its own workspace in Rhythmock/USER-DATA/workspaces/; everything a run
 # makes is in there: designs, simulations, and runs/<run>/summary.txt and
 # report.txt (the full log). `rhythmock -w NAME ui` shows a workspace in the
 # browser afterwards.

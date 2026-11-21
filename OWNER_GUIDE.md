@@ -250,7 +250,7 @@ sentences, what is missing and how to fix it.
 **Assistant** tab, pick an assistant, type your request and press Ask; its
 answer appears below, and any change it makes shows up in the picture (Undo
 takes it back). Which AI programs appear there is up to you: copy
-`assistants.example.toml` to `assistants.toml` in the Rhythmock folder. It
+`USER-DATA/agents/assistants.example.toml` to `assistants.toml` in the same folder. It
 lists five common ones (Claude Code, Codex, Gemini CLI, OpenCode, Copilot);
 press **Check** to see which are installed on this computer and whether each
 is connected to rhythmock, with the one command to run if it is not. **Test**
@@ -281,7 +281,7 @@ from, add `-f ./MyFile.v`. Ctrl+C stops the AI early and still gives the
 summary.
 
 **Where is everything from a run?** In the run's workspace, a folder in
-`workspaces/` inside the Rhythmock folder (git ignores it): the designs (each with its
+`USER-DATA/workspaces/` inside the Rhythmock folder (git ignores it): the designs (each with its
 simulations), `inputs/` (the files the AI was given), and `runs/`, one folder
 per request with `summary.txt` (the short version) and `report.txt` (the full
 log: what the AI was told, everything it said, and every step it took, with
@@ -310,7 +310,7 @@ that only does the wiring of a design that is already placed.
 
 **How do I choose which kit a piece of work uses?** A kit (the "process design
 kit": the rules, layers and ready-made cells of one chip factory's process) is
-one folder in `ProcessDesignKit/`. `freepdk45` is the free practice kit that
+one folder in `USER-DATA/ProcessDesignKit/`. `freepdk45` is the free practice kit that
 comes with the project; the real kit goes in a folder of its own there, which
 git never uploads (it ignores every folder there except `freepdk45`). See the
 kits with `pixi run rhythmock pdk list`, and pick one when you make a
@@ -318,6 +318,26 @@ workspace: `pixi run rhythmock workspace new MyWork --pdk mykit`. The
 workspace remembers it, so every later command, the web page and the AI all
 use that kit. You can switch with `pdk use` only while the workspace is still
 empty; a design drawn with one kit would make no sense in another.
+
+**Where is my own data?** All of it is in `USER-DATA/` in the Rhythmock
+folder: your workspaces, the kits, your list of AI programs and your notes
+about the real kit. Git never uploads that folder (except its READMEs, the
+example AI-program list and the free practice kit), so back it up yourself if
+it matters to you.
+
+**How do I add a new kit?** `pixi run rhythmock pdk new mykit` makes a folder
+for it in `USER-DATA/ProcessDesignKit/` with one labeled folder per kind of
+file: `technology/` (the technology file and layer map), `design_rules/` (rule
+decks), `cell_library/` (the ready-made cells), `device_models/` (transistor
+models for simulation) and `reference/` (manuals and notes). Each has a README
+saying what goes in it. Copy the files in, run `pixi run rhythmock pdk scan
+mykit` (it writes their names into the kit's settings), then `pixi run
+rhythmock --pdk mykit doctor`, which says in plain words what is still missing.
+
+**Can a script do everything the AI can?** Yes: `pixi run rhythmock tool
+NAME ...` runs any of the AI's tools (`tool --list` shows all of them), so a
+script can do a whole design from scratch, or only one step to set up a task
+for an AI.
 
 **Can I let the AI run to the end without permission questions?** That is
 how it is set up: the entries in `assistants.toml` let each AI program use

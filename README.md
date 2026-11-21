@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.19.0, 162
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.20.0, 169
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -52,7 +52,7 @@ stay in `USER-DATA/kit_records/`, which git ignores. What is open:
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
 | `REMINDERS.md` | the owner's open items, and the `--nda-ok` deck fix to make before the export |
-| `USER-DATA/` | **everything that is yours, ignored by git**: workspaces, kits (`ProcessDesignKit/`, one folder each; only the free `freepdk45/` is in git, so the real kit goes in its own folder there), your AI-program list (`agents/`), your kit records (`kit_records/`). See `USER-DATA/README.md` |
+| `USER-DATA/` | **everything that is yours, ignored by git**: workspaces, kits (`USER-DATA/ProcessDesignKit/`, one folder each; only the free `freepdk45/` is in git, so the real kit goes in its own folder there), your AI-program list (`agents/`), your kit records (`kit_records/`). See `USER-DATA/README.md` |
 | `rhythmock/` | the mock environment. Start with `rhythmock/docs/BACKLOG.md` (what is left), `HANDOFF.md` (state, module map), `RESTART_GUIDE.md` (installation) |
 | `VM-PDK-Exporter.py` | runs on the university machine. Summarises the real kit without revealing NDA data, or (`--nda-ok`) exports it after clearance |
 | `test_VM-PDK-Exporter.sh` | regression test for `VM-PDK-Exporter.py` (`bash test_VM-PDK-Exporter.sh`, expect 43 passed) |
@@ -104,7 +104,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (162, about a minute and a half). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (169, about a minute and a half). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
@@ -126,7 +126,7 @@ Agent programs that cannot connect to a web address can start the server
 themselves instead (then you do not run `pixi run ui`; the server still
 serves the web UI at http://127.0.0.1:8800):
 
-    claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace"
+    claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp -w default
 
 Other agent programs, and the server options for experiments (obstacles,
 hiding the automatic helpers): `rhythmock/README.md`, "MCP server".
@@ -144,7 +144,8 @@ the other can't (a test enforces this).
 starts an AI agent program of your choice with your request, and shows its
 answer as it comes; it works on the design through the same tools as any
 agent, so you see its changes and can undo them. rhythmock is not tied to a
-provider: copy `assistants.example.toml` to `assistants.toml` and list the
+provider: copy `USER-DATA/agents/assistants.example.toml` to `assistants.toml`
+in the same folder and list the
 program(s) you use. Entries for Claude Code, Codex, Gemini CLI, OpenCode and
 Copilot CLI are filled in; the **Check** button (or `rhythmock assistants`)
 shows which are installed and connected here, and **Test** runs one to make
@@ -192,7 +193,7 @@ web UI after the summary), `rhythmock agent --help` for the rest. The exit
 code is 0 only when every design is done and no stage failed.
 
 **Workspaces, snapshots and scripts.** For many agents on many tasks, give
-each task its own named workspace. They live in `workspaces/<name>/`
+each task its own named workspace. They live in `USER-DATA/workspaces/<name>/`
 inside this folder (git ignores it). Agent programs read instruction files
 such as `CLAUDE.md` from the folders above where they start, so rhythmock
 starts them from a temporary folder; they reach the workspace only through
@@ -221,21 +222,47 @@ with three kinds of task. Mistakes exit with code 2 and say what to do;
 show what there is. `--workspace PATH` still works for a workspace folder
 anywhere.
 
-**Kits.** Every folder in `ProcessDesignKit/` is one complete kit (its
+**Kits.** Every folder in `USER-DATA/ProcessDesignKit/` is one complete kit (its
 `pdk.toml` and the files it names); `freepdk45` is the free one and the
 default, and git ignores every other folder there. Each workspace uses one kit,
 picked when it is made and remembered:
 
     pixi run rhythmock pdk list                                  # the kits, and which are ready to use
-    pixi run rhythmock workspace new MyWork --pdk mykit          # this workspace uses ProcessDesignKit/mykit
+    pixi run rhythmock workspace new MyWork --pdk mykit          # this workspace uses USER-DATA/ProcessDesignKit/mykit
     pixi run rhythmock -w MyWork pdk show                        # which kit a workspace uses
     pixi run rhythmock -w MyWork pdk use freepdk45               # switch, only while it has no designs
 
 Every command on the workspace (and the web UI, and agents) then uses its kit.
 A `--pdk` that names a different kit is refused, because a layout made with
 one kit means nothing in another; copies (`--from`) and `snapshot diverge`
-keep the kit. To add a kit, put it in its own folder there and run
-`pixi run rhythmock --pdk mykit doctor` (`rhythmock/docs/PDK_GUIDE.md`).
+keep the kit. To add a kit:
+
+    pixi run rhythmock pdk new mykit            # USER-DATA/ProcessDesignKit/mykit/ with labeled folders:
+                                                #   technology/ design_rules/ cell_library/ device_models/ reference/
+    pixi run rhythmock pdk scan mykit           # after copying the files in: writes their paths into pdk.toml
+    pixi run rhythmock --pdk mykit doctor       # what is still missing, and how to fix it
+
+**Your own data: `USER-DATA/`.** Workspaces (`USER-DATA/workspaces/`, with
+`default/` for commands that name none), kits (`USER-DATA/ProcessDesignKit/`),
+your AI-program list (`USER-DATA/agents/assistants.toml`) and your notes about
+the real kit (`USER-DATA/kit_records/`) are all in one folder, which git
+ignores except its READMEs, the example AI-program list and the free kit.
+
+**Every tool from the command line.** Anything an AI agent can do through
+MCP, a script can do with `rhythmock tool`: the same 47 tools, with the same
+checks. `pixi run rhythmock tool --list` lists them, `tool NAME --doc` explains
+one, and the result is printed as JSON:
+
+    pixi run rhythmock -w MyWork tool synthesize design=and2 top=and2 verilog_path=and2.v
+    pixi run rhythmock -w MyWork tool auto_place design=and2
+    pixi run rhythmock -w MyWork tool layout_place design=and2 instance=U1 x=0 y=0 orient=MX
+    pixi run rhythmock -w MyWork tool layout_add_shapes design=and2 shapes='[{"type":"rect","layer":"metal2","bbox":[0,0,1,0.07]}]'
+    pixi run rhythmock -w MyWork tool run_drc design=and2
+
+Values are JSON when they are valid JSON (numbers, `true`, `[lists]`,
+`{objects}`), else text; `key=@file.json` reads one from a file. A whole design
+from Verilog to a clean, matching, simulated GDS can be done this way (the test
+`rhythmock/tests/test_cli_tools.py` does it), and so can any single step.
 
 **Undo and saving.** Edits (yours and the agent's) are written to the design
 at once and can be undone one by one in the UI (Ctrl+Z), whoever made them;
