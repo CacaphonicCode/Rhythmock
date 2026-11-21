@@ -110,3 +110,38 @@ def test_the_web_server_runs_assistants_only_for_its_own_page(pdk, tmp_path):
         assert "got: hi" in j["lines"] and j["run"]["exit_code"] == 0
     finally:
         httpd.shutdown()
+
+
+def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
+    pw = pytest.importorskip("playwright.sync_api")
+    from test_ui_browser import _browser
+    from rhythmock.ui import serve
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")             # about the page, not the deck
+    S = Session(pdk, tmp_path / "ws")
+    S.layout_add_shapes("d", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 2, 1]}])
+    f = write(tmp_path / "assistants.toml", ("Echo", ECHO + ["{prompt}"], ""))
+    with_one = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=f)
+    without = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=tmp_path / "none.toml")
+    try:
+        with pw.sync_playwright() as p:
+            browser = _browser(p)
+            page = browser.new_page(viewport={"width": 1500, "height": 1000})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(f"http://127.0.0.1:{without.server_address[1]}")
+            page.click("#tabs [data-tab=assist]")
+            page.wait_for_function("document.getElementById('anone').innerText.includes('assistants.example.toml')")
+            assert page.is_disabled("#bask")
+
+            page.goto(f"http://127.0.0.1:{with_one.server_address[1]}")
+            page.click("#tabs [data-tab=assist]")
+            page.wait_for_function("document.getElementById('aname').options.length == 1")
+            page.fill("#areq", "Please check the metal1 rectangle.")
+            page.keyboard.press("Control+Enter")
+            page.wait_for_function("document.getElementById('astat').innerText.includes('finished')")
+            assert "got: Please check the metal1 rectangle." in page.inner_text("#aout")
+            assert errors == [], errors
+            browser.close()
+    finally:
+        with_one.shutdown()
+        without.shutdown()
