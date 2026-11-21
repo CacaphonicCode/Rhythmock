@@ -14,22 +14,27 @@ os.environ.setdefault("RHYTHMOCK_DECK_RECORDINGS", str(ROOT / "tests" / "data" /
 
 @pytest.fixture(autouse=True)
 def _run_from_the_package_folder(monkeypatch):
-    # Tests name files relative to rhythmock/ ("../ProcessDesignKit/freepdk45", "examples/..."), as
+    # Tests name files relative to rhythmock/ ("../USER-DATA/ProcessDesignKit/freepdk45", "examples/..."), as
     # `pixi run test` runs them. This makes `pixi run pytest` work from any folder too.
     monkeypatch.chdir(ROOT)
 
 
 @pytest.fixture(autouse=True)
-def _own_workspaces_root(monkeypatch, tmp_path_factory):
-    # Named workspaces of a test go to a temporary folder, never ~/rhythmock-workspaces,
-    # and a RHYTHMOCK_WORKSPACE set in the owner's shell does not leak into tests.
-    monkeypatch.setenv("RHYTHMOCK_WORKSPACES", str(tmp_path_factory.mktemp("workspaces")))
+def _own_user_data(monkeypatch, tmp_path_factory):
+    # A test's workspaces and AI-program list go to a temporary USER-DATA, never the
+    # owner's; the kits are the real USER-DATA/ProcessDesignKit (the free kit). A
+    # RHYTHMOCK_WORKSPACE or RHYTHMOCK_PDK set in the owner's shell does not leak in.
+    ud = tmp_path_factory.mktemp("user-data")
+    monkeypatch.setenv("RHYTHMOCK_USER_DATA", str(ud))
+    monkeypatch.setenv("RHYTHMOCK_WORKSPACES", str(ud / "workspaces"))
+    monkeypatch.setenv("RHYTHMOCK_KITS", str(ROOT.parent / "USER-DATA" / "ProcessDesignKit"))
     monkeypatch.delenv("RHYTHMOCK_WORKSPACE", raising=False)
+    monkeypatch.delenv("RHYTHMOCK_PDK", raising=False)
 
 
 @pytest.fixture(scope="session")
 def pdk():
-    return Pdk(ROOT.parent / "ProcessDesignKit" / "freepdk45")
+    return Pdk(ROOT.parent / "USER-DATA" / "ProcessDesignKit" / "freepdk45")
 
 
 @pytest.fixture(scope="session")

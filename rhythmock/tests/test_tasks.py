@@ -85,7 +85,7 @@ def test_prepare_run_writes_everything_an_agent_run_needs(tmp_path):
     """`rhythmock task prepare-run`: the set-up of the agent runs recorded in HANDOFF.md, as one command."""
     import os
     import subprocess
-    S = Session("../ProcessDesignKit/freepdk45", tmp_path / "ws")
+    S = Session("../USER-DATA/ProcessDesignKit/freepdk45", tmp_path / "ws")
     r = tasks.prepare_run(S, "t1b_connect_two_cells_obstacle", tmp_path / "agent", port=8799, calls=77)
     d = tmp_path / "agent"
     wrapper = "vm.cmd" if os.name == "nt" else "vm"

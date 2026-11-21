@@ -52,22 +52,26 @@ Each rule has its reason. If you think a rule does not apply, it applies.
 
 ### Confidential kit (NDA)
 
-1. **The real kit is confidential.** It is an <confidential kit> kit (technology
-   `<confidential kit>`, cells `<cell library>`, sites `<site library>`) on a
-   university machine. Until the owner says they have clearance, nothing from
+1. **The real kit is confidential.** It is on a university machine; its
+   names are written only in the allowed files listed under 2. Until the owner says they have clearance, nothing from
    it leaves that machine except the normal output of `VM-PDK-Exporter.py`
    (structure only: no values, no names).
-2. **After clearance, kit files exist only in `ProcessDesignKit/` (every folder there but `freepdk45/`)** on
-   the owner's PC. That folder is git-ignored. Nothing from the kit goes
+2. **After clearance, kit files exist only in `USER-DATA/ProcessDesignKit/<kit>/`**
+   on the owner's PC. Git ignores every folder there except `freepdk45/`. Nothing from the kit goes
    into: git commits, commit messages, tests, documents inside `rhythmock/`,
    your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
-   * Inside `rhythmock/` do not even write the kit's name. The top folder's
-     documents (`README.md`, `VM-PDK-Exporter.md`, `REMINDERS.md`,
-     `FILES_TO_COLLECT.md`, `kit_data/`) may name the kit and its file paths,
-     because the owner already shared those; they may not contain values.
-   * Notes about the real kit that need names or values go into a file
-     inside `ProcessDesignKit/<kit>/` (for example `NOTES.md`).
+   * **The project's files hold no data about any kit except FreePDK45, not
+     even its name or file names** (the owner's rule, 2026-11-21). The only
+     exceptions are the university-machine tools and the guides for fetching
+     files: `VM-PDK-Exporter.py`, `test_VM-PDK-Exporter.sh`,
+     `VM-PDK-Exporter.md` and `FILES_TO_COLLECT.md`. They may name the kit and
+     its file paths, never values. Everything else (`README.md`,
+     `REMINDERS.md`, `OWNER_GUIDE.md`, this file, all of `rhythmock/`) says
+     "the real kit" and points to them.
+   * Notes and records about the real kit go into `USER-DATA/kit_records/`
+     or `USER-DATA/ProcessDesignKit/<kit>/` (for example `NOTES.md`), which
+     git ignores.
 3. **Never ask the owner to upload or paste kit files into a chat.** If you
    are running as an online chat and the task needs the real files, say that
    this part has to be done by a model running on the owner's PC, and
@@ -84,7 +88,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    outside the kit folders and the owner's own home. Keep every `find`
    limited to the kit folders (`FILES_TO_COLLECT.md` shows the pattern).
 7. **Third-party files stay unmodified:** everything under
-   `ProcessDesignKit/freepdk45/` (licences in its `licenses/` folder and in
+   `USER-DATA/ProcessDesignKit/freepdk45/` (licences in its `licenses/` folder and in
    `rhythmock/THIRD_PARTY.md`). The project's own files are Licensed under the GNU GPL, version 3 or later (`LICENSE`).
    A file that may be copied or run away from the repository (a standalone
    script, anything sent to the VM) starts with the three-line licence
@@ -100,7 +104,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    repository; its history was merged in and is all still there. Because
    commits now reach GitHub, the confidentiality rules in section 2 apply to
    every commit: kit files and values never go in (the `.gitignore` files
-   exclude `ProcessDesignKit/` (every folder there but `freepdk45/`), `VM-PDK-export*/`, `kit_manual/` and
+   exclude `USER-DATA/` (all but the READMEs, the example AI-program list and `USER-DATA/ProcessDesignKit/freepdk45/`), `VM-PDK-export*/`, `kit_manual/` and
    `via_export/`).
 9. **Write the goal down before you start.** Before any piece of work longer
    than a few minutes, put the goal, the reason and the plan at the top of
@@ -175,7 +179,7 @@ Each fact has **one home**. Change it there, and nowhere else:
 | the owner's open items | `REMINDERS.md` |
 | plain-language explanations and glossary | `OWNER_GUIDE.md` |
 | files to fetch from the university machine | `FILES_TO_COLLECT.md` (owner version), `rhythmock/docs/FILES_NEEDED.md` (generic) |
-| the real kit: paths, counts, structure | `VM-PDK-Exporter.md`, `kit_data/` |
+| the real kit: paths, counts, structure | `VM-PDK-Exporter.md`; the owner's records in `USER-DATA/kit_records/` (on their PC only) |
 | these rules | this file; `CLAUDE.md` and `AGENTS.md` only point here |
 
 When you finish something, update its home and remove statements elsewhere
@@ -257,7 +261,7 @@ The project is the GitHub repository `CacaphonicCode/Rhythmock-public`
     git status                     # read the list: nothing from a private kit or a VM export
     git push
 
-The `.gitignore` files keep `ProcessDesignKit/` (every folder there but `freepdk45/`), `VM-PDK-export*/`,
+The `.gitignore` files keep `USER-DATA/` (all but the READMEs, the example AI-program list and `USER-DATA/ProcessDesignKit/freepdk45/`), `VM-PDK-export*/`,
 `kit_manual/` and `via_export/` out of git; never override them (`git add -f`).
 Larger or experimental work goes on a branch first and is merged into
 `master` when its tests pass.

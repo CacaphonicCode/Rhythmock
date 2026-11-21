@@ -16,6 +16,27 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.20.0 (2026-11-21): USER-DATA/, no other-kit data, pdk new, rhythmock tool
+
+The owner asked for four things: all user data in one `USER-DATA/` folder; no
+data about any kit except FreePDK45 in the core files (exceptions:
+`VM-PDK-Exporter.py` and its test, `VM-PDK-Exporter.md`, `FILES_TO_COLLECT.md`);
+labeled folders for a new kit; a command line that can do a whole design.
+
+* `userdata.py`; `USER-DATA/{workspaces,ProcessDesignKit,agents,kit_records}`.
+  The old `./workspace` became the named workspace `default`; `kit_data/` moved
+  to `USER-DATA/kit_records/` and is no longer tracked (still in older
+  commits). Old places stay git-ignored.
+* Core docs say "the real kit" and point to the exception files;
+  `test_kits.py::test_no_core_file_names_the_real_kit` reads the names from
+  the exporter and fails if any other tracked text file contains them.
+* `kits.new` / `kits.scan` (`pdk new`, `pdk scan`).
+* `clitool.py` (`rhythmock tool`); `tests/test_cli_tools.py` does an AND gate
+  from Verilog to a done summary with it.
+* Verified: 169 tests passed (full suite); exporter test 43 passed; `pdk new`
+  and `scan` tried with the free kit's files copied into a new kit (doctor then
+  named exactly the settings that cannot be guessed).
+
 ## v0.19.0 (2026-11-21): ProcessDesignKit/, one kit per workspace
 
 The owner wants a `ProcessDesignKit/` folder in the project where every
@@ -506,7 +527,7 @@ Added in v0.4.0 (answering "can you verify it, and can you fix vias and LVS"):
 
 Added in v0.3.0 (second session, working from the user's restart kit):
 
-* DRC for more constraint kinds that rhythmock lacked:
+* DRC for constraint kinds rhythmock lacked:
   `minExtensionDistance`, `minOppExtension`, two-layer `minSameNetSpacing`,
   `minStubInfluenceSpacing` tables, `viaSpacing` with `numCuts`/`distance`,
   `antennaModels` (`antenna.py`). Rules on `("layer" "purpose")` pairs are

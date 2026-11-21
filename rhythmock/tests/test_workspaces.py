@@ -105,17 +105,29 @@ def test_workspace_load_is_another_way_to_write_dash_w():
     assert e.value.code == 2
 
 
-def test_named_workspaces_live_in_the_project_folder_and_git_ignores_them(monkeypatch):
+def test_named_workspaces_live_in_user_data_and_git_ignores_them(monkeypatch):
     import shutil
     import subprocess
     monkeypatch.delenv("RHYTHMOCK_WORKSPACES")
-    assert W.root() == W.PROJECT / "workspaces" and (W.PROJECT / "pixi.toml").exists()
+    monkeypatch.delenv("RHYTHMOCK_USER_DATA")
+    assert W.root() == W.PROJECT / "USER-DATA" / "workspaces" and (W.PROJECT / "pixi.toml").exists()
     if shutil.which("git") and (W.PROJECT / ".git").exists():
-        r = subprocess.run(["git", "check-ignore", "-q", "workspaces/x/workspace.json"], cwd=W.PROJECT)
+        r = subprocess.run(["git", "check-ignore", "-q", "USER-DATA/workspaces/x/workspace.json"], cwd=W.PROJECT)
         assert r.returncode == 0
     # an agent never starts below the project's instruction files, nor in the home folder
-    inside = W.PROJECT / "workspaces" / "x"
+    inside = W.PROJECT / "USER-DATA" / "workspaces" / "x"
     assert W.has_instructions_above(inside)
     start = W.agent_folder(inside / "runs" / "web", inside)
     assert W.PROJECT not in start.parents and not inside.exists()
     start.rmdir()
+
+
+def test_commands_without_a_workspace_use_the_named_workspace_default(capsys):
+    assert not (W.root() / "default").exists()
+    code, out = run(capsys, "workspace", "show")
+    assert code == 0 and "workspace default:" in out and "kit       : freepdk45" in out
+    assert W.choose() == str(W.root() / "default")
+    # an unnamed folder left there (as the old ./workspace was) becomes the named one
+    W.delete("default")
+    (W.root() / "default" / "counter4").mkdir(parents=True)
+    assert W.choose() == str(W.root() / "default") and W.Workspace(W.root() / "default").meta()["name"] == "default"

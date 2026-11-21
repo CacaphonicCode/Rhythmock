@@ -159,9 +159,9 @@ find $PDK -maxdepth 2 \( -iname 'README*' -o -iname '*release*note*' -o -iname '
 
 ## Putting it together
 
-Put the kit in a folder of its own in the top folder's `ProcessDesignKit/` (git
+Put the kit in a folder of its own in `USER-DATA/ProcessDesignKit/` (git
 ignores every folder there except `freepdk45/`), copy
-`ProcessDesignKit/freepdk45/pdk.toml` into it, edit the paths, then (the kit's
+`USER-DATA/ProcessDesignKit/freepdk45/pdk.toml` into it, edit the paths, then (the kit's
 folder name works in place of its path, e.g. `--pdk mykit`):
 
 ```sh

@@ -2,15 +2,30 @@
 *.zip
 __pycache__/
 
-# Kits: every folder in ProcessDesignKit/ is one complete kit. Only the free
-# FreePDK45 kit (and the folder's README) is committed; every other folder or
-# file there is ignored, so confidential kits go there and never into git.
-/ProcessDesignKit/*
-!/ProcessDesignKit/README.md
-!/ProcessDesignKit/freepdk45/
+# USER-DATA/: everything that is yours (workspaces, kits, your AI-program list,
+# the real kit's records) and never goes into git. Only these are committed:
+# the READMEs, the example AI-program list, and the free FreePDK45 kit.
+# Every other kit folder in USER-DATA/ProcessDesignKit/ is ignored, so a
+# confidential kit put there never reaches the repository.
+/USER-DATA/*
+!/USER-DATA/README.md
+!/USER-DATA/agents/
+/USER-DATA/agents/*
+!/USER-DATA/agents/assistants.example.toml
+!/USER-DATA/ProcessDesignKit/
+/USER-DATA/ProcessDesignKit/*
+!/USER-DATA/ProcessDesignKit/README.md
+!/USER-DATA/ProcessDesignKit/freepdk45/
 
-# NDA: files exported from the university machine never go into git
-# (rhythmock/.gitignore also excludes rhythmock/pdks/private/).
+# Places used before v0.20.0, still ignored in case an older checkout has them.
+/ProcessDesignKit/
+/workspace/
+/workspaces/
+/kit_data/
+assistants.toml
+
+# NDA: files exported from the university machine never go into git, wherever
+# they are put (rhythmock/.gitignore also excludes rhythmock/pdks/).
 kit_export*/
 VM-PDK-export*/
 kit_manual/
@@ -18,13 +33,6 @@ via_export/
 
 # The environment of the old launcher (before v0.10.0); may still exist in older checkouts.
 RhythmockVirtEnv/
-# Default workspace when rhythmock runs from the top folder.
-/workspace/
-# Named workspaces (rhythmock workspace new NAME): your work, never committed.
-/workspaces/
 
 # pixi: the installed environment (rebuilt from pixi.lock, never committed)
 .pixi/
-
-# your own list of AI agent programs for the web UI (see assistants.example.toml)
-assistants.toml

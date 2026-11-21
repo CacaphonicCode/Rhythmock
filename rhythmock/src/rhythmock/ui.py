@@ -85,7 +85,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     from . import assistants as _assist
     from . import workspaces as _ws
     tools = tool_table(S)
-    apath = Path(assistants_path) if assistants_path else Path.cwd() / "assistants.toml"
+    from .userdata import assistants_file
+    apath = Path(assistants_path) if assistants_path else assistants_file()
     # agents start in the workspace's runs/web/, or in a temporary folder when the
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
     runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws)
@@ -262,8 +263,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
 
 def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bool = True,
           assistants_path: Path | str | None = None):
-    """assistants_path: the assistants.toml for the Assistant tab (default: in the
-    folder rhythmock runs from)."""
+    """assistants_path: the assistants.toml for the Assistant tab (default:
+    USER-DATA/agents/assistants.toml)."""
     httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock(), assistants_path, host))
     httpd.daemon_threads = True
     if block:
@@ -810,7 +811,7 @@ async function loadAssistants(){try{const j=await get('/api/assistants');$('acon
   if(old&&j.assistants.some(a=>a.name==old))s.value=old;
   const none=!j.assistants.length;$('anone').style.display=(none||j.error)?'':'none';
   $('anone').innerHTML=j.error?`<span class="pill bad">error</span> ${esc(j.error)}`:none?
-    `No assistants are set up yet. Copy <code>assistants.example.toml</code> (in the Rhythmock folder) to <code>${esc(j.config)}</code>
+    `No assistants are set up yet. Copy <code>assistants.example.toml</code> (in USER-DATA/agents/) to <code>${esc(j.config)}</code>
      and press Check: it shows which of the listed programs are installed here and how to connect each one to rhythmock${j.mcp_url?' (at <code>'+esc(j.mcp_url)+'</code>)':''}.`:'';
   $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
     'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';

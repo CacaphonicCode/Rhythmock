@@ -1,6 +1,6 @@
 # Bundled third-party files
 
-Everything under `ProcessDesignKit/freepdk45/` is redistributed unmodified.
+Everything under `USER-DATA/ProcessDesignKit/freepdk45/` is redistributed unmodified.
 
 | file | origin | licence |
 |---|---|---|

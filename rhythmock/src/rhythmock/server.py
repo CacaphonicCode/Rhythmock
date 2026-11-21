@@ -222,14 +222,14 @@ def main(argv: list[str] | None = None):
     ap.add_argument("--pdk", help="kit: a folder name in ProcessDesignKit/, or a kit directory or pdk.toml (default: the workspace's kit, else $RHYTHMOCK_PDK, else freepdk45)")
     ap.add_argument("-w", "--name", dest="ws_name", help="a named workspace (see `rhythmock workspace list`); "
                                                           "default: $RHYTHMOCK_WORKSPACE, else --workspace")
-    ap.add_argument("--workspace", help="directory for designs (default ./workspace)")
+    ap.add_argument("--workspace", help="a workspace folder by path (default: the named workspace \"default\" in USER-DATA/workspaces/)")
     ap.add_argument("--transport", default="stdio", choices=["stdio", "sse", "streamable-http"])
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--constraints", help="JSON file with region constraints applied to every new layout")
     ap.add_argument("--freeze-constraints", action="store_true",
                     help="agents cannot add or remove region constraints")
-    ap.add_argument("--assistants", help="assistants.toml for the web UI's Assistant tab (default: ./assistants.toml)")
+    ap.add_argument("--assistants", help="assistants.toml for the web UI's Assistant tab (default: USER-DATA/agents/assistants.toml)")
     ap.add_argument("--ui-port", type=int, default=8800,
                     help="the web UI for watching and editing, served by this same process at "
                          "http://127.0.0.1:PORT (default 8800; 0 = none). If the port is taken, e.g. by a "

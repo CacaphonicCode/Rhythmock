@@ -12,7 +12,10 @@
     rhythmock score d                                       # result and number of tool calls of an agent run
     rhythmock ui [--port 8800]                              # web UI to watch / edit the workspace
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
-    rhythmock pdk list                                      # the kits: folders in ProcessDesignKit/
+    rhythmock tool --list                                   # every tool an agent has; run one with:
+    rhythmock -w NAME tool run_drc design=inv               # tool NAME key=value ... (results as JSON)
+    rhythmock pdk list                                      # the kits: folders in USER-DATA/ProcessDesignKit/
+    rhythmock pdk new NAME  |  pdk scan NAME                # a new kit with labeled folders; fill pdk.toml from them
     rhythmock -w NAME pdk show | pdk use KIT                # a workspace's kit (use: only while it has no designs)
     rhythmock workspace new NAME [--pdk KIT] [--from OTHER]  |  workspace list  |  workspace show [NAME]  |  workspace delete NAME --yes
     rhythmock -w NAME <command>                             # work in a named workspace (= workspace load NAME <command>)
@@ -74,7 +77,7 @@ More
                              the graded layout tasks agents are tested on
   pixi run rhythmock doctor  check a kit, including whether its rule decks can run
 
-Designs are kept in ./workspace. More in README.md ("Getting started").
+Designs are kept in USER-DATA/workspaces/default unless -w NAME chooses another. More in README.md ("Getting started").
 """
 
 
@@ -104,6 +107,34 @@ def _attached(path) -> str | None:
     return f"an MCP server (process {info.get('pid')}, started {info.get('started')})"
 
 
+def _tool_command(a, S, show):
+    from . import clitool as T
+    from .ui import tool_table
+    tools = tool_table(S)
+    try:
+        if a.list or not a.name:
+            items = T.listing(tools)
+            if a.json:
+                show(items)
+            else:
+                print(f"{len(items)} tools (rhythmock tool NAME --doc for one in full):")
+                for t in items:
+                    print(f"  {t['usage']}\n      {t['summary']}")
+            return 0
+        if a.doc:
+            if a.name not in tools:
+                raise T.ToolUsageError(f'no tool "{a.name}" (rhythmock tool --list shows all)')
+            print(T.describe(tools, a.name))
+            return 0
+        res = T.call(S, tools, a.name, T.parse_arguments(tools[a.name], a.arguments, a.args_json)
+                     if a.name in tools else {})
+    except T.ToolUsageError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    show(res)
+    return 0
+
+
 def _pdk_command(a, W, show, chosen):
     from pathlib import Path
     from . import kits as K
@@ -119,6 +150,26 @@ def _pdk_command(a, W, show, chosen):
         if not ks:
             lines.append("  none: each kit is one folder there with a pdk.toml (docs/PDK_GUIDE.md)")
         out(ks, "\n".join(lines))
+        return 0
+    if a.action == "new":
+        if not a.kit:
+            raise K.KitError("give the new kit a name: rhythmock pdk new NAME")
+        r = K.new(a.kit)
+        out(r, f"kit {r['kit']}: {r['path']}\n  put its files in the labeled folders: "
+            + ", ".join(f"{f}/" for f in r["folders"]) + f"\n  then: rhythmock pdk scan {r['kit']}")
+        return 0
+    if a.action == "scan":
+        if not a.kit:
+            raise K.KitError("which kit? rhythmock pdk scan NAME")
+        r = K.scan(a.kit)
+        lines = [f"kit {r['kit']}: {r['pdk_toml']}"]
+        lines += [f"  {k:<9} = {v}" for k, v in r["filled"].items()] or ["  nothing new to fill in"]
+        lines += [f"  rule deck added: {d} (check its input_var / report_var)" for d in r["decks_added"]]
+        lines += [f"  choose by hand in pdk.toml: {k} from {', '.join(v)}" for k, v in r["choose_by_hand"].items()]
+        if r["kept_for_reference"]:
+            lines.append("  kept for reference, not run: " + ", ".join(r["kept_for_reference"]))
+        lines.append(f"  next: {r['next']}")
+        out(r, "\n".join(lines))
         return 0
     if not (Path(a.workspace) / W.META).exists() and not chosen:
         raise K.KitError("which workspace? rhythmock -w NAME pdk " + a.action)
@@ -266,15 +317,15 @@ def main(argv: list[str] | None = None):
                                    "default: the workspace's kit")
     ap.add_argument("-w", dest="ws_name", metavar="NAME",
                     help="a named workspace (rhythmock workspace list); default $RHYTHMOCK_WORKSPACE")
-    ap.add_argument("--workspace", help="a workspace folder by path (default ./workspace)")
+    ap.add_argument("--workspace", help="a workspace folder by path (default: the named workspace \"default\")")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
     u = sub.add_parser("ui", help="local web UI")
     u.add_argument("--port", type=int, default=8800)
     u.add_argument("--host", default="127.0.0.1")
-    u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: ./assistants.toml)")
+    u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: USER-DATA/agents/assistants.toml)")
     asg = sub.add_parser("assistants", help="health check of the AI agent programs in assistants.toml")
-    asg.add_argument("--assistants", help="default: ./assistants.toml")
+    asg.add_argument("--assistants", help="default: USER-DATA/agents/assistants.toml")
     wsp = sub.add_parser("workspace", help="named workspaces: new | list | show | delete "
                                            "(and `workspace load NAME <command>`, the same as -w NAME)")
     wsp.add_argument("action", choices=["new", "list", "show", "delete"])
@@ -283,10 +334,11 @@ def main(argv: list[str] | None = None):
     wsp.add_argument("--pdk", dest="kit", help="new: the kit it uses (rhythmock pdk list; default freepdk45)")
     wsp.add_argument("--yes", action="store_true", help="delete: really delete it, with its runs and snapshots")
     wsp.add_argument("--json", action="store_true")
-    kp = sub.add_parser("pdk", help="kits (folders in ProcessDesignKit/): list | show | use KIT "
-                                    "(a workspace's kit; use only while it has no designs)")
-    kp.add_argument("action", choices=["list", "show", "use"])
-    kp.add_argument("kit", nargs="?", help="use: the kit's folder name in ProcessDesignKit/, or a path")
+    kp = sub.add_parser("pdk", help="kits (folders in USER-DATA/ProcessDesignKit/): list | new NAME | scan NAME "
+                                    "| show | use KIT (a workspace's kit; use only while it has no designs)")
+    kp.add_argument("action", choices=["list", "new", "scan", "show", "use"])
+    kp.add_argument("kit", nargs="?", help="new/scan/use: the kit's folder name in USER-DATA/ProcessDesignKit/ "
+                                           "(use and scan also take a path)")
     kp.add_argument("--json", action="store_true")
     inp = sub.add_parser("inputs", help="files for the agent (Verilog, testbenches): add FILE... | list")
     inp.add_argument("action", choices=["add", "list"])
@@ -315,7 +367,7 @@ def main(argv: list[str] | None = None):
     ag.add_argument("-v", "--verbose", action="store_true", help="also print the agent's own output")
     ag.add_argument("--keep-open", action="store_true", help="keep the web UI running after the summary, until Ctrl+C")
     ag.add_argument("--assistants", help="the assistants.toml to use (default: the one remembered by agent init, "
-                                         "else ./assistants.toml)")
+                                         "else USER-DATA/agents/assistants.toml)")
     rl = sub.add_parser("report", help="the full log of an agent run in this workspace (default: the latest)")
     rl.add_argument("run", nargs="?", help="the run's folder name, or a part of it")
     rl.add_argument("--json", action="store_true")
@@ -374,6 +426,17 @@ def main(argv: list[str] | None = None):
     c.add_argument("--layers", nargs="*", default=["all"])
     c.add_argument("--mode", choices=["notify", "enforce"], default="notify")
     c.add_argument("--note", default="")
+    tl = sub.add_parser("tool", help="run any tool an agent has (the same ones, same checks): "
+                                     "tool NAME key=value ... | tool --list | tool NAME --doc",
+                        description="Every tool of the MCP server, from the command line, as the owner. "
+                                    "Values are JSON when valid (numbers, true, [lists], {objects}), else text; "
+                                    "key=@file.json reads a value from a file. Prints the result as JSON.")
+    tl.add_argument("name", nargs="?", help="the tool, e.g. synthesize, auto_place, run_drc (tool --list)")
+    tl.add_argument("arguments", nargs="*", metavar="key=value")
+    tl.add_argument("--list", action="store_true", help="every tool with its arguments")
+    tl.add_argument("--doc", action="store_true", help="the tool's arguments and full description")
+    tl.add_argument("--args", dest="args_json", help="all arguments as one JSON object (or @file.json)")
+    tl.add_argument("--json", action="store_true", help="with --list: as JSON")
     cp = sub.add_parser("compare", help="compare rhythmock DRC/LVS with Calibre's results for a reference layout")
     cp.add_argument("--gds", required=True, help="the reference layout (Stream Out)")
     cp.add_argument("--calibre", required=True, help="Calibre's ASCII DRC results database of that layout")
@@ -399,7 +462,10 @@ def main(argv: list[str] | None = None):
     import os
     chosen = bool(a.ws_name or a.workspace or os.environ.get("RHYTHMOCK_WORKSPACE"))
     try:
-        a.workspace = W.choose(a.ws_name, a.workspace)
+        # commands that do not work on the chosen workspace do not make "default"
+        about_others = (a.cmd == "workspace" and (a.action in ("new", "list", "delete") or a.name)) or \
+            (a.cmd == "pdk" and a.action in ("list", "new", "scan")) or (a.cmd in ("doctor", "via-cells") and a.pdk)
+        a.workspace = W.choose(a.ws_name, a.workspace, make_default=not about_others)
         if a.cmd in ("workspace", "inputs", "snapshot"):
             return _workspace_command(a, W, show)
         if a.cmd == "pdk":
@@ -443,6 +509,8 @@ def main(argv: list[str] | None = None):
     try:
         preset = load_constraint_file(a.constraints) if getattr(a, "constraints", None) else None
         S = Session(K.for_workspace(a.pdk, a.workspace), a.workspace, preset)
+        if a.cmd == "tool":
+            return _tool_command(a, S, show)
         if a.cmd == "info":
             show(S.pdk_info())
         elif a.cmd == "compare":
@@ -504,10 +572,11 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "assistants":
             from pathlib import Path as _P
             from . import assistants as _A
-            path = _P(a.assistants) if a.assistants else _P.cwd() / "assistants.toml"
+            from .userdata import assistants_file
+            path = _P(a.assistants) if a.assistants else assistants_file()
             found = _A.load(path)
             if not found:
-                print(f"no assistants in {path}: copy assistants.example.toml there")
+                print(f"no assistants in {path}: copy assistants.example.toml (in USER-DATA/agents/) there")
                 return 1
             srv = S.agent_server()
             url = f"{srv['address']}/mcp" if srv.get("attached") and srv.get("address") else None

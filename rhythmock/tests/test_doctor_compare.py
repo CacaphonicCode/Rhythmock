@@ -15,7 +15,7 @@ from rhythmock.api import Session
 
 
 def test_doctor_open_kit_is_ready_and_names_the_missing_vias():
-    r = doctor.check("../ProcessDesignKit/freepdk45")
+    r = doctor.check("../USER-DATA/ProcessDesignKit/freepdk45")
     assert r["n_fail"] == 0, doctor.render(r)
     by_area = {f["area"]: f for f in r["findings"] if f["level"] == "OK"}
     assert "134 LEF macros, 134 with GDS layout" in by_area["library"]["what"]
@@ -39,7 +39,7 @@ def test_doctor_explains_a_broken_and_an_incomplete_kit(tmp_path):
 
 
 def test_via_cells_writes_the_export_kit_and_is_empty_once_the_gds_is_there(tmp_path):
-    r = doctor.via_cells("../ProcessDesignKit/freepdk45", tmp_path / "out")
+    r = doctor.via_cells("../USER-DATA/ProcessDesignKit/freepdk45", tmp_path / "out")
     assert len(r["without_geometry"]) == 14 and r["without_geometry"][0] == {
         "via": "M2_M1_via", "lib": "NCSU_TechLib_FreePDK45", "cell": "M2_M1_via", "view": "via",
         "layer1": "metal1", "layer2": "metal2"}
@@ -109,7 +109,7 @@ def test_parse_calibre_results_and_lvs_report(tmp_path):
 
 def test_compare_finds_agreement_misses_and_false_alarms(tmp_path):
     """A layout with three defects. 'Calibre' reports two of them plus one rhythmock does not know."""
-    S = Session("../ProcessDesignKit/freepdk45", tmp_path / "ws")
+    S = Session("../USER-DATA/ProcessDesignKit/freepdk45", tmp_path / "ws")
     S.layout_add_shapes("ref", [
         {"type": "rect", "layer": "metal1", "bbox": [0, 0, 0.04, 1]},                    # too narrow
         {"type": "rect", "layer": "metal1", "bbox": [1, 0, 1.2, 1]}, {"type": "rect", "layer": "metal1", "bbox": [1.23, 0, 1.43, 1]},   # too close

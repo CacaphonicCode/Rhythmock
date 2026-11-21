@@ -63,8 +63,8 @@ what is missing):
     routing   : 20 nets routed, 0 failed
     DRC       : clean {} constraint violations: 0 (library-internal, not counted: 535)
     LVS       : match {}
-    GDS       : workspace/counter4/counter4.gds
-    picture   : workspace/counter4/counter4.png
+    GDS       : USER-DATA/workspaces/default/counter4/counter4.gds
+    picture   : USER-DATA/workspaces/default/counter4/counter4.png
 
 With obstacles:
 
@@ -83,7 +83,7 @@ Other commands: `rhythmock ui`, `rhythmock info`, `rhythmock status <design>`, `
 ## Web UI
 
     rhythmock ui --workspace workspace --port 8800             # http://127.0.0.1:8800, without an agent
-    rhythmock-mcp --workspace workspace                        # the MCP server serves the same UI on 8800 by default
+    rhythmock-mcp                                              # the MCP server serves the same UI on 8800 by default
 
 Whenever an agent's program starts the MCP server, the UI comes with it: open
 http://127.0.0.1:8800. If that port is taken (for example by a `rhythmock ui`
@@ -94,7 +94,7 @@ stderr; a UI on the same workspace shows the agent's work either way.
 ![web UI](docs/ui.png)
 
 **Assistant tab.** Starts an AI agent program listed in `assistants.toml`
-(next to where rhythmock runs; template: `../assistants.example.toml`; or
+(`USER-DATA/agents/assistants.toml`; template: `assistants.example.toml` next to it; or
 `--assistants PATH`) with your request and what you have open, and shows its
 output live (Stop ends it). Any provider: an entry is a name and a command
 line with `{prompt}` (one argument, no shell) or the request on standard
@@ -124,7 +124,20 @@ current state first, and is refused while an MCP server is attached
 (`agent_server.json`) unless `--force`. Diverge makes a new workspace from a
 snapshot, `workspace new X --from Y` from another workspace's current state.
 
-*Kits* (`kits.py`): every folder in the top folder's `ProcessDesignKit/` is one
+*User data* (`userdata.py`): `Rhythmock/USER-DATA/` holds `workspaces/`,
+`ProcessDesignKit/`, `agents/assistants.toml` and `kit_records/`; git ignores it
+except the READMEs, `agents/assistants.example.toml` and
+`ProcessDesignKit/freepdk45/`. `RHYTHMOCK_USER_DATA` moves it (tests use a
+temporary one). Without `-w`/`--workspace`, commands use the named workspace
+`default`, made the first time a command works on it.
+
+*Command-line tools* (`clitool.py`): `rhythmock tool NAME key=value ...` runs
+any tool of `tools.build_tools` as the owner (helpers on, the owner's
+obstacles editable, logged with source "cli"); `tool --list [--json]`,
+`tool NAME --doc`, `--args JSON`. `tests/test_cli_tools.py` checks that every
+MCP tool is listed and does a whole design with it.
+
+*Kits* (`kits.py`): every folder in `USER-DATA/ProcessDesignKit/` is one
 kit, named by its folder (`RHYTHMOCK_KITS` moves it); git keeps only
 `freepdk45/`. `--pdk` takes a name there or a path. A named workspace records
 its kit in `workspace.json` (`workspace new X --pdk KIT`; default
@@ -132,7 +145,12 @@ its kit in `workspace.json` (`workspace new X --pdk KIT`; default
 before v0.19.0 adopt the kit they are first opened with). `kits.for_workspace`
 is how every command, the MCP server and `agent prompt` pick the kit, and it
 refuses a `--pdk` naming another one. `pdk list | show | use KIT` (`use` only
-while the workspace has no designs and no server is attached).
+while the workspace has no designs and no server is attached). `pdk new NAME`
+makes a kit folder with `technology/`, `design_rules/`, `cell_library/`,
+`device_models/`, `reference/` (a README each) and a commented `pdk.toml`;
+`pdk scan NAME` fills its empty file entries from those folders (never
+overwrites, reports choices it cannot make, adds `.lydrc` decks, lists other
+decks as reference only).
 
 *Unattended runs* (`rhythmock [-w NAME] agent prompt "PROMPT" [-a NAME]
 [-m MODEL] [-f FILE]...`, `autorun.py`): `agent init` declares the
@@ -200,7 +218,7 @@ microns, so you can tell where you are; agents' `render` shows the same.
 
 It also runs **next to a running agent**: start it on the agent's workspace
 and the header says "agent attached" (the MCP server keeps
-`workspace/agent_server.json` fresh while it runs; `list_designs` reports it
+`<workspace>/agent_server.json` fresh while it runs; `list_designs` reports it
 too). Region constraints record who made them: the agent cannot remove the
 ones you make here, frozen or not.
 
@@ -320,7 +338,7 @@ are saved to `--out-dir`.)
 ## MCP server
 
     rhythmock-mcp --transport streamable-http --port 8765               # HTTP: what `pixi run ui` runs
-    rhythmock-mcp --pdk freepdk45 --workspace workspace            # stdio: started by the agent's program
+    rhythmock-mcp --pdk freepdk45 -w default                      # stdio: started by the agent's program
 
 Both also serve the web UI (port 8800). **The usual way** is HTTP: you start
 rhythmock (`pixi run ui`), the web UI and the MCP server run in that one
@@ -332,7 +350,7 @@ For agent programs that can only start a server themselves (stdio), through
 pixi (run `pixi run test` once beforehand, so the first start is not the
 installation):
 
-    claude mcp add rhythmock -- pixi run --manifest-path /abs/path/pixi.toml mcp --workspace /abs/path/workspace
+    claude mcp add rhythmock -- pixi run --manifest-path /abs/path/pixi.toml mcp -w default
 
 Generic client config (Claude Desktop, Cursor, ...), through pixi. Give the
 full path of `pixi` (`~/.pixi/bin/pixi`, or `which pixi`): these programs do
@@ -340,12 +358,12 @@ not read `~/.bashrc`, so a bare `pixi` may not be found.
 
     {"mcpServers": {"rhythmock": {
         "command": "/home/you/.pixi/bin/pixi",
-        "args": ["run", "--manifest-path", "/abs/path/pixi.toml", "mcp", "--workspace", "/abs/path/workspace"]}}}
+        "args": ["run", "--manifest-path", "/abs/path/pixi.toml", "mcp", "-w", "default"]}}}
 
 With an environment made by hand, the command is the environment's
 `rhythmock-mcp` instead:
 
-    claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk /abs/path/ProcessDesignKit/freepdk45 --workspace /abs/path/workspace
+    claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk freepdk45 -w default
 
 Options for agent experiments:
 
@@ -433,7 +451,7 @@ been compared against a real Virtuoso or sign-off run, and sign-off decks
 ## Layout of this repository
 
     src/rhythmock/      the package (see HANDOFF.md for a module map)
-    ProcessDesignKit/freepdk45/    bundled PDK + pdk.toml + licences
+    USER-DATA/ProcessDesignKit/freepdk45/    bundled PDK + pdk.toml + licences
     examples/          Verilog examples, constraint file
     tasks/             graded starting points for agent experiments
     tests/             pytest suite, miniature test PDK
