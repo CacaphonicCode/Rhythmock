@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.10.0, 118
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.10.0, 119
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -35,8 +35,9 @@ university Cadence machine, covered by a confidentiality agreement (NDA).
 Every needed kit file has been located there, and its structure (no values)
 is summarised in `kit_data/`. What is open:
 
-* the owner's four items in `REMINDERS.md` (rule-deck path, NDA clearance and
-  export, reference results from Calibre, custom via cells);
+* the owner's five items in `REMINDERS.md` (rule-deck path, NDA clearance and
+  export, reference results from Calibre, custom via cells, a fresh kit
+  summary);
 * everything else, with steps and a check for when it is done:
   `rhythmock/docs/BACKLOG.md`.
 
@@ -63,15 +64,24 @@ in its own repository (cloned next to this one).
 ## What you need
 
 **One program: [pixi](https://pixi.sh).** It installs everything else into
-`.pixi/` in this folder: Python, the Python packages, Yosys, the ngspice
-simulator and the browser for the web-UI tests. `pixi.lock` pins the exact
-version of every one of them, so every computer runs the same versions. No
-root, nothing installed system-wide.
+`.pixi/` in this folder (about 800 MB): Python, the Python packages, Yosys
+and the ngspice simulator. `pixi.lock` pins the exact version of every one of
+them, so every computer runs the same versions. `pixi run test` also
+downloads the browser for the web-UI tests, into `~/.cache/ms-playwright`
+(Playwright's usual place). No root, nothing installed system-wide.
 
 | system | install pixi once (per user, no root) |
 |---|---|
 | Linux, WSL, macOS | `curl -fsSL https://pixi.sh/install.sh \| sh`, then open a new terminal |
 | Windows | `winget install prefix-dev.pixi` (or see https://pixi.sh) |
+
+The new terminal matters: the installer adds `~/.pixi/bin` to your PATH in
+`~/.bashrc`, which only new terminals read, so `pixi` is "not found" in the
+window you installed it from. The installer, and pixi itself, send prefix.dev
+(the company behind pixi) an anonymous message with the pixi version,
+operating system and processor type; to turn that off, add
+`export PIXI_NO_TELEMETRY=1` to `~/.bashrc` (before installing, run it in
+the terminal).
 
 Plus git, to get the repository, and internet access the first time.
 Supported and tested: Linux. WSL and Windows get the same packages through
@@ -94,10 +104,10 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (118, under a minute). The last line should say `... passed` and no `failed`. |
-| `pixi run ui` | **Opens the web UI** at http://127.0.0.1:8800. Everything can be done there, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. It also works **while an agent is running** (see below). Stop with Ctrl+C. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (119, under a minute). The last line should say `... passed` and no `failed`. |
+| `pixi run ui` | **Opens the web UI** at http://127.0.0.1:8800, for working **without an agent**. Everything can be done there, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. Stop with Ctrl+C. (With an agent you don't need this: the MCP server serves the same UI, see the next rows.) |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
-| `pixi run mcp` | **Starts the MCP server**, which is how AI agents use rhythmock. It then waits silently for an agent; stop it with Ctrl+C. Normally the agent's program starts it for you (below). |
+| `pixi run mcp` | **The MCP server**, which is how an AI agent uses rhythmock, **together with the web UI** at http://127.0.0.1:8800 in the same program. You normally don't type this: the agent's program (Claude Code etc.) runs it whenever the agent starts, and talks to it privately through its input and output, which is why it shows nothing in a terminal; see "Connecting an AI agent" below. Typed by hand it just waits (stop with Ctrl+C), which is only useful to check that it starts. Options: `pixi run mcp --help`. |
 | `pixi run rhythmock task list` | Lists the graded layout tasks that agents are tested on. |
 | `pixi run rhythmock --help` | Lists every rhythmock command. |
 
@@ -111,9 +121,12 @@ start is not the installation. Other agent programs, and the server options
 for experiments (obstacles, hiding the automatic helpers):
 `rhythmock/README.md`, "MCP server".
 
-**Watching an agent, and setting it limits.** With the agent running, run
-`pixi run ui` in a second window, in this same folder, so both use the same
-`workspace/`. The UI's header then says **agent attached**; the agent's edits
+**Watching an agent, and setting it limits.** While the agent runs, open
+http://127.0.0.1:8800 in a browser: the MCP server serves the web UI itself,
+so there is nothing else to start. (If you already had `pixi run ui` open
+there, the server leaves it alone and that UI shows the agent's work just the
+same, since both use this folder's `workspace/`.) The UI's header says
+**agent attached**; the agent's edits
 appear within a second or two, and every tool call it makes is listed. Areas
 you mark there (keep-out or locked regions) belong to you: the agent sees
 them and is warned or stopped by them, but cannot remove them. The UI and

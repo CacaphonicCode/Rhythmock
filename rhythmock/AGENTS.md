@@ -5,6 +5,6 @@ follow it:** it holds the rules (confidential kit, git, tests, delivery), the re
 the checklists. Then `WORK_IN_PROGRESS.md` (is something half-finished?) and `docs/BACKLOG.md`
 (what is left, with steps).
 
-    pip install -e ".[dev]"     # Python >= 3.10 (or, from the top folder: pixi run test)
-    python -m pytest -q         # must stay green; read the last line before committing
-    rhythmock flow examples/counter4.v --top counter4
+    pixi run test               # from anywhere in the repository: installs everything the first time
+    pixi run pytest -q          # the tests alone; must stay green; read the last line before committing
+    pixi run rhythmock flow examples/counter4.v --top counter4

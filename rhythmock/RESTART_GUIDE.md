@@ -33,18 +33,23 @@ machine; tests for new rule kinds use the invented kit `tests/data/minipdk/`.
 
 ## 3. Setup
 
-Requirements: Python 3.10 or newer, about 300 MB of disk, internet access to
-PyPI for the first install (or a wheel folder, see 3.4). No EDA tools.
+Requirements: pixi (below), about 800 MB of disk for `../.pixi/` plus a few
+hundred MB for the test browser (Playwright keeps it in `~/.cache/ms-playwright`),
+and internet access for the first install. No root, no EDA tools.
 
-Tested: Linux, Python 3.10 and 3.13; native Windows once (section 3.3).
-**Not tested: macOS.**
+Tested: Linux with pixi (Python 3.12 from `pixi.lock`), and by hand with
+Python 3.10 and 3.13; native Windows once, by hand (section 3.3), before
+pixi. **Not tested: pixi on Windows or macOS, and macOS at all.**
 
 ### 3.0 pixi (recommended, every platform)
 
 Install [pixi](https://pixi.sh) once (Linux, WSL, macOS:
 `curl -fsSL https://pixi.sh/install.sh | sh`; Windows:
-`winget install prefix-dev.pixi`). Then, from the top folder of the
-repository:
+`winget install prefix-dev.pixi`), then open a new terminal: the
+installer puts `~/.pixi/bin` on PATH through `~/.bashrc`, which only new
+terminals read. pixi sends prefix.dev an anonymous usage message (version,
+OS, CPU type); `export PIXI_NO_TELEMETRY=1` turns that off. Then, from the
+top folder of the repository:
 
 ```sh
 pixi run test        # installs everything the first time, then runs all tests
@@ -56,6 +61,12 @@ every machine runs the same ones. pixi installs them into `../.pixi/` and
 re-installs by itself when that is missing or out of date. The other
 commands (example flow, MCP server, web UI) are in `../README.md`, "Getting
 started". The KLayout application is optional (see there, "What you need").
+
+Every command in this guide can be run as `pixi run <command>` from anywhere
+inside the repository (`pixi run pytest -q`, `pixi run rhythmock doctor`), or
+bare inside `pixi shell`. To change a dependency version: edit
+`../pixi.toml`, run `pixi run test`, commit `pixi.toml` and `pixi.lock`
+together.
 
 Sections 3.1 to 3.3 are the manual way without pixi: for developers who
 want their own environment. Then ngspice comes from the system
@@ -71,7 +82,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 118 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 119 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -138,7 +149,7 @@ instead automatically (`synth._run_yosys`).
 ### 3.5 Check the install
 
 ```sh
-rhythmock flow examples/counter4.v --top counter4
+pixi run rhythmock flow examples/counter4.v --top counter4      # in rhythmock/; by hand: drop "pixi run"
 ```
 
 Expected: `20 nets routed, 0 failed`, `DRC : clean`, `LVS : match`, exit code
@@ -152,13 +163,13 @@ Claude Code, through pixi, from the top folder (run `pixi run test` once
 first, so the server does not start with the installation):
 
 ```sh
-claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace" --ui-port 8800
+claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace"
 ```
 
 With an environment made by hand, from `rhythmock/` (use absolute paths):
 
 ```sh
-claude mcp add rhythmock -- "$PWD/.venv/bin/rhythmock-mcp" --pdk "$PWD/pdks/freepdk45" --workspace "$PWD/workspace" --ui-port 8800
+claude mcp add rhythmock -- "$PWD/.venv/bin/rhythmock-mcp" --pdk "$PWD/pdks/freepdk45" --workspace "$PWD/workspace"
 ```
 
 On native Windows the command is `.venv\Scripts\rhythmock-mcp.exe`. Other MCP
@@ -167,10 +178,12 @@ clients take the same command and arguments in their JSON config (see
 
 Two different roles use the server; do not mix them up:
 
-* **Developer agent** (you): edits the code, runs `pytest`, uses the CLI. You rarely need the MCP tools yourself.
+* **Developer agent** (you): edits the code, runs `pixi run pytest -q`, uses the CLI. You rarely need the MCP tools yourself.
 * **Test-subject agent**: gets only the MCP tools and `docs/AGENT_GUIDE.md`, typically with `--no-auto --freeze-constraints --constraints <file>`, and is judged by `design_status` reporting `done: true`.
 
-Watch either at `http://127.0.0.1:8800` (`rhythmock ui` or `--ui-port`).
+Watch either at `http://127.0.0.1:8800`: the MCP server serves the web UI
+there by default (`--ui-port N` to move it, `0` to turn it off); without an
+agent, `pixi run ui` serves it.
 
 ## 5. Reading order
 
@@ -187,7 +200,7 @@ Watch either at `http://127.0.0.1:8800` (`rhythmock ui` or `--ui-port`).
 | `pdks/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State (v0.9.0)
+## 6. State (v0.10.0)
 
 What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
 whole flow (Verilog or netlist in, placed and routed layout out, DRC against
@@ -205,7 +218,7 @@ Not verified, in rough order of risk:
 
 ## 7. Work plan
 
-1. **Baseline.** Install, run `pytest` and the `counter4` flow (section 3.5). If
+1. **Baseline.** Install, run `pixi run test` and the `counter4` flow (section 3.5). If
    anything fails on this machine, fix that before touching a private kit.
 2. **Then follow `docs/BACKLOG.md`.** Part A is the owner's real kit, in order
    (bring-up with `rhythmock doctor`, custom vias, comparison with Calibre, rule
@@ -237,13 +250,17 @@ Things learned the hard way:
 
 | problem | fix |
 |---|---|
-| `pip install` fails on `klayout` | Python older than 3.10, glibc older than 2.28, or an unusual CPU architecture; check `python --version` and `ldd --version` |
+| `pixi: command not found` right after installing it | open a new terminal (the installer edits `~/.bashrc`), or run `~/.pixi/bin/pixi` |
+| `could not find pixi.toml` | you are outside the repository, or on a branch from before v0.10.0 (`git switch master`) |
+| MCP client cannot start `pixi` | the client does not read `~/.bashrc`; give the full path, `~/.pixi/bin/pixi` |
+| `pip install` fails on `klayout` (by hand) | Python older than 3.10, glibc older than 2.28, or an unusual CPU architecture; check `python --version` and `ldd --version` |
 | first `synthesize` seems to hang | WebAssembly compile on first use, up to a minute; later runs take seconds |
-| synthesis picks other cells than on another machine (e.g. an `XNOR2_X1` in `counter4`) | Yosys versions differ, and 0.65 maps `counter4` differently from 0.40–0.60 and 0.70–0.71. Compare `pip show yowasp-yosys` on both; without the pip package a native `yosys` on `PATH` is used |
+| synthesis picks other cells than on another machine (e.g. an `XNOR2_X1` in `counter4`) | Yosys versions differ, and 0.65 maps `counter4` differently from 0.40–0.60 and 0.70–0.71. With pixi both machines get the version in `pixi.lock` (`pixi list yowasp-yosys`); by hand compare `pip show yowasp-yosys`; without the package a native `yosys` on `PATH` is used |
 | `yosys failed` with a Liberty error | the `.lib` uses constructs Yosys rejects; try another corner file, or synthesize elsewhere and use `rhythmock import` |
 | `No PDK given` | pass `--pdk` or set `RHYTHMOCK_PDK`; the bundled kit is found only when running from the repository |
 | MCP client shows no tools | run the server command by hand and read stderr; paths in the client config must be absolute |
-| UI shows "server not reachable" | the process that served it has exited; with `--ui-port` it lives only while the MCP client keeps the server running |
+| UI shows "server not reachable" | the process that served it has exited; a UI served by the MCP server lives only while the agent's program keeps the server running. Start `pixi run ui` to keep watching |
+| nothing at http://127.0.0.1:8800 while an agent runs | the port was taken when the server started (it says so on stderr, in the agent program's MCP log), or the server was started with `--ui-port 0`; `list_designs` shows the server's `ui_port` |
 | UI and agent disagree | both read the workspace files; check they were started with the same `--workspace` |
 | `auto_route` leaves nets open | lower `utilization` in `auto_place`; the router is a baseline without rip-up |
 | DRC full of violations inside cells | compare with `library_internal`; for a new kit this usually means a misread rule (step 4) |

@@ -102,7 +102,7 @@ Good signs:
 
 * It tells you what it **verified** (ran, saw the result) separately from
   what it **assumes**.
-* It reports the test result as a line like `118 passed` and the number does
+* It reports the test result as a line like `119 passed` and the number does
   not go down from one session to the next.
 * Before larger work it writes its plan into `rhythmock/WORK_IN_PROGRESS.md`,
   and at the end it commits and pushes its work to GitHub.
@@ -211,7 +211,7 @@ folder. A commit is one saved step with a note. **GitHub, push.** GitHub is
 the website that keeps a copy of the project with its whole history; your
 repository there is private. Pushing sends new commits to it.
 
-**Tests ("118 passed").** Small automatic checks that rhythmock still works.
+**Tests ("119 passed").** Small automatic checks that rhythmock still works.
 They are run before every commit. The count should only go up.
 
 **`pdk.toml`.** The settings file that tells rhythmock where a kit's files are
@@ -227,7 +227,7 @@ sentences, what is missing and how to fix it.
 |---|---|---|
 | `OWNER_GUIDE.md` | you | this file |
 | `FILES_TO_COLLECT.md` | you | every file and fact to get from the university machine, step by step |
-| `REMINDERS.md` | you and the model | the four open requests, kept short |
+| `REMINDERS.md` | you and the model | the five open requests, kept short |
 | `FOR_FUTURE_MODELS.md` | the model | rules, checklists, how to work and how to supervise other models |
 | `README.md` | anyone | what the project is, where it stands, which file is which |
 | `VM-PDK-Exporter.md` | the model | the collection script and what is known about your kit |

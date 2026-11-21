@@ -1,8 +1,8 @@
 """Drives the web UI in a real browser (Chrome/Chromium through Playwright):
 mouse selection, the buttons, the tool console, and live updates from an agent.
 
-Needs `pip install playwright` and a Chrome or Chromium on the machine
-(or `playwright install chromium`); skipped otherwise.
+`pixi run test` installs both. By hand it needs `pip install playwright` and
+a Chrome or Chromium (`playwright install chromium`); skipped otherwise.
 """
 import os
 import re

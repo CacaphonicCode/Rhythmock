@@ -22,27 +22,36 @@ swap it for your own kit without touching the code (see `docs/PDK_GUIDE.md`).
 
 ## Install
 
-Python 3.10 or newer (tested on Linux with 3.10 and 3.13; Windows and macOS should work but are untested, see `RESTART_GUIDE.md`).
+With [pixi](https://pixi.sh) (the supported way; see `../README.md`, "What
+you need"):
 
-Easiest: pixi, from the top folder (`pixi run test`); it installs and pins
-everything, see `../README.md`, "What you need". By hand:
+    pixi run test              # first time: installs Python, the packages, ngspice and the test browser
+                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 119 tests
+
+In this README, commands are written bare (`rhythmock ...`); prefix them with
+`pixi run`, or run `pixi shell` once to get a shell where they work as
+written.
+
+By hand, without pixi (Python 3.10 or newer; for developers who keep their
+own environment, see `RESTART_GUIDE.md`, sections 3.1 to 3.4):
 
     python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
     pip install -e ".[dev]"
-    pytest                     # 118 tests, under a minute
+    pytest
 
 Dependencies (all from PyPI, no EDA tools needed): `klayout` (geometry engine,
 GDS, rendering), `yowasp-yosys` (synthesis; a native `yosys` on PATH is used
 instead if present), `mcp` (server SDK, 1.x or 2.x), `tomli` (Python 3.10 only).
 
-Optional external programs; without them the rest works and the related
-tests are skipped (the skip reason says what is missing):
+External programs. pixi installs the first and last; by hand, without
+them, the rest works and the related tests are skipped (the skip reason says
+what is missing):
 
-| program | used for |
-|---|---|
-| `ngspice` (`sudo apt install ngspice`) | the simulation tools, and section 5 of the web UI |
-| `klayout`, the application: a current package from https://www.klayout.de/build.html (tested 0.30.13). Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes; rhythmock then skips the decks and says why | running rule decks as a second rule source in `run_drc` |
-| `pip install playwright`, then Chrome/Chromium or `python -m playwright install chromium` | `tests/test_ui_browser.py` and `tests/test_ui_flow_browser.py`, which drive the web UI in a real browser |
+| program | used for | with pixi | by hand |
+|---|---|---|---|
+| `ngspice` | the simulation tools, and section 5 of the web UI | installed (not on Apple-silicon Macs) | `sudo apt install ngspice` |
+| `klayout`, the application | running rule decks live, as a second rule source in `run_drc` | **not included** (conda-forge's build has no Ruby); optional: the tests replay recorded deck verdicts | a current package from https://www.klayout.de/build.html (tested 0.30.13); Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes, and rhythmock then skips the deck and says why |
+| Playwright's Chromium | `tests/test_ui_browser.py` and `tests/test_ui_flow_browser.py`, which drive the web UI in a real browser | downloaded by `pixi run test` | `pip install playwright` and `python -m playwright install chromium` |
 
 ## Quick start
 
@@ -72,8 +81,14 @@ Other commands: `rhythmock ui`, `rhythmock info`, `rhythmock status <design>`, `
 
 ## Web UI
 
-    rhythmock ui --workspace workspace --port 8800             # http://127.0.0.1:8800
-    rhythmock-mcp --workspace workspace --ui-port 8800         # or alongside the MCP server
+    rhythmock ui --workspace workspace --port 8800             # http://127.0.0.1:8800, without an agent
+    rhythmock-mcp --workspace workspace                        # the MCP server serves the same UI on 8800 by default
+
+Whenever an agent's program starts the MCP server, the UI comes with it: open
+http://127.0.0.1:8800. If that port is taken (for example by a `rhythmock ui`
+started earlier), the server starts without its own UI and says so on
+stderr; a UI on the same workspace shows the agent's work either way.
+`--ui-port N` picks another port, `--ui-port 0` turns it off.
 
 ![web UI](docs/ui.png)
 
@@ -113,7 +128,7 @@ The exported GDS also opens in KLayout or Virtuoso if you prefer those.
 
     rhythmock task list
     rhythmock --workspace ws task setup t3_route_counter_obstacles      # creates the design and ws/<design>/TASK.md
-    rhythmock-mcp --workspace ws --no-auto --freeze-constraints --ui-port 8800
+    rhythmock-mcp --workspace ws --no-auto --freeze-constraints          # UI at http://127.0.0.1:8800
     rhythmock --workspace ws score t3_route_counter_obstacles           # after the agent has finished
 
 `tasks/` holds six graded starting points, from connecting two placed cells
@@ -218,15 +233,18 @@ the installation):
 
     claude mcp add rhythmock -- pixi run --manifest-path /abs/path/pixi.toml mcp --workspace /abs/path/workspace
 
-Claude Code, with an environment made by hand:
-
-    claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk /abs/path/pdks/freepdk45 --workspace /abs/path/workspace
-
-Generic client config (Claude Desktop, Cursor, ...):
+Generic client config (Claude Desktop, Cursor, ...), through pixi. Give the
+full path of `pixi` (`~/.pixi/bin/pixi`, or `which pixi`): these programs do
+not read `~/.bashrc`, so a bare `pixi` may not be found.
 
     {"mcpServers": {"rhythmock": {
-        "command": "/abs/path/.venv/bin/rhythmock-mcp",
-        "args": ["--pdk", "/abs/path/pdks/freepdk45", "--workspace", "/abs/path/workspace"]}}}
+        "command": "/home/you/.pixi/bin/pixi",
+        "args": ["run", "--manifest-path", "/abs/path/pixi.toml", "mcp", "--workspace", "/abs/path/workspace"]}}}
+
+With an environment made by hand, the command is the environment's
+`rhythmock-mcp` instead:
+
+    claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk /abs/path/pdks/freepdk45 --workspace /abs/path/workspace
 
 Options for agent experiments:
 
@@ -234,7 +252,7 @@ Options for agent experiments:
 |---|---|
 | `--no-auto` | hides `auto_place`, `add_power_straps`, `auto_route`: the agent must do the layout itself |
 | `--constraints file.json` | region constraints applied to every new layout |
-| `--ui-port N` | also serves the web UI |
+| `--ui-port N` | port of the web UI the server serves (default 8800; `0` = no UI). A taken port is skipped with a note on stderr |
 | `--freeze-constraints` | hides `constraint_add` / `constraint_remove`: the agent cannot change the obstacles |
 
 Tools (all coordinates in microns):

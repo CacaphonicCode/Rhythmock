@@ -183,6 +183,7 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
     if sp:
         if not shutil.which(sp.get("simulator", "ngspice")):
             out.append(_f("WARN", "simulation", f"simulator '{sp.get('simulator', 'ngspice')}' is not on PATH",
+                          "start rhythmock through pixi (`pixi run ...`), which includes ngspice; without pixi, "
                           "install it (Linux: sudo apt install ngspice); the simulate tools report an error until then"))
         gone = [m for m in sp.get("models", []) if not (pdk.dir / m).exists()] + \
                [m[0] for m in sp.get("model_libs", []) if not (pdk.dir / m[0]).exists()]

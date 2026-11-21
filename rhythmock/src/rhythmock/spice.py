@@ -229,8 +229,10 @@ def simulator_path(pdk: Pdk) -> str:
     exe = cfg.get("simulator", "ngspice")
     path = shutil.which(exe)
     if not path:
-        raise SpiceError(f"simulator '{exe}' not found on PATH. Install ngspice (Debian/Ubuntu/WSL: "
-                         f"sudo apt install ngspice) or set [spice].simulator in pdk.toml")
+        raise SpiceError(f"simulator '{exe}' not found on PATH. Start rhythmock through pixi "
+                         f"(`pixi run ...`), which includes ngspice except on Apple-silicon Macs; "
+                         f"without pixi, install it (Debian/Ubuntu/WSL: sudo apt install ngspice); "
+                         f"or set [spice].simulator in pdk.toml")
     return path
 
 

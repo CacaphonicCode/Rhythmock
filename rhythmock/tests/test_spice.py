@@ -93,7 +93,7 @@ def test_errors_are_explained(mux):
     old = cfg["simulator"]
     cfg["simulator"] = "no-such-simulator"
     try:
-        with pytest.raises(ApiError, match="apt install ngspice"):
+        with pytest.raises(ApiError, match="pixi run.*apt install ngspice"):
             S.simulate("m", {"a": 0, "b": 0, "s": 0}, 1)
     finally:
         cfg["simulator"] = old

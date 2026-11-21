@@ -3,7 +3,7 @@
 # the exact version of every package, so every machine runs the same versions.
 #
 #   pixi run test        all tests              pixi run ui        the web UI
-#   pixi run mcp         the MCP server         pixi run rhythmock <command>
+#   pixi run mcp         MCP server + web UI    pixi run rhythmock <command>
 #
 # To change a version: edit it below (or `pixi add` / `pixi update`), run the
 # tests, and commit pixi.toml together with pixi.lock.
@@ -31,5 +31,5 @@ rhythmock = { path = "./rhythmock", editable = true, extras = ["dev", "browser"]
 [tasks]
 browser = { cmd = "python -m playwright install chromium", description = "download the browser for the web-UI tests (once per computer)" }
 test = { cmd = "pytest", cwd = "rhythmock", depends-on = ["browser"], description = "run all tests" }
-ui = { cmd = "rhythmock ui", description = "the web UI at http://127.0.0.1:8800" }
-mcp = { cmd = "rhythmock mcp", description = "the MCP server an AI agent talks to" }
+ui = { cmd = "rhythmock ui", description = "the web UI at http://127.0.0.1:8800, for working without an agent" }
+mcp = { cmd = "rhythmock mcp", description = "the MCP server an AI agent talks to, plus the web UI at http://127.0.0.1:8800 (the agent's program runs this)" }
