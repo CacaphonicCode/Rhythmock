@@ -373,6 +373,21 @@ the browser.
 **Traps.** Restoring under a running agent (the CLI refuses; the page
 should too). Several runs at once on one workspace are not prevented.
 
+### B10. Test the other agent programs with rhythmock — needs each program installed
+
+**State (v0.23.0).** Only Claude Code is verified (entry and output reader,
+version 2.1.330). Codex, Gemini CLI, OpenCode and Copilot CLI are untested:
+their entries in `USER-DATA/agents/assistants.example.toml` and their readers
+in `agentlog.py` follow documentation only, and every run of them carries a
+WARNING. **Steps:** `docs/TESTING_AGENTS.md`, per program:
+`rhythmock agent verify -a NAME --record` on a computer where it is installed
+and signed in (ask the owner first: it uses the program's allowance), fix the
+entry or reader if a check fails, add a hand-written test and the format to
+`VERIFIED_FORMATS`, copy `verified` into the example.
+- [ ] Codex  - [ ] Gemini CLI  - [ ] OpenCode  - [ ] Copilot CLI
+**Done when** `agent verify` passes for each and the example entries carry
+`verified`.
+
 ### B7. Smaller items — ANY
 
 * Rule-deck violations carry no measured value (the deck's markers have none);

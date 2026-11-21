@@ -16,6 +16,28 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.23.0 (2026-11-21): warnings for untested agent programs, `agent verify`
+
+The owner wants a WARNING whenever an agent program that is still untested is
+used, and a note for future models on how to test the others on the
+computers where they are installed.
+* `assistants.trust()`: WARNING for an entry without `verified` and for an
+  output reader not in `agentlog.VERIFIED_FORMATS`; a Note when the installed
+  version's number is not in `verified`. Shown at `agent init`, at the start
+  of a run, at the top of summary.txt / report.txt / verbose-log.txt,
+  `"untested"` / `"notes"` in summary.json and report.json, `!` in `report
+  --all`, `rhythmock assistants`, and the web UI ("(untested)" in the list, a
+  card under it and beside a run).
+* `agent verify -a NAME [--record]`: a small whole design in a new workspace,
+  then six checks (exit, rhythmock calls, done, format read, tool calls seen,
+  tokens) and an informational one (reasoning); `--record` writes `verified`
+  into the entry. `docs/TESTING_AGENTS.md` is the procedure; BACKLOG B10
+  lists the untested programs.
+* The Claude Code entry carries `verified = "2.1.330 (Claude Code), 2026-11-21"`.
+* Verified: tests for the warnings, an untested run, verify passing and
+  recording, verify failing on a format mismatch; browser test sees the
+  warnings. Full suite: 180 passed.
+
 ## v0.22.0 (2026-11-21): token counts and verbose reasoning logs
 
 The owner wants to compare agents: tokens per run (whole designs and partial

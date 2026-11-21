@@ -6,10 +6,11 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-21, v0.22.0)
+## Status: nothing is half-finished (2026-11-21, v0.23.0)
 
-The last goal (token counts and verbose reasoning logs for every agent run)
-is done; see `HANDOFF.md` ("v0.22.0").
+The last goal (warnings for untested agent programs, `agent verify`) is
+done; see `HANDOFF.md` ("v0.23.0"). Testing the other agent programs is
+BACKLOG B10 (`docs/TESTING_AGENTS.md`).
 
 **What to do next is in `docs/BACKLOG.md`.** Write the goal and plan here
 (template below) and commit before starting.

@@ -14,6 +14,7 @@
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
     rhythmock tool --list                                   # every tool an agent has; run one with:
     rhythmock -w NAME tool run_drc design=inv               # tool NAME key=value ... (results as JSON)
+    rhythmock agent verify -a NAME [--record]               # test an agent program with rhythmock (TESTING_AGENTS.md)
     rhythmock -w NAME report [--summary | --verbose | --all]  # a run's full log, summary, the agent's reasoning; all runs
     rhythmock pdk list                                      # the kits: folders in USER-DATA/ProcessDesignKit/
     rhythmock pdk new NAME                                  # a new kit: its labeled folders (the kit is stored in them)
@@ -281,7 +282,7 @@ def _report(a, W):
                          "minutes": s.get("minutes"), "calls": (s.get("calls") or {}).get("n"),
                          "failed_calls": (s.get("calls") or {}).get("failed"), "tokens": t.get("total"),
                          "tokens_in": t.get("input"), "tokens_out": t.get("output"), "cost_usd": t.get("cost_usd"),
-                         "success": s.get("success")})
+                         "success": s.get("success"), "untested": bool(s.get("untested"))})
         if a.json:
             print(json.dumps(rows, indent=1))
             return 0
@@ -290,11 +291,14 @@ def _report(a, W):
             return 0
         print(f"{'run':<44} {'agent':<22} {'min':>5} {'calls':>6} {'tokens':>11} {'in':>11} {'out':>8}  done")
         for x in rows:
-            agent = (x["assistant"] or "?") + (f" ({x['model']})" if x["model"] else "")
+            agent = ("! " if x["untested"] else "") + (x["assistant"] or "?") + (f" ({x['model']})" if x["model"] else "")
             num = (lambda v, w_: f"{v:>{w_},}" if isinstance(v, (int, float)) else f"{'-':>{w_}}")
             print(f"{x['run'][:44]:<44} {agent[:22]:<22} {x['minutes'] if x['minutes'] is not None else '-':>5} "
                   f"{x['calls'] if x['calls'] is not None else '-':>6} {num(x['tokens'], 11)} {num(x['tokens_in'], 11)} "
                   f"{num(x['tokens_out'], 8)}  {'yes' if x['success'] else 'no'}")
+        if any(x["untested"] for x in rows):
+            print("! = an agent program not tested with rhythmock: its results and token counts are not confirmed "
+                  "(see the WARNING in that run's summary)")
         return 0
     run = w.find_run(a.run)
     if a.verbose:
@@ -370,8 +374,9 @@ def main(argv: list[str] | None = None):
     sn.add_argument("--force", action="store_true", help="restore even while an agent server is attached")
     sn.add_argument("--json", action="store_true")
     ag = sub.add_parser("agent", help='the AI agent of a workspace: init ASSISTANT [-m MODEL] | show | '
-                                      'prompt "REQUEST" (waits until it finishes; prints a summary)')
-    ag.add_argument("action", choices=["init", "show", "prompt"])
+                                      'prompt "REQUEST" (waits until it finishes; prints a summary) | '
+                                      'verify -a ASSISTANT (test a program with rhythmock: docs/TESTING_AGENTS.md)')
+    ag.add_argument("action", choices=["init", "show", "prompt", "verify"])
     ag.add_argument("text", nargs="?", help="init: which entry of assistants.toml (a part of its name is enough, "
                                             "e.g. claude); prompt: the request, in quotes")
     ag.add_argument("-m", "--model", help="model for the agent program, e.g. opus (needs model_args in the entry)")
@@ -380,6 +385,8 @@ def main(argv: list[str] | None = None):
                     help="prompt: copy a file into the workspace's inputs/ first (repeatable)")
     ag.add_argument("--prompt-file", help="prompt: read the request from this file")
     ag.add_argument("--no-snapshot", action="store_true", help="prompt: do not snapshot the workspace first")
+    ag.add_argument("--record", action="store_true",
+                    help='verify: when it passes, write verified = "..." into its assistants.toml entry')
     ag.add_argument("--ui-port", type=int, default=8800, help="web UI port, or the next free one (0 = no UI)")
     ag.add_argument("--mcp-port", type=int, default=8765, help="MCP port, or the next free one")
     ag.add_argument("--timeout", type=float, default=3600, help="stop the agent after this many seconds")
@@ -485,7 +492,7 @@ def main(argv: list[str] | None = None):
     try:
         # commands that do not work on the chosen workspace do not make "default"
         about_others = (a.cmd == "workspace" and (a.action in ("new", "list", "delete") or a.name)) or \
-            (a.cmd == "pdk" and a.action in ("list", "new")) or (a.cmd in ("doctor", "via-cells") and a.pdk)
+            (a.cmd == "pdk" and a.action in ("list", "new")) or (a.cmd == "agent" and a.action == "verify") or (a.cmd in ("doctor", "via-cells") and a.pdk)
         a.workspace = W.choose(a.ws_name, a.workspace, make_default=not about_others)
         if a.cmd in ("workspace", "inputs", "snapshot"):
             return _workspace_command(a, W, show)
@@ -501,6 +508,9 @@ def main(argv: list[str] | None = None):
                 return R.init(ws, a.text, a.model, a.assistants)
             if a.action == "show":
                 return R.show(ws)
+            if a.action == "verify":
+                return R.verify(a.assistant or a.text, a.model, a.assistants, record=a.record,
+                                timeout_s=a.timeout, ui_port=a.ui_port if a.ui_port else 0, mcp_port=a.mcp_port)
             text = a.text
             if a.prompt_file:
                 from pathlib import Path
@@ -608,6 +618,8 @@ def main(argv: list[str] | None = None):
                 for k in ("path", "version", "connection", "hint"):
                     if h.get(k):
                         print(f"  {k:10s} {h[k]}")
+                for w in h.get("untested") or []:
+                    print(f"  {w}")
             print("\nOnly a test run shows whether an agent may really use the tools: Test in the web UI's Assistant tab.")
             return 0
         elif a.cmd == "sim":

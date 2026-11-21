@@ -172,7 +172,13 @@ format its command writes (claude-stream-json, codex-json,
 gemini-stream-json, opencode-json, json-lines, text); `Runner` feeds every
 line through `AgentStream`, which yields events and normalized token totals
 (input incl. cache, cache read/write, output, reasoning, cost; raw numbers
-kept). `report --all` tabulates a workspace's runs. It starts `rhythmock.server`
+kept). `report --all` tabulates a workspace's runs. *Untested programs*:
+`assistants.trust(a)` warns when an entry has no `verified` or its format is
+not in `agentlog.VERIFIED_FORMATS` (a note when the installed version differs);
+the warning is in the run header, every summary/report/verbose file
+(`"untested"` in the JSON), `report --all` (`!`), `rhythmock assistants` and
+the web UI. `agent verify -a NAME [--record]` runs a small whole design and
+checks the integration (`docs/TESTING_AGENTS.md`). It starts `rhythmock.server`
 over HTTP on free ports (8765 / 8800 or the next free ones) and starts the
 assistant in an empty `agent-workdir/` of the run, or in a temporary folder when the workspace has
 instruction files above it (any workspace inside this repository); the

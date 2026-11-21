@@ -160,7 +160,9 @@ def test_the_web_server_runs_assistants_only_for_its_own_page(pdk, tmp_path):
     port = httpd.server_address[1]
     try:
         st, j = _req(port, "GET", "/api/assistants")
-        assert st == 200 and j["assistants"] == [{"name": "Echo", "program": sys.executable, "found": True}]
+        assert st == 200 and [{k: v for k, v in x.items() if k != "untested"} for x in j["assistants"]] == \
+            [{"name": "Echo", "program": sys.executable, "found": True}]
+        assert j["assistants"][0]["untested"][0].startswith('WARNING: "Echo" has not been tested')
         ask = {"name": "Echo", "request": "hi"}
         # another web site in the same browser, and a DNS-rebinding name, are refused
         assert _req(port, "POST", "/api/assistant/ask", ask, {"Origin": "https://evil.example"})[0] == 403
@@ -220,12 +222,15 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
             page.goto(f"http://127.0.0.1:{with_one.server_address[1]}")
             page.click("#tabs [data-tab=assist]")
             page.wait_for_function("document.getElementById('aname').options.length == 1")
+            assert "(untested)" in page.inner_text("#aname")                    # an entry without "verified"
+            assert 'has not been tested with rhythmock' in page.inner_text("#auntested")
             page.fill("#areq", "Please check the metal1 rectangle.")
             page.keyboard.press("Control+Enter")
             page.wait_for_function("document.getElementById('astat').innerText.includes('finished')")
             assert "got: Please check the metal1 rectangle." in page.inner_text("#aout")
             assert "made no rhythmock calls" in page.inner_text("#awarn")           # the stand-in never calls rhythmock
             assert "unknown (not known: the program's output is plain text" in page.inner_text("#atokens")
+            assert "has not been tested" in page.inner_text("#arununtested")      # beside the run, too
             page.wait_for_function("document.getElementById('ahealth').innerText.includes('Echo')")
             # an agent's change waits for the owner: the box shows on any tab
             from rhythmock.approvals import Approvals

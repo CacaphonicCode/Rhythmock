@@ -91,8 +91,12 @@ def load(path: Path) -> list[dict]:
         if margs is not None and not (isinstance(margs, list) and all(isinstance(c, str) for c in margs)):
             raise AssistantError(f'{path}: assistant "{name}": model_args must be a list of strings, '
                                  'e.g. ["--model", "{model}"]')
+        verified = a.get("verified")
+        if verified is not None and not isinstance(verified, str):
+            raise AssistantError(f'{path}: assistant "{name}": verified must be a string, e.g. '
+                                 '"2.1.330 (Claude Code), 2026-11-21"')
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
-                    "output": fmt,
+                    "output": fmt, "verified": verified,
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs,
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
@@ -116,13 +120,52 @@ def _run_quietly(argv: list[str], cwd) -> tuple[int | None, str]:
         return None, str(e)
 
 
+GUIDE = "rhythmock/docs/TESTING_AGENTS.md"
+
+
+def trust(a: dict, version: str | None = None) -> list[str]:
+    """Warnings for an assistant that has not been tested with rhythmock: its entry
+    has no `verified`, its output reader has not been checked against real output,
+    or the installed version differs from the one tested. [] when there is nothing to
+    say. Shown in the health check, the web UI, and every run's logs and summary."""
+    from .agentlog import VERIFIED_FORMATS
+    out = []
+    if not a.get("verified"):
+        out.append(f'WARNING: "{a["name"]}" has not been tested with rhythmock (its assistants.toml entry has no '
+                   f'"verified"). Its runs may fail in ways rhythmock cannot see, and their results, token counts '
+                   f'and reasoning log are not confirmed. To test it: rhythmock agent verify -a "{a["name"]}" '
+                   f'(see {GUIDE}).')
+    fmt = a.get("output", "text")
+    if fmt not in VERIFIED_FORMATS:
+        out.append(f'WARNING: rhythmock\'s reader for the output format "{fmt}" follows the program\'s documentation '
+                   f'and has not been checked against its real output: token counts and the reasoning log may be '
+                   f'wrong or missing (see {GUIDE}).')
+    if a.get("verified") and version:
+        import re
+        m = re.search(r"\d+(?:\.\d+)+", version)             # the version number, e.g. 2.1.330
+        if m and m.group(0) not in a["verified"]:
+            out.append(f'Note: "{a["name"]}" was tested as {a["verified"]}; installed: {version}. Programs change '
+                       f'their output between versions: check this run\'s summary, or test it again with '
+                       f'rhythmock agent verify -a "{a["name"]}".')
+    return out
+
+
+def program_version(a: dict) -> str | None:
+    path = shutil.which(a["command"][0]) or (a["command"][0] if Path(a["command"][0]).is_file() else None)
+    if not path:
+        return None
+    code, text = _run_quietly([path, "--version"], a.get("cwd") or Path.home())
+    return (text.splitlines() or [""])[0][:120] if code == 0 else None
+
+
 def health(a: dict, mcp_url: str | None, workdir: Path) -> dict:
     """What can be known about an assistant without asking its AI anything (free, a few
     seconds): installed? starts? connected to rhythmock? `ready` is the overall verdict."""
     values = {"mcp_url": mcp_url or "http://127.0.0.1:8765/mcp", "design": "", "prompt": ""}
     cwd = a.get("cwd") or workdir
     out = {"name": a["name"], "program": a["command"][0], "installed": False, "path": None,
-           "version": None, "starts": None, "connected": None, "connection": "", "hint": "", "ready": False}
+           "version": None, "starts": None, "connected": None, "connection": "", "hint": "", "ready": False,
+           "untested": trust(a)}
     path = shutil.which(a["command"][0]) or (a["command"][0] if Path(a["command"][0]).is_file() else None)
     if not path:
         out["hint"] = (f'"{a["command"][0]}" is not installed (not on PATH)'
@@ -148,6 +191,7 @@ def health(a: dict, mcp_url: str | None, workdir: Path) -> dict:
     else:
         out["connection"] = "no check command in assistants.toml; press Test to find out"
     out["ready"] = out["connected"] is not False
+    out["untested"] = trust(a, out["version"])
     return out
 
 
@@ -235,7 +279,8 @@ class Runner:
                         "started": time.time(), "lines": [], "running": True, "exit_code": None, "stopped": False,
                         "log_from": self._log_size(), "calls": [],
                         # the program's output read in its format: reasoning, actions, token use (agentlog.py)
-                        "stream": AgentStream(a.get("output", "text"), a["name"]), "output": a.get("output", "text")}
+                        "stream": AgentStream(a.get("output", "text"), a["name"]), "output": a.get("output", "text"),
+                        "trust": trust(a)}
             run = self.run
         if not uses_prompt:
             try:
@@ -327,6 +372,7 @@ class Runner:
         lines = r["lines"]
         calls = self._calls(r)
         out = {"run": {k: r[k] for k in ("id", "name", "design", "request", "running", "exit_code", "stopped", "test")},
+               "trust": r.get("trust", []),
                "seconds": round(time.time() - r["started"], 1), "n_lines": len(lines),
                "lines": lines[since:] if since < len(lines) else [],
                "calls": {"n": len(calls), "failed": sum(not c.get("ok") for c in calls), "recent": calls[-8:]}}

@@ -143,7 +143,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     return self._json({"config": str(apath), "exists": apath.exists(), "error": err,
                                        "mcp_url": mcp_url(), "running": runner.status()["run"],
                                        "assistants": [{"name": a["name"], "program": a["command"][0],
-                                                       "found": a["found"]} for a in found]})
+                                                       "found": a["found"], "untested": _assist.trust(a)}
+                                                      for a in found]})
                 if u.path == "/api/assistant/run":
                     return self._json(runner.status(int(q.get("since", 0))))
                 if u.path == "/api/assistants/check":
@@ -488,10 +489,11 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   workspace through the same tools as any agent: its changes appear in the picture as it makes them, and Undo takes
   them back. The programs are listed in <code id="aconf">assistants.toml</code>.</div>
  <div id="anone" class="card" style="display:none"></div>
- <div class="row"><select id="aname"></select>
+ <div class="row"><select id="aname" onchange="showChosenUntested()"></select>
   <button id="bacheck" onclick="checkAssistants()" title="is each program installed, does it start, is it connected to rhythmock? (free, a few seconds)">Check</button>
   <button id="batest" onclick="testAssistant()" title="runs the chosen assistant once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button>
   <label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label></div>
+ <div id="auntested"></div>
  <div id="ahealth"></div>
  <div class="row"><label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
   <input type="checkbox" id="apask" onchange="setAsk()"> Ask me before agents change designs</label>
@@ -499,6 +501,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter asks)"></textarea>
  <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Ask</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
   <span id="astat" class="muted"></span></div>
+ <div id="arununtested"></div>
  <div id="awarn"></div>
  <pre id="aout" class="out" style="max-height:55vh;min-height:120px"></pre>
  <div id="acalls" class="muted"></div>
@@ -802,13 +805,18 @@ async function verilogSim(){const a={include_design:$('vincl').checked};
     `<pre class="out">${esc(lines.join('\n'))}</pre>`}
 // The Assistant tab: any agent program listed in assistants.toml (the page only sends the request)
 let aSince=0,aTimer=null,aHealth=null;
+let aUntested={};
 function aLabel(a){const h=aHealth&&aHealth[a.name];
-  return esc(a.name)+(h?(!h.installed?' (not installed)':h.connected===false?' (not connected)':!h.ready?' (problem)':''):a.found?'':' (not installed)')}
+  return esc(a.name)+((aUntested[a.name]||[]).length?' (untested)':'')+(h?(!h.installed?' (not installed)':h.connected===false?' (not connected)':!h.ready?' (problem)':''):a.found?'':' (not installed)')}
+function untestedCards(ws){return (ws||[]).map(x=>`<div class="card untested"><span class="pill ${x.startsWith('WARNING')?'bad':'warn'}">${x.startsWith('WARNING')?'untested':'note'}</span> ${esc(x)}</div>`).join('')}
+function showChosenUntested(){const n=$('aname').value;$('auntested').innerHTML=untestedCards(aUntested[n])}
 async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;
   const s=$('aname'),old=s.value;
+  aUntested={};for(const a of j.assistants)aUntested[a.name]=a.untested||[];
   s.innerHTML=j.assistants.map(a=>`<option value="${esc(a.name)}">${aLabel(a)}</option>`).join('');
   if(j.assistants.length&&!aHealth)checkAssistants();
   if(old&&j.assistants.some(a=>a.name==old))s.value=old;
+  showChosenUntested();
   const none=!j.assistants.length;$('anone').style.display=(none||j.error)?'':'none';
   $('anone').innerHTML=j.error?`<span class="pill bad">error</span> ${esc(j.error)}`:none?
     `No assistants are set up yet. Copy <code>assistants.example.toml</code> (in USER-DATA/agents/) to <code>${esc(j.config)}</code>
@@ -824,9 +832,10 @@ async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">chec
     const verdict=h=>!h.installed?'<span class="pill na">not installed</span>':h.starts===false?'<span class="pill bad">does not start</span>':
       h.connected===false?'<span class="pill bad">not connected</span>':h.connected?'<span class="pill ok">ready</span>':'<span class="pill warn">installed; press Test</span>';
     $('ahealth').innerHTML=j.results.map(h=>`<div class="hrow"><b>${esc(h.name)}</b> ${verdict(h)} <span class="muted">${esc(h.version||'')}</span>`+
-      (h.installed&&h.connection?`<div class="muted">connection: ${esc(h.connection)}</div>`:'')+(h.hint?`<div class="muted">${esc(h.hint)}</div>`:'')+'</div>').join('');
+      (h.installed&&h.connection?`<div class="muted">connection: ${esc(h.connection)}</div>`:'')+(h.hint?`<div class="muted">${esc(h.hint)}</div>`:'')+
+      (h.untested||[]).map(x=>`<div><span class="pill ${x.startsWith('WARNING')?'bad':'warn'}">${x.startsWith('WARNING')?'untested':'note'}</span> <span class="muted">${esc(x)}</span></div>`).join('')+'</div>').join('');
     const s=$('aname'),old=s.value;for(const o of s.options){const h=aHealth[o.value];if(h)o.innerHTML=aLabel({name:o.value,found:h.installed})}
-    const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name}
+    const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name;showChosenUntested()}
   catch(e){$('ahealth').innerHTML='<span class="pill bad">the check failed</span>'}finally{$('bacheck').disabled=false}}
 async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true})});
   const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
@@ -846,6 +855,7 @@ async function pollAssistant(){clearTimeout(aTimer);aTimer=null;
     const c=j.calls||{n:0,failed:0,recent:[]};
     $('acalls').innerHTML=`rhythmock calls by agents during this run: <b>${c.n}</b>`+(c.failed?` (${c.failed} failed)`:'')+
       (c.recent.length?': '+c.recent.map(x=>`<span class="pill ${x.ok?'ok':'bad'}" title="${esc(x.error||'')}">${esc(x.tool)}</span>`).join(' '):'');
+    $('arununtested').innerHTML=untestedCards(j.trust);
     if(!j.run.running){const w=(j.warnings||[]).map(x=>`<div class="card"><span class="pill warn">note</span> ${esc(x)}</div>`);
       if(j.tokens_text)w.push(`<div class="card" id="atokens"><span class="pill">tokens</span> ${esc(j.tokens_text.replace(/^tokens: /,''))}</div>`);
       if(j.test_result)w.unshift(`<div class="card"><span class="pill ${j.test_result.passed?'ok':'bad'}">test ${j.test_result.passed?'passed':'failed'}</span> ${esc(j.run.name)}: ${esc(j.test_result.verdict)}</div>`);
