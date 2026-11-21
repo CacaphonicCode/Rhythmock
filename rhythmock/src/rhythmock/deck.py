@@ -170,9 +170,13 @@ def _run(pdk, cfg: dict, gds: Path) -> list[tuple[str, str, tuple]]:
 # tests set it); the key is the deck file plus the layout's content, so a change
 # to either needs a new recording.
 #   RHYTHMOCK_DECK_MODE = replay (default): use a recording; without one, run the
-#                         deck (needs the application) and record the result
-#                       | record: always run the deck and (re)record
+#                         deck live (needs the application). Never writes, so an
+#                         ordinary test run cannot change the repository.
+#                       | record: always run the deck and (re)write the recording
 #                       | live:   always run the deck, ignore recordings
+#                       | off:    do not run decks (DRC reports them as not run). For
+#                         tests about something else, e.g. the web UI, whose edits
+#                         make layouts no recording covers.
 
 
 def _recording(pdk, cfg: dict, content: str) -> Path | None:
@@ -187,6 +191,8 @@ def _run_recorded(pdk, cfg: dict, gds: Path, content: str) -> tuple[list[tuple[s
     """(results, replayed). See the comment above."""
     rec = _recording(pdk, cfg, content)
     mode = os.environ.get("RHYTHMOCK_DECK_MODE", "replay")
+    if mode == "off":
+        raise RuntimeError("rule decks are switched off (RHYTHMOCK_DECK_MODE=off)")
     if rec is not None and mode == "replay" and rec.exists():
         return [(r, d, tuple(b)) for r, d, b in json.loads(rec.read_text(encoding="utf-8"))], True
     try:
@@ -195,9 +201,9 @@ def _run_recorded(pdk, cfg: dict, gds: Path, content: str) -> tuple[list[tuple[s
         if rec is None:
             raise
         raise RuntimeError(f"no recorded deck result for this layout ({rec.name} in {rec.parent}), and {e} "
-                           "To record it, run the tests once where the KLayout application works "
-                           "(RHYTHMOCK_DECK_MODE=record re-records everything); commit the new files.") from None
-    if rec is not None and mode in ("replay", "record"):
+                           "To record it, run that test once with RHYTHMOCK_DECK_MODE=record where the KLayout "
+                           "application works, and commit the new file.") from None
+    if rec is not None and mode == "record":
         rec.parent.mkdir(parents=True, exist_ok=True)
         rec.write_text(json.dumps([list(x) for x in found]) + "\n", encoding="utf-8")
     return found, False

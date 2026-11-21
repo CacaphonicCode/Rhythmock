@@ -24,6 +24,14 @@ def _browser(p):
         pytest.skip(f"no browser for Playwright: {e}")
 
 
+@pytest.fixture(autouse=True)
+def _no_rule_deck(monkeypatch):
+    # This file is about the web UI, not the rule deck. The page re-checks DRC after
+    # every edit; without the deck those checks need no KLayout application and no
+    # recorded verdicts (rhythmock/deck.py, "recorded results").
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")
+
+
 @pytest.fixture()
 def ui(pdk, tmp_path):
     from rhythmock.ui import serve
