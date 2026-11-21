@@ -55,13 +55,25 @@ def _state(S: Session, design: str) -> dict:
            "drc": {k: d[k] for k in ("clean", "n_violations", "summary", "violations", "constraint_violations",
                                      "n_constraint_violations", "unsupported_rules", "decks")},
            "library_internal": d["library_internal"]["count"], "lvs": None, "schematic": None, "unplaced": [],
-           "history": S.design_history(design, limit=15)}
+           "history": S.design_history(design, limit=15), "legend": _legend(S)}
     if S.has_schematic(design):
         s = S.sch(design)
         out["schematic"] = s.summary()
         out["unplaced"] = sorted(set(s.instances) - {o["name"] for o in l.instances()})
         out["lvs"] = S.lvs_summary(design, n_errors=60)
     out["done"] = bool(out["drc"]["clean"] and out["lvs"] and out["lvs"]["match"])
+    return out
+
+
+def _legend(S: Session) -> list[dict]:
+    """The drawable layers as the pictures show them, for the page's legend."""
+    from .render import _HATCH, _HOLLOW, _metal_colors, layer_style
+    mc = _metal_colors(S.pdk)
+    out = []
+    for name in S.pdk.layer_names():
+        s = layer_style(S.pdk, name, mc)
+        out.append({"layer": name, "color": f"#{s['fill']:06x}",
+                    "look": {_HOLLOW: "outline", _HATCH: "hatched"}.get(s["pattern"], "solid")})
     return out
 
 

@@ -42,3 +42,13 @@ def test_render_with_and_without_axes(pdk, tmp_path):
     a = render_png(l, str(tmp_path / "a.png"), width=300)
     b = render_png(l, str(tmp_path / "b.png"), width=300, axes=False)
     assert open(a, "rb").read()[:4] == b"\x89PNG" and open(a, "rb").read() != open(b, "rb").read()
+
+
+def test_no_layer_is_drawn_with_a_dot_pattern(pdk):
+    """Dot patterns blend differently at each zoom level: the picture used to turn from
+    orange to green when the browser window changed size."""
+    from rhythmock.render import _HATCH, _HOLLOW, _SOLID, layer_style
+    looks = {n: layer_style(pdk, n)["pattern"] for n in pdk.layer_names()}
+    assert set(looks.values()) <= {_SOLID, _HOLLOW, _HATCH}
+    assert looks["nimplant"] == looks["pimplant"] == _HOLLOW and looks["metal1"] == _HATCH
+    assert layer_style(pdk, "nwell")["transparent"]                  # wells never hide what is in them

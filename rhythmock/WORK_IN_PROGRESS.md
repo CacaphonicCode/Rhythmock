@@ -16,7 +16,7 @@ and the layout picture changes colour with the zoom level.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] Stable picture: layer styles without blending dot patterns (solid or
+1. [x] Stable picture: layer styles without blending dot patterns (solid or
        outline fills, fixed order), so colours no longer change with zoom; a
        layer legend from the same styles. Check: renders at several widths
        look the same.
@@ -38,6 +38,8 @@ first.
 ## Log
 
 (newest first; one line per step with the commit that contains it)
+
+* Step 1: stable layer styles and legend data ("Layout pictures keep their colours ...").
 
 ## Template
 
