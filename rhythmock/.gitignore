@@ -4,8 +4,9 @@ __pycache__/
 workspace/
 build/
 dist/
-# private kits never go into git
-pdks/private/
+# the old kit folder (before v0.19.0; kits are in ../ProcessDesignKit/ now):
+# private kits copied there in an older checkout never go into git
+pdks/
 .venv/
 
 # Test-run logs (tail -f these while tests run)

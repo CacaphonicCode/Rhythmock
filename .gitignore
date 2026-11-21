@@ -2,6 +2,13 @@
 *.zip
 __pycache__/
 
+# Kits: every folder in ProcessDesignKit/ is one complete kit. Only the free
+# FreePDK45 kit (and the folder's README) is committed; every other folder or
+# file there is ignored, so confidential kits go there and never into git.
+/ProcessDesignKit/*
+!/ProcessDesignKit/README.md
+!/ProcessDesignKit/freepdk45/
+
 # NDA: files exported from the university machine never go into git
 # (rhythmock/.gitignore also excludes rhythmock/pdks/private/).
 kit_export*/

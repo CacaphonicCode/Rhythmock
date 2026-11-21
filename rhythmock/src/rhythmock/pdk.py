@@ -251,7 +251,7 @@ def find_default_pdk() -> Path:
         return Path(env)
     here = Path(__file__).resolve()
     for base in (Path.cwd(), *here.parents):
-        cand = base / "pdks" / "freepdk45" / "pdk.toml"
+        cand = base / "ProcessDesignKit" / "freepdk45" / "pdk.toml"
         if cand.exists():
             return cand
     raise PdkError("No PDK given. Pass --pdk <dir or pdk.toml> or set RHYTHMOCK_PDK.")

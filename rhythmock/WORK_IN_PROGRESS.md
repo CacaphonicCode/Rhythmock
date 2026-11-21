@@ -16,7 +16,7 @@ workspace.
 
 **Plan** (each step is its own commit):
 
-1. [ ] Move `rhythmock/pdks/freepdk45` to `ProcessDesignKit/freepdk45` (git mv,
+1. [x] Move `rhythmock/pdks/freepdk45` to `ProcessDesignKit/freepdk45` (git mv,
    history kept); `.gitignore`: `/ProcessDesignKit/*` except `freepdk45/` and
    its README; old `rhythmock/pdks/` stays ignored; tests and scripts use the
    new path.

@@ -14,7 +14,7 @@ os.environ.setdefault("RHYTHMOCK_DECK_RECORDINGS", str(ROOT / "tests" / "data" /
 
 @pytest.fixture(autouse=True)
 def _run_from_the_package_folder(monkeypatch):
-    # Tests name files relative to rhythmock/ ("pdks/freepdk45", "examples/..."), as
+    # Tests name files relative to rhythmock/ ("../ProcessDesignKit/freepdk45", "examples/..."), as
     # `pixi run test` runs them. This makes `pixi run pytest` work from any folder too.
     monkeypatch.chdir(ROOT)
 
@@ -29,7 +29,7 @@ def _own_workspaces_root(monkeypatch, tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def pdk():
-    return Pdk(ROOT / "pdks" / "freepdk45")
+    return Pdk(ROOT.parent / "ProcessDesignKit" / "freepdk45")
 
 
 @pytest.fixture(scope="session")
