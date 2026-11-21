@@ -16,7 +16,7 @@ every AI program, not only Claude Code, wherever the program reports it.
 
 **Plan** (each step is its own commit):
 
-1. [ ] `agentlog.py`: an `output` format per assistants.toml entry
+1. [x] `agentlog.py`: an `output` format per assistants.toml entry
    (claude-stream-json, codex-json, gemini-stream-json, opencode-json,
    json-lines for any other JSON stream, text); turns each output line into
    events (thinking, text, tool call, tool result, result) and a readable
