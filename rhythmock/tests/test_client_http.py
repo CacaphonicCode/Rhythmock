@@ -25,7 +25,7 @@ def _free_port() -> int:
 def server(tmp_path_factory):
     ws = tmp_path_factory.mktemp("ws")
     port = _free_port()
-    proc = subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(ws), "--no-auto",
+    proc = subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(ws), "--no-auto", "--ui-port", "0",
                              "--transport", "streamable-http", "--port", str(port)],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     url = f"http://127.0.0.1:{port}/mcp"
