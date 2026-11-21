@@ -20,7 +20,7 @@ workspace.
    history kept); `.gitignore`: `/ProcessDesignKit/*` except `freepdk45/` and
    its README; old `rhythmock/pdks/` stays ignored; tests and scripts use the
    new path.
-2. [ ] `kits.py`: list the kits, resolve `--pdk NAME` (a folder name there) or a
+2. [x] `kits.py`: list the kits, resolve `--pdk NAME` (a folder name there) or a
    path; a workspace records its kit in workspace.json (`workspace new X --pdk
    KIT`, copies and diverges inherit it); every command, the MCP server, the web
    UI and agent runs use it; `--pdk` naming another kit is refused; `pdk list`,

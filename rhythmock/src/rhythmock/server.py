@@ -1,6 +1,6 @@
 """MCP server exposing the rhythmock session API as tools.
 
-    rhythmock-mcp --pdk pdks/freepdk45 --workspace workspace
+    rhythmock-mcp --pdk freepdk45 --workspace workspace
     python -m rhythmock.server --transport streamable-http --port 8765
 """
 from __future__ import annotations
@@ -219,7 +219,7 @@ def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None
 
 def main(argv: list[str] | None = None):
     ap = argparse.ArgumentParser(description="rhythmock MCP server")
-    ap.add_argument("--pdk", help="PDK directory or pdk.toml (default: $RHYTHMOCK_PDK or bundled FreePDK45)")
+    ap.add_argument("--pdk", help="kit: a folder name in ProcessDesignKit/, or a kit directory or pdk.toml (default: the workspace's kit, else $RHYTHMOCK_PDK, else freepdk45)")
     ap.add_argument("-w", "--name", dest="ws_name", help="a named workspace (see `rhythmock workspace list`); "
                                                           "default: $RHYTHMOCK_WORKSPACE, else --workspace")
     ap.add_argument("--workspace", help="directory for designs (default ./workspace)")
@@ -241,6 +241,11 @@ def main(argv: list[str] | None = None):
     try:
         a.workspace = choose(a.ws_name, a.workspace)
     except WorkspaceError as e:
+        ap.error(str(e))
+    from .kits import KitError, for_workspace
+    try:
+        a.pdk = str(for_workspace(a.pdk, a.workspace))      # the workspace's own kit
+    except KitError as e:
         ap.error(str(e))
     ui_port = _start_ui(a.ui_port, a.workspace, a.pdk, a.assistants)
     preset = load_constraint_file(a.constraints) if a.constraints else None
