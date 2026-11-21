@@ -23,7 +23,7 @@ UI_ENDPOINTS = {
     "/api/rev": None,                 # change polling for the page; an agent gets results directly
     "/api/designs": "list_designs",
     "/api/activity": "activity",
-    "/api/state": "design_status",    # with run_drc, run_lvs and constraint_list
+    "/api/state": "design_status",    # with run_drc, run_lvs, constraint_list and design_history
     "/schematic.svg": "schematic_export",
     "/img": "render",
 }
@@ -51,7 +51,10 @@ def test_every_control_on_the_page_calls_an_existing_tool(pdk, tmp_path):
     # the whole flow is on the page as first-class controls, not only in the generic tool form
     flow = {"synthesize", "schematic_import", "layout_import", "schematic_new", "schematic_edit", "auto_place",
             "add_power_straps", "auto_route", "run_drc", "run_lvs", "spice_netlist", "simulate_logic", "simulate",
-            "constraint_add", "constraint_remove", "layout_add_shapes", "layout_place", "export_layout"}
+            "constraint_add", "constraint_remove", "layout_add_shapes", "layout_place", "export_layout",
+            # editing and saving (the owner asked for undo/redo, clickable shapes, explicit saving)
+            "undo", "redo", "design_save", "design_save_as", "design_revert", "layout_move", "layout_modify",
+            "layout_delete"}
     assert flow <= used, sorted(flow - used)
 
 

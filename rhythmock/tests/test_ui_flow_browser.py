@@ -15,6 +15,14 @@ from rhythmock.api import Session
 pw = pytest.importorskip("playwright.sync_api")
 from test_ui_browser import _browser  # noqa: E402
 
+@pytest.fixture(autouse=True)
+def _no_rule_deck(monkeypatch):
+    # This file is about the web UI, not the rule deck. The page re-checks DRC after
+    # every edit; without the deck those checks need no KLayout application and no
+    # recorded verdicts (rhythmock/deck.py, "recorded results").
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")
+
+
 MUX = "module mux2(input a, input b, input s, output y);\n  assign y = s ? b : a;\nendmodule\n"
 
 

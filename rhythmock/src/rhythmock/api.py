@@ -5,6 +5,13 @@ A workspace directory holds one folder per design:
     <workspace>/<design>/schematic.json   schematic cellview
     <workspace>/<design>/layout.json      layout cellview (objects + constraints)
     <workspace>/<design>/*.gds|*.png|...  exports
+    <workspace>/<design>/history/         undo/redo steps and saved versions (history.py)
+
+The two JSON files are the design's working copy: every change is written to them
+at once, so that several front ends (web UI, MCP server, CLI) can share a design.
+Every change is also recorded as a step for undo/redo. Saving is explicit:
+design_save records a numbered version; the working copy has unsaved changes
+whenever it differs from the last saved version.
 """
 from __future__ import annotations
 
@@ -13,6 +20,7 @@ import json
 import math
 import os
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -20,6 +28,7 @@ from . import drc as _drc
 from . import lvs as _lvs
 from . import place as _place
 from . import route as _route
+from .history import History, HistoryError
 from .layout import ORIENTS, Layout, LayoutError
 from .pdk import Pdk
 from .render import render_png
@@ -120,16 +129,118 @@ class Session:
         l.constraints_frozen = self.freeze
         return l
 
-    def _save(self, design: str):
+    def _save(self, design: str, what: str | None = None):
+        """Write the working copy and record the change as an undo step. `what` names the
+        step; by default it is the name of the outermost public Session method on the call
+        stack, which is the tool that was called (synthesize, not its helper)."""
+        if not what:
+            f, what = sys._getframe(1), "edit"
+            while f is not None:
+                if f.f_locals.get("self") is self and not f.f_code.co_name.startswith("_"):
+                    what = f.f_code.co_name
+                f = f.f_back
+        h = History(self._dir(design))
+        try:
+            h.before_change()
+        except HistoryError as e:
+            raise ApiError(str(e)) from e
         if design in self._sch:
             self._write(design, "schematic", self._sch[design].to_json())
         if design in self._lay:
             self._write(design, "layout", self._lay[design].to_json())
+        try:
+            h.record(self.role, what)
+        except HistoryError as e:
+            raise ApiError(str(e)) from e
+
+    def _forget(self, design: str):
+        """Drop the cached cellviews, so the next call reads the files again."""
+        self._sch.pop(design, None)
+        self._lay.pop(design, None)
+        self._mtime.pop((design, "schematic"), None)
+        self._mtime.pop((design, "layout"), None)
+
+    def _existing(self, design: str) -> History:
+        d = self._dir(design)
+        if not ((d / "schematic.json").exists() or (d / "layout.json").exists() or (d / "history").exists()):
+            raise ApiError(f"unknown design '{design}'. Existing designs: {self.list_designs()['designs']}")
+        return History(d)
 
     def revision(self, design: str) -> str:
         d = self.ws / design
         return "-".join(str((d / n).stat().st_mtime_ns) if (d / n).exists() else "0"
-                        for n in ("schematic.json", "layout.json"))
+                        for n in ("schematic.json", "layout.json", "history/index.json"))
+
+    # ------------------------------------------------ history and saving
+    def _history_brief(self, h: History) -> dict:
+        s = h.summary(limit=1)
+        return {k: s[k] for k in ("unsaved_changes", "changes_since_save", "last_saved", "can_undo", "can_redo")} | {
+            "next_undo": s["undo"][0] if s["undo"] else None, "next_redo": s["redo"][0] if s["redo"] else None}
+
+    def undo(self, design: str, steps: int = 1) -> dict:
+        h = self._existing(design)
+        try:
+            moved = h.undo(self.role, max(1, int(steps)))
+        except HistoryError as e:
+            raise ApiError(str(e)) from e
+        self._forget(design)
+        out = {"undone": moved, **self._history_brief(h)}
+        if not moved:
+            out["note"] = "nothing to undo"
+        return out
+
+    def redo(self, design: str, steps: int = 1) -> dict:
+        h = self._existing(design)
+        try:
+            moved = h.redo(self.role, max(1, int(steps)))
+        except HistoryError as e:
+            raise ApiError(str(e)) from e
+        self._forget(design)
+        out = {"redone": moved, **self._history_brief(h)}
+        if not moved:
+            out["note"] = "nothing to redo"
+        return out
+
+    def design_history(self, design: str, limit: int = 10) -> dict:
+        h = self._existing(design)
+        return {"design": design, **h.summary(limit)}
+
+    def design_save(self, design: str, label: str = "") -> dict:
+        h = self._existing(design)
+        try:
+            v = h.save(self.role, label)
+        except HistoryError as e:
+            raise ApiError(str(e)) from e
+        return {"saved": v, **self._history_brief(h)}
+
+    def design_revert(self, design: str, version: int | None = None) -> dict:
+        h = self._existing(design)
+        try:
+            state, entry = h.saved_state(version)
+            h.before_change()
+            h.write_state(state)
+            h.record(self.role, f"design_revert to version {entry['version']}")
+        except HistoryError as e:
+            raise ApiError(str(e)) from e
+        self._forget(design)
+        return {"reverted_to": {k: entry[k] for k in ("version", "label", "by", "time")}, **self._history_brief(h)}
+
+    def design_save_as(self, design: str, new_design: str, label: str = "") -> dict:
+        h = self._existing(design)
+        d = self._dir(new_design)
+        if (d / "schematic.json").exists() or (d / "layout.json").exists():
+            raise ApiError(f"design '{new_design}' already exists; choose another name")
+        state = h.read_state()
+        if state.get("layout") is not None:
+            state["layout"] = {**state["layout"], "name": new_design}
+        n = History(d)
+        try:
+            n.write_state(state)
+            n.record(self.role, f"design_save_as from {design}")
+            v = n.save(self.role, label or f"copy of {design}")
+        except HistoryError as e:
+            raise ApiError(str(e)) from e
+        return {"design": new_design, "copied_from": design, "saved": v}
 
     def list_designs(self) -> dict:
         out = []
@@ -472,12 +583,9 @@ class Session:
                 raise ApiError(f"shape type must be rect|polygon|path|via|label|inst, got {t!r}")
             s.pop("id", None)
             norm.append(s)
-        n_before = len(l._undo)
         try:
-            res = l.add_many(norm)
+            res = l.add_many(norm)                      # all or nothing
         except (LayoutError, KeyError, TypeError, ValueError) as e:
-            if len(l._undo) > n_before:
-                l.undo()
             raise ApiError(f"nothing added - {type(e).__name__}: {e}") from e
         self._save(design)
         out, hints = {"added": res}, []
@@ -521,10 +629,14 @@ class Session:
         self._save(design)
         return res
 
-    def layout_undo(self, design: str) -> dict:
-        ok = self.lay(design).undo()
+    def layout_move(self, design: str, ids: list[str], dx: float, dy: float) -> dict:
+        l = self.lay(design)
+        try:
+            res = l.move(list(ids), dx, dy)
+        except (LayoutError, KeyError, TypeError, ValueError) as e:
+            raise ApiError(str(e)) from e
         self._save(design)
-        return {"undone": ok}
+        return res
 
     def layout_clear(self, design: str, scope: str = "routing") -> dict:
         """scope: routing (drawn shapes, vias, labels) | all (also instances)"""
@@ -759,7 +871,7 @@ class Session:
         (mcp = agents, ui = a person at the web page, any = both)."""
         st = self.design_status(design)
         recs = [r for r in self._activity(design) if source == "any" or r.get("source") == source]
-        edits = {"layout_add_shapes", "layout_place", "layout_modify", "layout_delete", "layout_clear", "layout_undo"}
+        edits = {"layout_add_shapes", "layout_place", "layout_modify", "layout_move", "layout_delete", "layout_clear"}
         helpers = {"auto_place", "auto_route", "add_power_straps"}
         checks = {"run_drc", "run_lvs", "design_status", "simulate", "simulate_logic"}
         count = lambda names: sum(r["tool"] in names for r in recs)
@@ -771,7 +883,7 @@ class Session:
                 "unplaced_instances": len(st.get("unplaced_instances", [])),
                 "calls": {"source": source, "total": len(recs), "errors": sum(not r["ok"] for r in recs),
                           "edits": count(edits), "checks": count(checks), "helpers": count(helpers),
-                          "undo": count({"layout_undo"}),
+                          "undo": count({"undo"}), "redo": count({"redo"}),
                           "wall_time_s": round(recs[-1]["ts"] - recs[0]["ts"], 1) if len(recs) > 1 else 0.0,
                           "tool_time_s": round(sum(r.get("ms", 0) for r in recs) / 1000, 1)}}
 

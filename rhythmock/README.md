@@ -26,7 +26,7 @@ With [pixi](https://pixi.sh) (the supported way; see `../README.md`, "What
 you need"):
 
     pixi run test              # first time: installs Python, the packages, ngspice and the test browser
-                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 119 tests
+                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 131 tests
 
 In this README, commands are written bare (`rhythmock ...`); prefix them with
 `pixi run`, or run `pixi shell` once to get a shell where they work as
@@ -91,6 +91,20 @@ stderr; a UI on the same workspace shows the agent's work either way.
 `--ui-port N` picks another port, `--ui-port 0` turns it off.
 
 ![web UI](docs/ui.png)
+
+**Editing and saving.** Click a shape, via, label or cell on the picture to
+select it (click the same spot again for the next object underneath); its
+fields appear under "Selected object" and can be changed. Drag it to move it,
+drag a corner of a rectangle to resize it; arrow keys nudge it (Shift: ten
+steps), Delete removes it. Dragging on an empty part of the picture marks a
+region to draw into. Every edit is written to the design at once (that is how
+the page and an agent share it) and is one step in its history: **Undo** /
+**Redo** in the header (Ctrl+Z, Ctrl+Y) go through those steps, whoever made
+them; the "History and saved versions" panel lists them. **Save** (Ctrl+S)
+keeps the design as a numbered version; the header says "saved" or how many
+changes there are since the last save; **Revert** goes back to it and **Save
+as** copies the design under a new name. An agent can undo only its own
+changes. The history lives in `workspace/<design>/history/`.
 
 The page can do everything the MCP server can, step by step from an empty
 workspace: **1 · New design** (Verilog typed in or from a file, a netlist, a
@@ -261,7 +275,8 @@ Tools (all coordinates in microns):
 |---|---|
 | PDK | `pdk_info`, `pdk_rules`, `pdk_via_defs`, `pdk_list_cells`, `pdk_cell_info` |
 | schematic | `synthesize`, `schematic_import`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
-| layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_delete`, `layout_undo`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
+| layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_move`, `layout_delete`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
+| history and saving | `undo`, `redo` (shared with the web UI; an agent undoes only its own changes), `design_history`, `design_save`, `design_revert`, `design_save_as` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
 | simulation | `spice_netlist`, `simulate`, `simulate_logic` |

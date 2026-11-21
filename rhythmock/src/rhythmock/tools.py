@@ -193,9 +193,49 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.layout_modify(design, id, changes)
 
     @tool
-    def layout_undo(design: str) -> dict:
-        """Undo the last layout edit (up to 50 steps)."""
-        return S.layout_undo(design)
+    def layout_move(design: str, ids: list[str], dx: float, dy: float) -> dict:
+        """Move objects (any type: shapes, vias, labels, instances) by dx, dy microns, as
+        one step; all or none. Objects in a locked region cannot move, and nothing moves
+        if one object would land in a locked or enforced keep-out region."""
+        return S.layout_move(design, ids, dx, dy)
+
+    @tool
+    def undo(design: str, steps: int = 1) -> dict:
+        """Undo the last change to a design (layout, schematic or region constraints),
+        `steps` times. The history is shared with the web UI and kept on disk. An agent can
+        undo only its own changes: if the last change was made by the owner, this fails and
+        says so. The result names what was undone and what could be undone next."""
+        return S.undo(design, steps)
+
+    @tool
+    def redo(design: str, steps: int = 1) -> dict:
+        """Redo what undo took back, `steps` times. Any new change ends what can be redone."""
+        return S.redo(design, steps)
+
+    @tool
+    def design_history(design: str, limit: int = 10) -> dict:
+        """Undo/redo steps (who made each change, with which tool, when) and saved versions.
+        `unsaved_changes` says whether the design differs from its last saved version."""
+        return S.design_history(design, limit)
+
+    @tool
+    def design_save(design: str, label: str = "") -> dict:
+        """Save the design as a new numbered version, with an optional label. Edits are
+        written to the design's files at once (that is how the web UI and agents share a
+        design), but only saved versions are kept as points to return to."""
+        return S.design_save(design, label)
+
+    @tool
+    def design_revert(design: str, version: int | None = None) -> dict:
+        """Bring back a saved version (default: the last one), discarding the changes made
+        since. The revert is itself a step, so undo takes it back."""
+        return S.design_revert(design, version)
+
+    @tool
+    def design_save_as(design: str, new_design: str, label: str = "") -> dict:
+        """Copy the design, as it is now, to a new design name and save it there as version 1.
+        The original is not changed. Fails if the new name is taken."""
+        return S.design_save_as(design, new_design, label)
 
     @tool
     def layout_clear(design: str, scope: str = "routing") -> dict:
