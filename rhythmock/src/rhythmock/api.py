@@ -63,6 +63,10 @@ class Session:
     def _dir(self, design: str) -> Path:
         if not design or not re.fullmatch(r"[\w\-.\[\]]+", design) or ".." in design:
             raise ApiError(f"bad design name '{design}' (use letters, digits, _ - .)")
+        from .workspaces import RESERVED
+        if design in RESERVED:
+            raise ApiError(f"'{design}' is the name of a workspace folder ({', '.join(sorted(RESERVED))}); "
+                           "choose another design name")
         d = self.ws / design
         d.mkdir(parents=True, exist_ok=True)
         return d

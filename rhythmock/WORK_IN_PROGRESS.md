@@ -38,7 +38,7 @@ the full log of a run.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] Workspaces, inputs and snapshots (`workspaces.py`, CLI, server `-w`), with tests.
+1. [x] Workspaces, inputs and snapshots (`workspaces.py`, CLI, server `-w`), with tests.
 2. [ ] Agent init/show/prompt into `runs/`, report = full log, summary rename,
        SPICE results kept with the design, with tests.
 3. [ ] Docs, version 0.18.0, full test suite, PR.
@@ -50,6 +50,8 @@ started, whatever files you find; run `git status` and `pixi run test` first.
 ## Log
 
 (newest first)
+
+- Step 1: workspaces, inputs, snapshots (this commit).
 
 ## Template
 
