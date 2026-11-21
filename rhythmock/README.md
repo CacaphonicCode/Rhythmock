@@ -261,7 +261,8 @@ Tools (all coordinates in microns):
 |---|---|
 | PDK | `pdk_info`, `pdk_rules`, `pdk_via_defs`, `pdk_list_cells`, `pdk_cell_info` |
 | schematic | `synthesize`, `schematic_import`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
-| layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_delete`, `layout_undo`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
+| layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_move`, `layout_delete`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
+| history and saving | `undo`, `redo` (shared with the web UI; an agent undoes only its own changes), `design_history`, `design_save`, `design_revert`, `design_save_as` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
 | simulation | `spice_netlist`, `simulate`, `simulate_logic` |

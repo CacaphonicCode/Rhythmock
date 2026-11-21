@@ -83,8 +83,10 @@ def setup(S: Session, ref: str, design: str | None = None) -> dict:
         S.allow_auto = allow
     lay = S.lay(design)
     lay.constraints_frozen = True                                # the agent cannot edit the obstacles
-    lay._undo.clear()
     S._save(design)
+    # the starting point, as a saved version: the owner can always return to it, and the
+    # setup steps are the owner's, so the agent cannot undo them
+    S.design_save(design, "task start")
     s = S.sch(design)
     text = (f"# Task: {task.get('title', task['name'])}\n\nDesign name: `{design}`\n\n{task['goal']}\n\n"
             + RULES.format(design=design, lvs_level="transistor" if s.devices else "cell"))

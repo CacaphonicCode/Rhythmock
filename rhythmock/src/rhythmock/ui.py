@@ -261,7 +261,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <button onclick="call('add_power_straps',{})">Power straps</button>
   <button onclick="call('auto_route',{rip_up:$('ripup').checked})">Auto route</button><label><input type="checkbox" id="ripup" checked> rip up old routing</label></div>
  <h3>Actions</h3>
- <div class="row"><button onclick="call('layout_undo',{})">Undo (edits made here)</button>
+ <div class="row"><button id="bundo" onclick="call('undo',{})">Undo</button><button id="bredo" onclick="call('redo',{})">Redo</button>
   <button onclick="if(confirm('Remove all drawn shapes, vias and labels?'))call('layout_clear',{scope:'routing'})">Clear routing</button>
   </div>
  </div>

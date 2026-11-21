@@ -124,11 +124,14 @@ def test_frozen_constraints(pdk):
         l.add_constraint("keepout", [2, 2, 3, 3])
 
 
-def test_undo_and_json_roundtrip(pdk):
+def test_checkpoint_and_json_roundtrip(pdk):
+    # (undo/redo of whole designs is the history on disk: tests/test_history.py)
     l = Layout(pdk)
     l.add({"type": "rect", "layer": "metal1", "bbox": [0, 0, 1, 0.1]})
+    cp = l.checkpoint()
     l.add({"type": "rect", "layer": "metal1", "bbox": [0, 1, 1, 1.1]})
-    assert l.undo() and len(l.objects) == 1
+    l.restore(cp)
+    assert len(l.objects) == 1
     l.add_constraint("locked", [0, 0, 1, 1])
     l2 = Layout.from_json(pdk, l.to_json())
     assert l2.objects == l.objects and l2.constraints == l.constraints and run_drc(l2)["clean"]

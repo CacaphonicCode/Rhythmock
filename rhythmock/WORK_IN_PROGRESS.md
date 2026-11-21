@@ -37,7 +37,7 @@ Their wording left the design of (3) to us.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `history.py` + `Session`: shared undo/redo, saved versions; tools
+1. [x] `history.py` + `Session`: shared undo/redo, saved versions; tools
        `undo`, `redo`, `design_history`, `design_save`, `design_save_as`,
        `design_revert`, `layout_move`; `layout_undo` removed; tests.
 2. [ ] UI: save bar (state, Save, Save as, Revert, versions), Undo/Redo
@@ -58,6 +58,8 @@ first.
 ## Log
 
 (newest first; one line per step with the commit that contains it)
+
+* Step 1: shared undo/redo, saved versions, new tools (the commit "Undo, redo and saved versions ...").
 
 ## Template
 

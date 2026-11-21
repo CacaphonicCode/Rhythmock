@@ -180,7 +180,6 @@ def match_instance_names(layout: Layout, sch: Schematic) -> dict:
             for lid, name in zip(sorted(lids), sorted(names)):
                 mapping[lid] = name
     if mapping:
-        layout._snapshot()
         taken = set(mapping.values())
         for o in layout.instances():         # move unmatched names out of the way first
             if o["id"] not in mapping and o["name"] in taken:

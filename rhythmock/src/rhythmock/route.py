@@ -432,7 +432,6 @@ def auto_route(layout: Layout, sch: Schematic, nets: list[str] | None = None, ri
     objs, routed, route_failed = best
     failed = {**access_failed, **route_failed}
     skipped = 0
-    layout._snapshot()
     for o in objs:
         try:
             layout.add(o, _batch=True)

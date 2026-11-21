@@ -72,7 +72,7 @@ def test_f4_adding_a_via_reports_pads_and_a_hint(S):
     r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3}])
     assert r["added"][0]["pads"]["metal2"] == [0.4325, 0.2325, 0.4975, 0.3675]
     assert len(r["hints"]) == 1 and "minWidth(metal2) = 0.07" in r["hints"][0]
-    S.layout_undo("d")
+    S.undo("d")
     r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3, "enc2": [0.0025, 0.035]}])
     assert "hints" not in r                                       # the enclosure from the hint silences it
 
@@ -85,7 +85,7 @@ def test_f4_the_suggested_enclosure_is_clean_for_tech_file_and_deck(S):
     assert d["summary"].get("minWidth(metal2)") and d["n_by_source"] == {"techfile": d["n_violations"] - d["decks"][0]["n_violations"],
                                                                         "deck": d["decks"][0]["n_violations"]}
     assert "two independent checks" in d["note"]                  # F5: the double count is explained
-    S.layout_undo("d")
+    S.undo("d")
     r = S.layout_add_shapes("d", [{"type": "via", "viadef": "M2_M1", "x": 0.465, "y": 0.3, "enc2": [0.0025, 0.035]}])
     assert "hints" not in r                                       # the enclosure from the hint ...
     d = S.run_drc("d")

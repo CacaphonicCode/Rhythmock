@@ -46,7 +46,6 @@ class Layout:
         self._next = 1
         self._rev = 0
         self._cache: dict = {}
-        self._undo: list[str] = []
         self.constraints_frozen = False     # set by the harness to stop agents editing constraints
 
     # ------------------------------------------------------------ helpers
@@ -60,17 +59,15 @@ class Layout:
         self._rev += 1
         self._cache.clear()
 
-    def _snapshot(self):
-        self._undo.append(json.dumps({"o": self.objects, "n": self._next}))
-        del self._undo[:-50]
+    # Undo/redo is the design's history on disk (history.py, Session._save). These two only let
+    # one call roll back its own half-done work, e.g. a batch of shapes where one is invalid.
+    def checkpoint(self) -> str:
+        return json.dumps({"o": self.objects, "n": self._next})
 
-    def undo(self) -> bool:
-        if not self._undo:
-            return False
-        s = json.loads(self._undo.pop())
+    def restore(self, cp: str):
+        s = json.loads(cp)
         self.objects, self._next = s["o"], s["n"]
         self._touch()
-        return True
 
     def trans(self, inst: dict) -> kdb.Trans:
         rot, mir = ORIENTS[inst.get("orient", "R0")]
@@ -238,8 +235,6 @@ class Layout:
         o["id"] = f"{prefix}{self._next}"
         self._validate(o)
         warnings = self._guard([o])
-        if not _batch:
-            self._snapshot()
         self._next += 1
         self.objects[o["id"]] = o
         self._touch()
@@ -249,8 +244,13 @@ class Layout:
         return res
 
     def add_many(self, objs: list[dict]) -> list[dict]:
-        self._snapshot()
-        return [self.add(o, _batch=True) for o in objs]
+        """All or nothing: if one object is refused, none is added."""
+        cp = self.checkpoint()
+        try:
+            return [self.add(o, _batch=True) for o in objs]
+        except Exception:
+            self.restore(cp)
+            raise
 
     def delete(self, ids: list[str]) -> int:
         objs = [self.objects[i] for i in ids if i in self.objects]
@@ -260,7 +260,6 @@ class Layout:
         for o in objs:
             if any(h["kind"] == "locked" for h in self._constraint_hits(o, ("locked",))):
                 raise LayoutError(f"edit rejected: object {o['id']} lies in a locked region")
-        self._snapshot()
         for o in objs:
             del self.objects[o["id"]]
         self._touch()
@@ -275,10 +274,34 @@ class Layout:
         if any(h["kind"] == "locked" for h in self._constraint_hits(old, ("locked",))):
             raise LayoutError(f"edit rejected: object {oid} lies in a locked region")
         warnings = self._guard([new])
-        self._snapshot()
         self.objects[oid] = new
         self._touch()
         res = {"id": oid, "bbox": self.object_bbox(new)}
+        if warnings:
+            res["constraint_warnings"] = warnings
+        return res
+
+    def move(self, ids: list[str], dx: float, dy: float) -> dict:
+        """Shift objects by (dx, dy) microns, all or none. Objects in a locked region stay,
+        and so does everything if one would land in a locked or enforced keep-out region."""
+        missing = [i for i in ids if i not in self.objects]
+        if missing:
+            raise LayoutError(f"no such object id(s): {missing}")
+        if not ids:
+            raise LayoutError("no object ids given")
+        olds = [self.objects[i] for i in dict.fromkeys(ids)]
+        for o in olds:
+            if any(h["kind"] == "locked" for h in self._constraint_hits(o, ("locked",))):
+                raise LayoutError(f"edit rejected: object {o['id']} lies in a locked region")
+        news = [_shifted(o, float(dx), float(dy)) for o in olds]
+        for n in news:
+            self._validate(n)
+        warnings = self._guard(news)
+        for n in news:
+            self.objects[n["id"]] = n
+        self._touch()
+        res = {"moved": [n["id"] for n in news], "dx": dx, "dy": dy,
+               "bbox": {n["id"]: self.object_bbox(n) for n in news}}
         if warnings:
             res["constraint_warnings"] = warnings
         return res
@@ -512,3 +535,17 @@ def _pts_to_region(pts) -> kdb.Region:
     for poly in pts:
         r.insert(kdb.Polygon([kdb.Point(x, y) for x, y in poly]))
     return r.merged()
+
+
+def _shifted(o: dict, dx: float, dy: float) -> dict:
+    """A copy of a layout object moved by (dx, dy)."""
+    r = lambda v: round(v, 6)
+    n = dict(o)
+    if o["type"] == "rect":
+        x1, y1, x2, y2 = o["bbox"]
+        n["bbox"] = [r(x1 + dx), r(y1 + dy), r(x2 + dx), r(y2 + dy)]
+    elif o["type"] in ("polygon", "path"):
+        n["points"] = [[r(x + dx), r(y + dy)] for x, y in o["points"]]
+    else:                                               # inst, via, label: an origin point
+        n["x"], n["y"] = r(o["x"] + dx), r(o["y"] + dy)
+    return n

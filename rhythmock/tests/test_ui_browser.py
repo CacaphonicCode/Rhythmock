@@ -160,7 +160,7 @@ def test_ui_in_a_real_browser(ui, tmp_path):
         page.wait_for_function("document.getElementById('tout').innerText.startsWith('error')")
 
         # --- undo button, then an edit made by the agent shows up by itself
-        page.click("text=Undo (edits made here)")
+        page.click("#bundo")
         page.wait_for_function("!document.getElementById('status').innerText.includes('2 rect')")
         assert n_rect() == 0
         agent.layout_add_shapes("m", [{"type": "rect", "layer": "metal4", "bbox": [5, 5, 6, 5.2]}])

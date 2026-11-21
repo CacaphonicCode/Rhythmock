@@ -49,7 +49,9 @@ transistor is poly crossing active; its width is the active dimension along
 the gate, its length the poly width. `design_status` then judges LVS at
 transistor level, including W and L.
 
-`layout_undo` reverts the last edit; `layout_query` lists objects by region,
+`undo` takes back your last change (`redo` restores it; you can only undo
+your own changes, not the owner's); `layout_move` shifts objects as one step;
+`layout_query` lists objects by region,
 layer, type or net tag. The `net` field on shapes is only a note for you:
 connectivity always comes from the geometry.
 
