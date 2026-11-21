@@ -16,7 +16,7 @@ found by looking (supply pins, routing layers, device layers, ...).
 
 **Plan** (each step is its own commit):
 
-1. [ ] `kitlayout.py`: the labeled folders and how files are found in them
+1. [x] `kitlayout.py`: the labeled folders and how files are found in them
    (technology LEF first by content; ambiguity is an error naming the files
    and the pdk.toml key that settles it). `Pdk` loads from the folders;
    explicit `[files]`, `[spice].models` and `[[drc.decks]]` still win (the

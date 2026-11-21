@@ -1,5 +1,6 @@
 """Kits as folders of ProcessDesignKit/ (kits.py), and the kit each workspace uses."""
 import json
+from pathlib import Path
 import shutil
 import subprocess
 
@@ -59,11 +60,11 @@ def test_the_kits_are_listed_and_named_by_their_folder(kits, capsys):
     ks = {k["name"]: k for k in K.list_kits()}
     assert set(ks) == {"freepdk45", "half", "mini"}
     assert ks["freepdk45"]["ready"] and ks["freepdk45"]["default"]
-    assert not ks["half"]["ready"] and "pdk.toml" in ks["half"]["problem"]
+    assert not ks["half"]["ready"] and "not a kit" in ks["half"]["problem"]
     assert K.resolve("mini") == kits / "mini" and K.label(K.resolve("mini")) == "mini"
     with pytest.raises(K.KitError, match="kits there: freepdk45, half, mini"):
         K.resolve("nope")
-    with pytest.raises(K.KitError, match="no pdk.toml yet"):
+    with pytest.raises(K.KitError, match="not a kit"):
         K.resolve("half")
     code, out = run(capsys, "pdk", "list")
     assert code == 0 and "freepdk45" in out and "(default)" in out and "not ready" in out
@@ -89,7 +90,7 @@ def test_each_workspace_keeps_the_kit_it_was_made_with(kits, capsys):
     assert "(this workspace)" in out.split("mini", 1)[1].splitlines()[0]
     # switching is allowed while there are no designs
     code, out = run(capsys, "-w", "A", "pdk", "use", "half")
-    assert code == 2 and "no pdk.toml" in out
+    assert code == 2 and "not a kit" in out
     code, out = run(capsys, "-w", "A", "pdk", "use", "freepdk45")
     assert code == 0 and "now uses the kit freepdk45 (was mini)" in out
     assert run(capsys, "-w", "A", "flow", "examples/counter4.v", "--top", "counter4", "--stop-after", "place")[0] == 0
@@ -155,40 +156,47 @@ def test_no_core_file_names_the_real_kit():
     assert not found, "the real kit is named in core files: " + ", ".join(found[:20])
 
 
-def test_a_new_kit_gets_labeled_folders_and_scan_fills_its_pdk_toml(kits, capsys):
-    import tomllib
+def test_a_kit_is_its_folders_files_are_used_where_they_are_put(kits, capsys):
+    from rhythmock.pdk import Pdk, PdkError
     code, out = run(capsys, "pdk", "new", "Fresh")
     k = kits / "Fresh"
-    assert code == 0 and k.is_dir()
+    assert code == 0 and "nothing to register" in out
     for folder in ("technology", "design_rules", "cell_library", "device_models", "reference"):
         assert "Put here:" in (k / folder / "README.md").read_text()
-    assert "pdk scan Fresh" in (k / "README.md").read_text()
-    assert tomllib.loads((k / "pdk.toml").read_text())["files"]["techfile"] == ""
+    assert "[files]" not in (k / "pdk.toml").read_text()                    # settings only
     assert run(capsys, "pdk", "new", "Fresh")[0] == 2                         # never over an existing kit
     code, out = run(capsys, "pdk", "list")
-    assert "pdk scan Fresh" in out.split("Fresh", 1)[1].splitlines()[0]
-    # the owner drops the kit's files into the folders (here: the free kit's)
-    free = ROOT_KITS / "freepdk45"
-    for f, folder in [("FreePDK45.tf", "technology"), ("layers.map", "technology"),
-                      ("NangateOpenCellLibrary.macro.lef", "cell_library"),
-                      ("NangateOpenCellLibrary.tech.lef", "cell_library"),
-                      ("NangateOpenCellLibrary.gds", "cell_library"), ("NangateOpenCellLibrary.cdl", "cell_library"),
-                      ("NangateOpenCellLibrary_typical.lib", "cell_library"), ("FreePDK45.lydrc", "design_rules")]:
-        shutil.copy(free / f, k / folder / f)
-    shutil.copy(free / "models" / "NMOS_VTL.inc", k / "device_models")
+    assert "technology/" in out.split("Fresh", 1)[1].splitlines()[0]          # says what is missing
+    # the owner copies the kit's files into its folders (here: the free kit's); that is all
+    free = Pdk(ROOT_KITS / "freepdk45")
+    for f, folder in [(free.cfg["files"]["techfile"], "technology"), (free.cfg["files"]["layermap"], "technology"),
+                      *[(x, "cell_library") for x in free.cfg["files"]["lef"] + free.cfg["files"]["gds"]
+                        + free.cfg["files"]["cdl"] + [free.cfg["files"]["liberty"]]],
+                      *[(d["file"], "design_rules") for d in free.cfg["drc"]["decks"]],
+                      *[(m, "device_models") for m in free.cfg["spice"]["models"]]]:
+        shutil.copy(free.dir / f, k / folder / Path(f).name)
     (k / "design_rules" / "signoff.svrf").write_text("not read\n")
-    code, out = run(capsys, "pdk", "scan", "Fresh", "--json")
-    r = json.loads(out)
-    assert code == 0 and r["filled"]["techfile"] == "technology/FreePDK45.tf"
-    assert r["filled"]["lef"][0].endswith("tech.lef")                         # the technology LEF first
-    assert r["decks_added"] == ["design_rules/FreePDK45.lydrc"]
-    assert r["kept_for_reference"] == ["design_rules/signoff.svrf"]
-    cfg = tomllib.loads((k / "pdk.toml").read_text())
-    assert cfg["spice"]["models"] == ["device_models/NMOS_VTL.inc"] and cfg["drc"]["decks"][0]["engine"] == "klayout"
-    assert json.loads(run(capsys, "pdk", "scan", "Fresh", "--json")[1])["filled"] == {}   # nothing twice
-    # what scan cannot choose, it leaves to the owner
-    shutil.copy(free / "FreePDK45.tf", k / "technology" / "Other.tf")
-    (k / "pdk.toml").write_text((k / "pdk.toml").read_text().replace('techfile = "technology/FreePDK45.tf"',
-                                                                      'techfile = ""'))
-    r = json.loads(run(capsys, "pdk", "scan", "Fresh", "--json")[1])
-    assert "techfile" in r["choose_by_hand"] and "techfile" not in r["filled"]
+    p = Pdk(k)
+    assert p.cfg["files"]["techfile"] == "technology/FreePDK45.tf"
+    assert p.cfg["files"]["lef"][0].endswith("tech.lef")                      # the technology LEF first
+    assert [d["file"] for d in p.cfg["drc"]["decks"]] == ["design_rules/FreePDK45.lydrc"]
+    assert p.cfg["spice"]["models"] == ["device_models/NMOS_VTL.inc", "device_models/PMOS_VTL.inc"]
+    assert len(p.lef.macros) > 100 and p.liberty.name.endswith(".lib")
+    assert p.found["reference_decks"] == ["design_rules/signoff.svrf"]
+    code, out = run(capsys, "pdk", "list")
+    assert "not ready" not in out.split("Fresh", 1)[1].splitlines()[0]
+    # the kit works in a workspace with no further step
+    assert run(capsys, "workspace", "new", "OnFresh", "--pdk", "Fresh")[0] == 0
+    code, out = run(capsys, "-w", "OnFresh", "info")
+    assert code == 0 and "Fresh" in out
+    # a choice the folders leave open is an error that says how to settle it
+    shutil.copy(k / "technology" / "FreePDK45.tf", k / "technology" / "Other.tf")
+    with pytest.raises(PdkError, match=r'2 files could be the techfile.*\[files\] techfile'):
+        Pdk(k)
+    (k / "pdk.toml").write_text((k / "pdk.toml").read_text()
+                                + '\n[files]\ntechfile = "technology/FreePDK45.tf"\n')
+    assert Pdk(k).cfg["files"]["techfile"] == "technology/FreePDK45.tf"      # pdk.toml settles it
+    # and pdk.toml itself is optional
+    (k / "pdk.toml").unlink()
+    (k / "technology" / "Other.tf").unlink()
+    assert Pdk(k).name == "Fresh"

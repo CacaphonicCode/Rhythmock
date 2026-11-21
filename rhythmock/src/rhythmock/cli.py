@@ -15,7 +15,7 @@
     rhythmock tool --list                                   # every tool an agent has; run one with:
     rhythmock -w NAME tool run_drc design=inv               # tool NAME key=value ... (results as JSON)
     rhythmock pdk list                                      # the kits: folders in USER-DATA/ProcessDesignKit/
-    rhythmock pdk new NAME  |  pdk scan NAME                # a new kit with labeled folders; fill pdk.toml from them
+    rhythmock pdk new NAME                                  # a new kit: its labeled folders (the kit is stored in them)
     rhythmock -w NAME pdk show | pdk use KIT                # a workspace's kit (use: only while it has no designs)
     rhythmock workspace new NAME [--pdk KIT] [--from OTHER]  |  workspace list  |  workspace show [NAME]  |  workspace delete NAME --yes
     rhythmock -w NAME <command>                             # work in a named workspace (= workspace load NAME <command>)
@@ -155,21 +155,9 @@ def _pdk_command(a, W, show, chosen):
         if not a.kit:
             raise K.KitError("give the new kit a name: rhythmock pdk new NAME")
         r = K.new(a.kit)
-        out(r, f"kit {r['kit']}: {r['path']}\n  put its files in the labeled folders: "
-            + ", ".join(f"{f}/" for f in r["folders"]) + f"\n  then: rhythmock pdk scan {r['kit']}")
-        return 0
-    if a.action == "scan":
-        if not a.kit:
-            raise K.KitError("which kit? rhythmock pdk scan NAME")
-        r = K.scan(a.kit)
-        lines = [f"kit {r['kit']}: {r['pdk_toml']}"]
-        lines += [f"  {k:<9} = {v}" for k, v in r["filled"].items()] or ["  nothing new to fill in"]
-        lines += [f"  rule deck added: {d} (check its input_var / report_var)" for d in r["decks_added"]]
-        lines += [f"  choose by hand in pdk.toml: {k} from {', '.join(v)}" for k, v in r["choose_by_hand"].items()]
-        if r["kept_for_reference"]:
-            lines.append("  kept for reference, not run: " + ", ".join(r["kept_for_reference"]))
-        lines.append(f"  next: {r['next']}")
-        out(r, "\n".join(lines))
+        out(r, f"kit {r['kit']}: {r['path']}\n  put its files in its folders: "
+            + ", ".join(f"{f}/" for f in r["folders"]) + "\n  (rhythmock reads them from there; nothing to register)"
+            + f"\n  then: rhythmock --pdk {r['kit']} doctor")
         return 0
     if not (Path(a.workspace) / W.META).exists() and not chosen:
         raise K.KitError("which workspace? rhythmock -w NAME pdk " + a.action)
@@ -334,11 +322,11 @@ def main(argv: list[str] | None = None):
     wsp.add_argument("--pdk", dest="kit", help="new: the kit it uses (rhythmock pdk list; default freepdk45)")
     wsp.add_argument("--yes", action="store_true", help="delete: really delete it, with its runs and snapshots")
     wsp.add_argument("--json", action="store_true")
-    kp = sub.add_parser("pdk", help="kits (folders in USER-DATA/ProcessDesignKit/): list | new NAME | scan NAME "
+    kp = sub.add_parser("pdk", help="kits (folders in USER-DATA/ProcessDesignKit/): list | new NAME "
                                     "| show | use KIT (a workspace's kit; use only while it has no designs)")
-    kp.add_argument("action", choices=["list", "new", "scan", "show", "use"])
-    kp.add_argument("kit", nargs="?", help="new/scan/use: the kit's folder name in USER-DATA/ProcessDesignKit/ "
-                                           "(use and scan also take a path)")
+    kp.add_argument("action", choices=["list", "new", "show", "use"])
+    kp.add_argument("kit", nargs="?", help="new/use: the kit's folder name in USER-DATA/ProcessDesignKit/ "
+                                           "(use also takes a path)")
     kp.add_argument("--json", action="store_true")
     inp = sub.add_parser("inputs", help="files for the agent (Verilog, testbenches): add FILE... | list")
     inp.add_argument("action", choices=["add", "list"])
@@ -464,7 +452,7 @@ def main(argv: list[str] | None = None):
     try:
         # commands that do not work on the chosen workspace do not make "default"
         about_others = (a.cmd == "workspace" and (a.action in ("new", "list", "delete") or a.name)) or \
-            (a.cmd == "pdk" and a.action in ("list", "new", "scan")) or (a.cmd in ("doctor", "via-cells") and a.pdk)
+            (a.cmd == "pdk" and a.action in ("list", "new")) or (a.cmd in ("doctor", "via-cells") and a.pdk)
         a.workspace = W.choose(a.ws_name, a.workspace, make_default=not about_others)
         if a.cmd in ("workspace", "inputs", "snapshot"):
             return _workspace_command(a, W, show)
