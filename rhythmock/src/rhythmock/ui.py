@@ -54,7 +54,8 @@ def _state(S: Session, design: str) -> dict:
            "frozen": l.constraints_frozen,
            "drc": {k: d[k] for k in ("clean", "n_violations", "summary", "violations", "constraint_violations",
                                      "n_constraint_violations", "unsupported_rules", "decks")},
-           "library_internal": d["library_internal"]["count"], "lvs": None, "schematic": None, "unplaced": []}
+           "library_internal": d["library_internal"]["count"], "lvs": None, "schematic": None, "unplaced": [],
+           "history": S.design_history(design, limit=15)}
     if S.has_schematic(design):
         s = S.sch(design)
         out["schematic"] = s.summary()
@@ -187,9 +188,11 @@ def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bo
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>rhythmock</title>
 <style>
 *{box-sizing:border-box} body{margin:0;font:13px/1.4 system-ui,sans-serif;color:#1c2330;background:#f3f5f8}
-header{display:flex;gap:12px;align-items:center;padding:8px 14px;background:#1c2330;color:#fff}
+header{display:flex;gap:10px;align-items:center;padding:8px 14px;background:#1c2330;color:#fff;white-space:nowrap;min-height:44px}
+header .pill,header button{white-space:nowrap} #pdk{overflow:hidden;text-overflow:ellipsis;max-width:14vw}
+#wsp{overflow:hidden;text-overflow:ellipsis;min-width:60px;flex:1 1 0;text-align:right}
 header b{font-size:15px} header select,header button{font:inherit}
-#wrap{display:flex;height:calc(100vh - 44px)}
+#wrap{display:flex;height:calc(100vh - 48px)}
 #left{flex:1;min-width:0;display:flex;flex-direction:column;padding:10px}
 #bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 #stage{flex:1;overflow:auto;background:#fff;border:1px solid #ccd3dd;position:relative}
@@ -208,9 +211,22 @@ table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px 
 textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:4px;padding:4px}
 .step{border-top:2px solid #1c2330;margin-top:14px} .step>h3{color:#1c2330}
 #hint{color:#556;min-height:0}
+.warn{background:#fff1cc;color:#7a5200}
+header button{background:#2c3646;color:#fff;border-color:#55627a} header button:hover{background:#3a475c}
+button:disabled{opacity:.45;cursor:default} #savebar{display:flex;gap:6px;align-items:center}
+#hl{position:absolute;border:2px solid #e8590c;box-shadow:0 0 0 1px #fff;display:none;pointer-events:none}
+#hl .hd{position:absolute;width:10px;height:10px;background:#fff;border:2px solid #e8590c;pointer-events:auto}
+#hl .sw{left:-7px;bottom:-7px;cursor:nesw-resize} #hl .se{right:-7px;bottom:-7px;cursor:nwse-resize}
+#hl .nw{left:-7px;top:-7px;cursor:nwse-resize} #hl .ne{right:-7px;top:-7px;cursor:nesw-resize}
+#histl td{font-size:12px} .redo td{color:#99a}
 </style></head><body>
 <header><b>rhythmock</b><span id="pdk" class="muted"></span>
  <label>design <select id="design"></select></label>
+ <span id="savebar"><button id="bundo" onclick="doUndo()" disabled>&#x27F2; Undo</button><button id="bredo" onclick="doRedo()" disabled>&#x27F3; Redo</button>
+  <span id="savestate" class="pill na">-</span>
+  <button id="bsave" onclick="doSave()" title="Save the design as a new version (Ctrl+S)">Save</button>
+  <button id="bsaveas" onclick="doSaveAs()" title="Copy the design to a new name and save it there">Save as&hellip;</button>
+  <button id="brevert" onclick="doRevert()" title="Go back to the last saved version">Revert&hellip;</button></span>
  <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
  <span id="live" class="muted"></span><span id="wsp" class="muted" style="margin-left:auto"></span></header>
 <div id="wrap"><div id="left">
@@ -221,11 +237,16 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <a id="schlink" target="_blank" class="lnk">schematic</a>
   <span id="pos" class="muted"></span>
  </div>
- <div id="stage"><div id="canvas"><img id="img" draggable="false"><div id="sel"></div></div></div>
+ <div id="stage"><div id="canvas"><img id="img" draggable="false"><div id="sel"></div>
+  <div id="hl"><div class="hd sw" data-corner="sw"></div><div class="hd se" data-corner="se"></div><div class="hd nw" data-corner="nw"></div><div class="hd ne" data-corner="ne"></div></div></div></div>
 </div>
 <div id="right">
  <div id="msg"></div><div id="hint"></div>
  <h3>Status</h3><div id="status"></div>
+ <h3>History and saved versions</h3>
+ <div class="muted">Every change is written to the design at once (that is how this page and an agent share it) and can be undone.
+  <b>Save</b> keeps the current state as a numbered version to come back to.</div>
+ <div id="histl"></div>
  <div class="step"><h3>1 · New design</h3>
  <div class="row"><input id="ndname" size="12" placeholder="design name">
   <select id="ndsrc" onchange="ndSrc()"><option value="vtext">Verilog, typed or pasted</option><option value="vfile">Verilog file</option>
@@ -243,8 +264,10 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  </div>
  <div class="step"><h3>3 · Layout</h3>
  <div class="muted">The picture on the left is the layout. Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
- <h3>Selection</h3>
- <div class="muted">Drag on the picture to select a region.</div>
+ <h3>Selected object</h3>
+ <div id="objpanel" class="muted"></div>
+ <h3>Region</h3>
+ <div class="muted">Drag on an empty part of the picture to mark a region, then draw into it with the buttons below.</div>
  <div id="selinfo" class="row"></div>
  <div class="row"><select id="rlayer"></select><input id="rnet" size="8" placeholder="net (opt.)"><button onclick="addRect()">Draw rectangle</button></div>
  <div class="row"><select id="vdef"></select><button onclick="addVia()">Place via at centre</button></div>
@@ -261,8 +284,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <button onclick="call('add_power_straps',{})">Power straps</button>
   <button onclick="call('auto_route',{rip_up:$('ripup').checked})">Auto route</button><label><input type="checkbox" id="ripup" checked> rip up old routing</label></div>
  <h3>Actions</h3>
- <div class="row"><button id="bundo" onclick="call('undo',{})">Undo</button><button id="bredo" onclick="call('redo',{})">Redo</button>
-  <button onclick="if(confirm('Remove all drawn shapes, vias and labels?'))call('layout_clear',{scope:'routing'})">Clear routing</button>
+ <div class="row"><button onclick="if(confirm('Remove all drawn shapes, vias and labels? (Undo brings them back.)'))call('layout_clear',{scope:'routing'})">Clear routing</button>
   </div>
  </div>
  <div class="step"><h3>4 · Check</h3>
@@ -304,7 +326,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 
 </div></div>
 <script>
-let D=null, view=null, cur=null, sel=null, rev=null, st=null, busy=false;
+let D=null, view=null, cur=null, sel=null, rev=null, st=null, busy=false, selObj=null;
 const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 function say(t,ok){$('msg').style.color=ok?'#11602a':'#8f1d1d';$('msg').textContent=t||''}
 async function get(u){const r=await fetch(u);const j=await r.json();if(j.error)throw new Error(j.error);return j}
@@ -315,12 +337,13 @@ async function call(method,args){say('');try{const r=await fetch('/api/call',{me
 function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace.';return}
   p.className='pill ok';p.textContent='agent attached'+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
   p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address:''}`}
-async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
+async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+(j.workspace.length>32?'…'+j.workspace.slice(-30):j.workspace);$('wsp').title='workspace: '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
   $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "1 · New design" on the right (or let an agent create one).';
-  if(!j.designs.length){D=null;st=null;$('img').removeAttribute('src');return}
-  if(D!==s.value){D=s.value;cur=null;sel=null;await refresh()}}
-$('design').onchange=()=>{D=$('design').value;cur=null;sel=null;refresh()};
+  if(!j.designs.length){D=null;st=null;selObj=null;$('img').removeAttribute('src');saveBar();showObj();return}
+  if(D!==s.value){D=s.value;cur=null;sel=null;selObj=null;await refresh()}}
+$('design').onchange=()=>{D=$('design').value;cur=null;sel=null;selObj=null;refresh()};
+$('img').onload=()=>{showSel();showObj()};
 async function refresh(){if(!D||busy)return;busy=true;try{st=await get('/api/state?design='+encodeURIComponent(D));rev=st.rev;panels();await draw()}catch(e){say(e.message)}busy=false}
 async function draw(){if(!D||!st){$('img').removeAttribute('src');return}
   if(!st.bbox){view=null;$('sel').style.display='none';           // no layout yet: show the schematic instead
@@ -328,32 +351,147 @@ async function draw(){if(!D||!st){$('img').removeAttribute('src');return}
   let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent($('layers').value.replace(/\s/g,''))}`;
   if(cur)u+='&bbox='+cur.join(',');
   const r=await fetch(u);if(!r.ok){say((await r.json()).error);return}
-  view=JSON.parse(r.headers.get('X-View'));$('img').src=URL.createObjectURL(await r.blob());showSel()}
+  view=JSON.parse(r.headers.get('X-View'));$('img').src=URL.createObjectURL(await r.blob());showSel();showObj()}
 function fit(){cur=null;draw()} function zoomSel(){if(sel){cur=sel.slice();sel=null;draw()}}
 function um(e){const b=$('img').getBoundingClientRect(),v=view.view;return [v[0]+(e.clientX-b.left)/b.width*(v[2]-v[0]), v[3]-(e.clientY-b.top)/b.height*(v[3]-v[1])]}
 function snap(x){const g=st.grid;return Math.round(Math.round(x/g)*g*1e6)/1e6}
-let drag=null;
-$('canvas').onmousedown=e=>{if(!view)return;drag=um(e);sel=null;showSel()};
+// Mouse on the picture. A click selects the object under the pointer (clicking the same spot
+// again steps through overlapping objects). Dragging the selected object moves it; dragging
+// a corner handle of a selected rectangle resizes it; dragging anywhere else marks a region.
+let gest=null, pickAt=null, pickI=0;
+const inside=(p,b)=>b&&p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3];
+function upp(){return (view.view[2]-view.view[0])/Math.max(1,$('img').width)}   // microns per pixel
+$('canvas').onmousedown=e=>{if(!view||e.button!==0)return;e.preventDefault();const p=um(e),c=e.target.dataset&&e.target.dataset.corner;
+  const g={start:p,px:[e.clientX,e.clientY]};
+  if(c&&selObj)gest={...g,mode:'resize',corner:c};
+  else if(selObj&&inside(p,grow(selObj.bbox_abs,4*upp())))gest={...g,mode:'move'};
+  else gest={...g,mode:'pending'}};
 $('canvas').onmousemove=e=>{if(!view)return;const p=um(e);$('pos').textContent=`x ${p[0].toFixed(4)}  y ${p[1].toFixed(4)} um`;
-  if(drag){sel=[Math.min(drag[0],p[0]),Math.min(drag[1],p[1]),Math.max(drag[0],p[0]),Math.max(drag[1],p[1])].map(snap);showSel()}};
-window.onmouseup=()=>{drag=null;if(sel&&(sel[0]==sel[2]||sel[1]==sel[3])){sel=null;showSel()}};
+  if(!gest){$('canvas').style.cursor=selObj&&inside(p,grow(selObj.bbox_abs,4*upp()))?'move':'crosshair';return}
+  const far=Math.hypot(e.clientX-gest.px[0],e.clientY-gest.px[1])>4;
+  if(gest.mode=='pending'&&far){gest.mode='region';selObj=null;showObj()}
+  if(gest.mode=='region'){const a=gest.start;sel=[Math.min(a[0],p[0]),Math.min(a[1],p[1]),Math.max(a[0],p[0]),Math.max(a[1],p[1])].map(snap);showSel()}
+  else if(gest.mode=='move'&&(far||gest.d)){gest.d=[snap(p[0]-gest.start[0]),snap(p[1]-gest.start[1])];showObj(gest.d)}
+  else if(gest.mode=='resize'){gest.box=resized(selObj.bbox_abs,gest.corner,p);showObj(null,gest.box)}};
+window.onmouseup=async()=>{const g=gest;gest=null;if(!g)return;
+  if(g.mode=='pending'){await pick(g.start);return}
+  if(g.mode=='region'){if(sel&&(sel[0]==sel[2]||sel[1]==sel[3])){sel=null;showSel()}return}
+  if(g.mode=='move'&&g.d&&(g.d[0]||g.d[1])){await moveSel(g.d[0],g.d[1]);return}
+  if(g.mode=='resize'&&g.box&&g.box.join()!=selObj.bbox_abs.join()){await objModify({bbox:g.box});return}
+  showObj()};
+function grow(b,m){return b&&[b[0]-m,b[1]-m,b[2]+m,b[3]+m]}
+function resized(b,c,p){let [x1,y1,x2,y2]=b;const x=snap(p[0]),y=snap(p[1]);
+  if(c.includes('w'))x1=x;else x2=x; if(c.includes('s'))y1=y;else y2=y;
+  return [Math.min(x1,x2),Math.min(y1,y2),Math.max(x1,x2),Math.max(y1,y2)]}
+async function q(method,args){const r=await fetch('/api/call',{method:'POST',body:JSON.stringify({method,args:{design:D,...args}})});
+  const j=await r.json();if(j.error){say(j.error);return null}return j.result}
+async function pick(p){sel=null;showSel();const t=4*upp();
+  const r=await q('layout_query',{bbox:[p[0]-t,p[1]-t,p[0]+t,p[1]+t],limit:60});if(!r)return;
+  const rank={label:0,via:1,rect:2,path:2,polygon:2,inst:3},area=b=>(b[2]-b[0])*(b[3]-b[1]);
+  const c=r.objects.sort((a,b)=>(rank[a.type]-rank[b.type])||(area(a.bbox_abs)-area(b.bbox_abs)));
+  if(!c.length){selObj=null;pickAt=null;showObj();return}
+  const same=pickAt&&Math.abs(pickAt[0]-p[0])<=t&&Math.abs(pickAt[1]-p[1])<=t;
+  pickI=same?(pickI+1)%c.length:0;pickAt=p;selObj=c[pickI];showObj();
+  if(c.length>1)$('objhint').textContent=`object ${pickI+1} of ${c.length} under the pointer; click again for the next`}
+async function reselect(id,bbox){const r=bbox&&await q('layout_query',{bbox,limit:400});
+  selObj=r&&r.objects.find(o=>o.id==id)||null;showObj()}
+function pxBox(b){const v=view.view,W=$('img').width,H=$('img').height;
+  return {l:(b[0]-v[0])/(v[2]-v[0])*W,t:(v[3]-b[3])/(v[3]-v[1])*H,w:(b[2]-b[0])/(v[2]-v[0])*W,h:(b[3]-b[1])/(v[3]-v[1])*H}}
+function showObj(d,box){const h=$('hl');
+  if(!selObj||!view||!st||!st.bbox){h.style.display='none';
+    $('objpanel').innerHTML=D?'Click a shape, via, label or cell on the picture to select it.':'';return}
+  let b=box||selObj.bbox_abs;if(d)b=[b[0]+d[0],b[1]+d[1],b[2]+d[0],b[3]+d[1]];
+  const r=pxBox(b),m=3;h.style.display='block';
+  h.style.left=(r.l-m)+'px';h.style.top=(r.t-m)+'px';h.style.width=(r.w+2*m)+'px';h.style.height=(r.h+2*m)+'px';
+  h.querySelectorAll('.hd').forEach(x=>x.style.display=selObj.type=='rect'?'block':'none');
+  if(d||box){$('pos').textContent=d?`move by ${d[0]}, ${d[1]} um`:`[${b.join(', ')}]`;return}
+  objPanel()}
+function objPanel(){const o=selObj,f=[];
+  const inp=(k,v,sz=7)=>`<label>${k} <input data-f="${k}" size="${sz}" value="${esc(v==null?'':v)}"></label>`;
+  if(o.type=='rect')['x1','y1','x2','y2'].forEach((k,i)=>f.push(inp(k,o.bbox[i])));
+  if(['via','label','inst'].includes(o.type))f.push(inp('x',o.x),inp('y',o.y));
+  if(o.type=='label')f.push(inp('text',o.text,8));
+  if(o.type=='path')f.push(inp('width',o.width));
+  if(o.layer!=null)f.push(`<label>layer <select data-f="layer">${st.layers.map(l=>`<option${l==o.layer?' selected':''}>${l}</option>`).join('')}</select></label>`);
+  if(o.type=='inst')f.push(`<label>orient <select data-f="orient">${st.orients.map(x=>`<option${x==(o.orient||'R0')?' selected':''}>${x}</option>`).join('')}</select></label>`);
+  if(o.type!='inst')f.push(inp('net',o.net,8));
+  const what=o.type=='inst'?`${esc(o.name)} (${esc(o.master)})`:esc(o.viadef||o.layer||'');
+  const g=st.grid;
+  $('objpanel').innerHTML=`<div><b>${o.id}</b> ${o.type} ${what} <span class="muted">[${o.bbox_abs.join(', ')}]${o.by?' &middot; drawn by '+esc(o.by):''}</span></div>
+   <div class="row">${f.join(' ')}</div>
+   <div class="row"><button id="bapply" onclick="applyObj()">Apply</button><button id="bdel" onclick="delObj()">Delete</button><button onclick="selObj=null;showObj()">Deselect</button></div>
+   <div class="muted">Drag it to move${o.type=='rect'?', drag a corner to resize':''}. Arrow keys move it by ${g} um (with Shift ${+(g*10).toFixed(6)} um); Delete removes it; Esc deselects.</div>
+   <div id="objhint" class="muted"></div>`}
+async function objModify(ch){const id=selObj.id;const r=await call('layout_modify',{id,changes:ch});if(r)await reselect(id,r.bbox);else showObj()}
+async function applyObj(){const o=selObj,ch={},v=k=>{const el=$('objpanel').querySelector(`[data-f="${k}"]`);return el?el.value.trim():null};
+  if(o.type=='rect'){const b=['x1','y1','x2','y2'].map(k=>+v(k));if(b.some(isNaN)){say('the corners must be numbers');return}if(b.join()!=o.bbox.join())ch.bbox=b}
+  for(const k of ['x','y','width'])if(v(k)!=null&&+v(k)!==o[k])ch[k]=+v(k);
+  for(const k of ['text','layer','orient','net'])if(v(k)!=null&&v(k)!==String(o[k]==null?(k=='orient'?'R0':''):o[k]))ch[k]=v(k);
+  if(!Object.keys(ch).length){say('nothing changed');return}
+  await objModify(ch)}
+async function moveSel(dx,dy){if(!selObj)return;const id=selObj.id;
+  const r=await call('layout_move',{ids:[id],dx:+dx.toFixed(6),dy:+dy.toFixed(6)});if(r)await reselect(id,r.bbox[id]);else showObj()}
+async function delObj(){if(!selObj)return;const id=selObj.id;if(await call('layout_delete',{ids:[id]})){selObj=null;showObj();say(`deleted ${id} (Undo brings it back)`,1)}}
+// Undo/redo and saving. The header always says whether the design has unsaved changes.
+async function doUndo(){if(!D)return;const r=await call('undo',{});if(r)say(r.undone.length?'undone: '+r.undone.map(s=>`${s.what} (${s.by})`).join(', '):'nothing to undo',1);selObj=null;showObj()}
+async function doRedo(){if(!D)return;const r=await call('redo',{});if(r)say(r.redone.length?'redone: '+r.redone.map(s=>`${s.what} (${s.by})`).join(', '):'nothing to redo',1);selObj=null;showObj()}
+async function doSave(){if(!D)return;const l=prompt(`Save "${D}" as a new version. Label (optional):`,'');if(l===null)return;
+  const r=await call('design_save',{label:l});if(r)say(`saved as version ${r.saved.version}`,1)}
+async function doSaveAs(){if(!D)return;const n=prompt(`Copy "${D}" to a new design named:`,D+'_copy');if(!n||!n.trim())return;
+  const r=await call('design_save_as',{new_design:n.trim()});if(!r)return;
+  await init();$('design').value=r.design;D=r.design;cur=null;sel=null;selObj=null;await refresh();say(`now editing "${r.design}", a saved copy of "${r.copied_from}"`,1)}
+async function doRevert(v){const h=st&&st.history;if(!h||h.never_saved)return;const ver=v||h.last_saved.version,n=h.changes_since_save;
+  if(!confirm(`Go back to saved version ${ver}, discarding the changes since${!v&&n?` (${n})`:''}?\nUndo can bring them back.`))return;
+  const r=await call('design_revert',v?{version:v}:{});if(r){selObj=null;showObj();say(`back at version ${r.reverted_to.version}`,1)}}
+async function undoTo(n){const r=await call('undo',{steps:n});if(r)say('undone: '+r.undone.map(s=>s.what).join(', '),1)}
+async function redoTo(n){const r=await call('redo',{steps:n});if(r)say('redone: '+r.redone.map(s=>s.what).join(', '),1)}
+function saveBar(){const h=st&&st.history,p=$('savestate');
+  for(const b of ['bundo','bredo','bsave','bsaveas','brevert'])$(b).disabled=!h;
+  if(!h){p.className='pill na';p.textContent='-';p.title='';$('histl').innerHTML='';return}
+  const ls=h.last_saved,n=h.changes_since_save;
+  if(h.never_saved){p.className='pill warn';p.textContent='● not saved yet';p.title='No saved version yet. Save keeps the current state as version 1.'}
+  else if(h.unsaved_changes){p.className='pill warn';p.textContent=`● ${n!=null?n+' ':''}unsaved change${n==1?'':'s'} since version ${ls.version}`;
+    p.title=`Version ${ls.version}${ls.label?' "'+ls.label+'"':''} was saved ${ls.time} by the ${ls.by}. Revert goes back to it; Save keeps the current state.`}
+  else{p.className='pill ok';p.textContent=`saved · version ${ls.version}`;p.title=`${ls.label?'"'+ls.label+'", ':''}saved ${ls.time} by the ${ls.by}`}
+  const u=h.undo[0],r=h.redo[0];
+  $('bundo').disabled=!h.can_undo;$('bundo').title=u?`Undo ${u.what} (${u.by}, ${u.time.slice(11)})   Ctrl+Z`:'Nothing to undo';
+  $('bredo').disabled=!h.can_redo;$('bredo').title=r?`Redo ${r.what} (${r.by}, ${r.time.slice(11)})   Ctrl+Y`:'Nothing to redo';
+  $('brevert').disabled=h.never_saved||!h.unsaved_changes;
+  const row=(s,link)=>`<td>${esc(s.time.slice(11))}</td><td>${esc(s.by)}</td><td>${esc(s.what)}</td><td>${link}</td>`;
+  $('histl').innerHTML='<table>'+h.redo.slice().reverse().map((s,i,a)=>`<tr class="redo">${row(s,`<span class="lnk" onclick="redoTo(${a.length-i})">redo to here</span>`)}</tr>`).join('')+
+    (h.undo.length||h.redo.length?`<tr><td colspan="4"><b>now</b></td></tr>`:'')+
+    h.undo.map((s,i)=>`<tr>${row(s,`<span class="lnk" onclick="undoTo(${i+1})">undo</span>`)}</tr>`).join('')+'</table>'+
+    (h.undo.length?'':'<div class="muted">no changes to undo</div>')+
+    '<div style="margin-top:6px"><b>Saved versions</b></div>'+(h.saved.length?'<table>'+h.saved.map(v=>`<tr><td>v${v.version}</td><td>${esc(v.label)}</td><td>${esc(v.time)}</td><td>${esc(v.by)}</td><td><span class="lnk" onclick="doRevert(${v.version})">restore</span></td></tr>`).join('')+'</table>':'<div class="muted">none yet</div>')}
+document.addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase();if(['input','textarea','select'].includes(tag))return;
+  const k=e.key,mod=e.ctrlKey||e.metaKey,kl=k.toLowerCase();
+  if(mod&&kl=='z'){e.preventDefault();e.shiftKey?doRedo():doUndo();return}
+  if(mod&&kl=='y'){e.preventDefault();doRedo();return}
+  if(mod&&kl=='s'){e.preventDefault();doSave();return}
+  if(!selObj||mod)return;
+  if(k=='Delete'||k=='Backspace'){e.preventDefault();delObj();return}
+  if(k=='Escape'){selObj=null;showObj();return}
+  const g=st.grid*(e.shiftKey?10:1),d={ArrowLeft:[-g,0],ArrowRight:[g,0],ArrowUp:[0,g],ArrowDown:[0,-g]}[k];
+  if(d){e.preventDefault();moveSel(d[0],d[1])}});
 function showSel(){const s=$('sel');if(!sel||!view){s.style.display='none';$('selinfo').textContent='';return}
   const b=$('img'),v=view.view,W=b.width,H=b.height;s.style.display='block';
   s.style.left=(sel[0]-v[0])/(v[2]-v[0])*W+'px';s.style.width=(sel[2]-sel[0])/(v[2]-v[0])*W+'px';
   s.style.top=(v[3]-sel[3])/(v[3]-v[1])*H+'px';s.style.height=(sel[3]-sel[1])/(v[3]-v[1])*H+'px';
   $('selinfo').innerHTML=`<code>[${sel.join(', ')}]</code> &nbsp; ${(sel[2]-sel[0]).toFixed(4)} x ${(sel[3]-sel[1]).toFixed(4)} um`}
 function need(){if(!sel){say('Drag a region on the picture first.');return false}return true}
-function addRect(){if(need())call('layout_add_shapes',{shapes:[{type:'rect',layer:$('rlayer').value,bbox:sel,...($('rnet').value?{net:$('rnet').value}:{})}]})}
+// the new object becomes the selection; the region stays, to draw more into it
+async function added(r){if(r&&r.added&&r.added.length)await reselect(r.added[0].id,r.added[0].bbox)}
+async function addRect(){if(need())added(await call('layout_add_shapes',{shapes:[{type:'rect',layer:$('rlayer').value,bbox:sel,...($('rnet').value?{net:$('rnet').value}:{})}]}))}
 function ctr(){return [snap((sel[0]+sel[2])/2),snap((sel[1]+sel[3])/2)]}
-function addVia(){if(!need())return;const c=ctr();call('layout_add_shapes',{shapes:[{type:'via',viadef:$('vdef').value,x:c[0],y:c[1],...($('rnet').value?{net:$('rnet').value}:{})}]})}
-function addLabel(){if(!need())return;const t=$('ltext').value.trim();if(!t){say('Give the port name for the label.');return}
-  const c=ctr();call('layout_add_shapes',{shapes:[{type:'label',layer:$('rlayer').value,x:c[0],y:c[1],text:t}]})}
+async function addVia(){if(!need())return;const c=ctr();added(await call('layout_add_shapes',{shapes:[{type:'via',viadef:$('vdef').value,x:c[0],y:c[1],...($('rnet').value?{net:$('rnet').value}:{})}]}))}
+async function addLabel(){if(!need())return;const t=$('ltext').value.trim();if(!t){say('Give the port name for the label.');return}
+  const c=ctr();added(await call('layout_add_shapes',{shapes:[{type:'label',layer:$('rlayer').value,x:c[0],y:c[1],text:t}]}))}
 function placeInst(){if(!need())return;const n=$('iname').value.trim();if(!n){say('Give the instance name.');return}
   const a={instance:n,x:sel[0],y:sel[1],orient:$('iorient').value};if($('imaster').value.trim())a.master=$('imaster').value.trim();call('layout_place',a)}
 function addCons(){if(!need())return;const l=$('clayers').value.trim();call('constraint_add',{kind:$('ckind').value,bbox:sel,layers:(!l||l=='all')?'all':l.split(',').map(s=>s.trim()),mode:$('cmode').value})}
 async function listSel(){if(!need())return;const r=await fetch('/api/call',{method:'POST',body:JSON.stringify({method:'layout_query',args:{design:D,bbox:sel,limit:80}})});
   const j=await r.json();if(j.error){say(j.error);return}
-  $('objs').innerHTML='<table>'+j.result.objects.map(o=>`<tr><td>${o.id}</td><td>${o.type}</td><td>${esc(o.layer||o.viadef||o.master||'')}</td><td>${esc(o.net||o.name||o.text||'')}</td><td><span class="lnk" onclick="call('layout_delete',{ids:['${o.id}']}).then(listSel)">delete</span></td></tr>`).join('')+'</table>'+(j.result.truncated?'<div class="muted">more not shown</div>':'')}
+  $('objs').innerHTML='<table>'+j.result.objects.map(o=>`<tr><td>${o.id}</td><td>${o.type}</td><td>${esc(o.layer||o.viadef||o.master||'')}</td><td>${esc(o.net||o.name||o.text||'')}</td><td><span class="lnk" onclick="reselect('${o.id}',[${o.bbox_abs}])">select</span> <span class="lnk" onclick="call('layout_delete',{ids:['${o.id}']}).then(listSel)">delete</span></td></tr>`).join('')+'</table>'+(j.result.truncated?'<div class="muted">more not shown</div>':'')}
 function imp(m){const p=$('iopath').value.trim();if(!p){say('Give the path of the file to import.');return}
   const a={path:p};if($('iotop').value.trim())a.top=$('iotop').value.trim();
   call(m,a).then(r=>{if(r){cur=null;say('imported: '+JSON.stringify(r.imported||r.cell_counts||r),1)}})}
@@ -445,6 +583,7 @@ function panels(){const s=st;
   $('cons').innerHTML=(s.constraints.length?'<table>'+s.constraints.map(k=>`<tr><td>${k.id}</td><td>${k.kind}</td><td>${esc(k.layers=='all'?'all layers':k.layers.join(','))}</td><td class="lnk" onclick="zoomTo([${k.bbox}])">[${k.bbox.join(', ')}]</td><td>${k.mode}</td><td title="owner: an agent cannot remove it">${esc(k.by||'owner')}</td><td><span class="lnk" onclick="call('constraint_remove',{id:'${k.id}'})">remove</span></td></tr>`).join('')+'</table>':'<span class="muted">none</span>')+(s.frozen?'<div class="muted">frozen for agents</div>':'');
   const vs=s.drc.constraint_violations.concat(s.drc.violations);
   $('drcl').innerHTML=vs.length?'<table>'+vs.map(v=>`<tr><td>${esc(v.rule)}</td><td>${v.measured!=null?v.measured+' / '+v.required:''}</td><td class="lnk" onclick="zoomTo([${v.bbox}])">show</td></tr>`).join('')+'</table>':'<span class="muted">no violations</span>';
+  saveBar();
   $('lvsl').innerHTML=s.lvs&&s.lvs.errors.length?'<table>'+s.lvs.errors.map(e=>`<tr><td>${e.type}</td><td>${esc(e.net||(e.nets||[]).join(' + ')||e.port||e.instance||(e.instances||[]).join(', ')||e.label||[e.layout,e.schematic].filter(x=>x).join(' / ')||e.detail||'')}</td><td>${e.pieces?esc(e.pieces.map(p=>p.join(' ')).join('  |  ')):''}${e.bbox?`<span class="lnk" onclick="zoomTo([${e.bbox}])">show</span>`:''}</td></tr>`).join('')+'</table>':'<span class="muted">'+(s.lvs?'no errors':'-')+'</span>'}
 setInterval(async()=>{try{await init();if(!D)return;const r=await get('/api/rev?design='+encodeURIComponent(D));
   $('live').textContent='live';loadActivity();if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);

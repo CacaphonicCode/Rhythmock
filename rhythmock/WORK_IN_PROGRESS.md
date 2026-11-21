@@ -40,9 +40,9 @@ Their wording left the design of (3) to us.
 1. [x] `history.py` + `Session`: shared undo/redo, saved versions; tools
        `undo`, `redo`, `design_history`, `design_save`, `design_save_as`,
        `design_revert`, `layout_move`; `layout_undo` removed; tests.
-2. [ ] UI: save bar (state, Save, Save as, Revert, versions), Undo/Redo
+2. [x] UI: save bar (state, Save, Save as, Revert, versions), Undo/Redo
        buttons naming the step, keyboard shortcuts; browser test.
-3. [ ] UI: click-select, highlight, properties panel, drag-move, resize,
+3. [x] UI: click-select, highlight, properties panel, drag-move, resize,
        Delete/arrows; browser test.
 4. [ ] `flow` and `task setup` save version 1; docs (README, AGENT_GUIDE,
        OWNER_GUIDE, HANDOFF v0.11.0), screenshot; full test run; PR.
@@ -59,6 +59,7 @@ first.
 
 (newest first; one line per step with the commit that contains it)
 
+* Steps 2 and 3 (one commit, as they share the page code): save bar, history panel, selecting / moving / resizing shapes, shortcuts ("The web UI shows unsaved changes ...").
 * Step 1: shared undo/redo, saved versions, new tools (the commit "Undo, redo and saved versions ...").
 
 ## Template
