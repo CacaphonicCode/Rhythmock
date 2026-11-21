@@ -16,6 +16,28 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.14.0 (2026-11-21): Verilog parameters and testbench simulation
+
+The owner wants an agent to write a parametric Verilog design (their example:
+a 4+4-to-5-bit carry-lookahead adder, each width a parameter), simulate it and
+synthesize it at chosen widths.
+
+* `synthesize(..., parameters={...})` overrides top-module parameters (Yosys
+  `hierarchy -chparam`; names checked, values integer / sized literal /
+  plain string). The Verilog is kept as `<design>/source.v`. UI: a
+  "parameters" box under New design.
+* `verilog_simulate` (`verilog_sim.py`): Icarus Verilog 13 from conda-forge
+  through pixi (Linux, Windows, Intel macOS). Testbench plus the design's
+  Verilog, run in `<design>/sim/`; output, `$finish`, FAIL / ERROR /
+  MISMATCH lines, waveform files; compile errors and timeouts reported. UI:
+  "Verilog testbench" in the Simulate tab.
+* Trap: iverilog runs its helpers through the shell unquoted and failed
+  under a path with spaces; `verilog_sim._base_args` passes `-B` with a
+  space-free link (Linux / macOS; Windows untested).
+* Not done: gate-level Verilog simulation of the synthesized netlist (needs
+  Verilog models of the library cells).
+* Checked: `pixi run test` 137 passed.
+
 ## v0.13.0 (2026-11-20): one command for people and agents
 
 The owner asked why the web UI and the MCP server were separate commands when

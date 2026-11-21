@@ -9,7 +9,8 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
 ## Steps
 
 1. `pdk_info`, then `pdk_rules` (optionally per layer) and `pdk_via_defs`.
-2. `synthesize(design, top, verilog_path=... | verilog_source=...)`, or
+2. `synthesize(design, top, verilog_path=... | verilog_source=...)` (with
+   `parameters={"WIDTH": 8}` to override the top module's parameters), or
    `schematic_import(design, path)` when you are given a netlist (SPICE/CDL,
    gate-level Verilog) instead of RTL.
 3. `schematic_get(design, "instances")` and `schematic_get(design, "nets")`.
@@ -35,6 +36,11 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
 10. `run_drc` (use `bbox` to look at one area), `run_lvs`, `design_status`.
     `render` returns a PNG; `show_drc=true` marks violations. Blue lines are
     the x = 0 and y = 0 axes; the numbers along the edges are microns.
+
+`verilog_simulate(design, testbench_source=...)` runs your Verilog as written
+with Icarus Verilog: the testbench is compiled together with the design's
+Verilog; print results with `$display` (FAIL / ERROR / MISMATCH in capitals
+are picked out) and end with `$finish`.
 
 `simulate_logic(design)` checks function with SPICE: it applies input vectors
 to the schematic and to the netlist extracted from your layout and lists the

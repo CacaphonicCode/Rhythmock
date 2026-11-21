@@ -26,7 +26,7 @@ With [pixi](https://pixi.sh) (the supported way; see `../README.md`, "What
 you need"):
 
     pixi run test              # first time: installs Python, the packages, ngspice and the test browser
-                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 134 tests
+                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 137 tests
 
 In this README, commands are written bare (`rhythmock ...`); prefix them with
 `pixi run`, or run `pixi shell` once to get a shell where they work as
@@ -49,7 +49,8 @@ what is missing):
 
 | program | used for | with pixi | by hand |
 |---|---|---|---|
-| `ngspice` | the simulation tools, and section 5 of the web UI | installed (not on Apple-silicon Macs) | `sudo apt install ngspice` |
+| `ngspice` | the SPICE simulation tools, and the Simulate tab of the web UI | installed (not on Apple-silicon Macs) | `sudo apt install ngspice` |
+| Icarus Verilog (`iverilog`, `vvp`) | `verilog_simulate`: Verilog testbenches | installed (not on Apple-silicon Macs) | `sudo apt install iverilog` |
 | `klayout`, the application | running rule decks live, as a second rule source in `run_drc` | **not included** (conda-forge's build has no Ruby); optional: the tests replay recorded deck verdicts | a current package from https://www.klayout.de/build.html (tested 0.30.13); Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes, and rhythmock then skips the deck and says why |
 | Playwright's Chromium | `tests/test_ui_browser.py` and `tests/test_ui_flow_browser.py`, which drive the web UI in a real browser | downloaded by `pixi run test` | `pip install playwright` and `python -m playwright install chromium` |
 
@@ -296,7 +297,7 @@ Tools (all coordinates in microns):
 | history and saving | `undo`, `redo` (shared with the web UI; an agent undoes only its own changes), `design_history`, `design_save`, `design_revert`, `design_save_as` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
-| simulation | `spice_netlist`, `simulate`, `simulate_logic` |
+| simulation | `spice_netlist`, `simulate`, `simulate_logic` (SPICE, on the synthesized gates); `verilog_simulate` (the Verilog itself with a testbench, Icarus Verilog) |
 | monitoring | `activity`, `score` |
 | obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |
 | output / exchange | `export_layout`, `export_gds`, `layout_import`, `render`, `list_designs` |
