@@ -355,6 +355,21 @@ built into an agent program already share its rhythmock connection. Asking a
 owner opt-in per entry, a depth limit of one, and a way to tell the calls of
 the two agents apart (rhythmock sees only "an agent"); not started.
 
+### B9. Workspaces in the web UI; richer run logs — ANY
+
+**State (v0.18.0).** Named workspaces, snapshots and agent runs are command
+line only (`workspaces.py`, `autorun.py`); the web UI shows one workspace and
+does not list its snapshots or runs. A run's full log (`report.txt`) holds
+what rhythmock sees: the request, the agent program's printed output and
+every MCP call; the program's own reasoning and its non-rhythmock steps are
+not in it. **Steps.** (1) A Workspace tab: snapshots (make, restore,
+diverge) and runs (summary, full log), reading the same files. (2) Per
+assistant entry, an optional `log_args` (Claude Code: `--output-format
+stream-json --verbose`) whose JSON lines the run turns into readable lines.
+**Done when** a test drives both through the browser / a stand-in agent.
+**Traps.** Restoring under a running agent (the CLI refuses; the page
+should too). Several runs at once on one workspace are not prevented.
+
 ### B7. Smaller items — ANY
 
 * Rule-deck violations carry no measured value (the deck's markers have none);

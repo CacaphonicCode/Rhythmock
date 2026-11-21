@@ -58,6 +58,11 @@ Working with an AI agent
                              connect Claude Code once. Then, while `pixi run ui` runs, the
                              agent works on the same designs and you watch it in the web UI
                              and mark areas it must not touch.
+  pixi run rhythmock agent prompt -a claude "design a 4-bit adder"
+                             let an AI do it alone, in a new workspace; prints a summary at the end
+  pixi run rhythmock workspace new NAME, then  pixi run rhythmock -w NAME agent init claude
+  and  pixi run rhythmock -w NAME agent prompt "..."
+                             named workspaces with snapshots, for scripts (README: "Workspaces")
   pixi run mcp               the same server for agent programs that must start it themselves
                              (they talk to it through its input and output; typed by hand it
                              just waits). It also serves the web UI.

@@ -16,6 +16,41 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.18.0 (2026-11-21): named workspaces, snapshots, scriptable agent runs
+
+The owner wants to set up many agents on many tasks (whole designs or one
+stage) with plain shell scripts, undo or branch off an agent's work, and find
+everything a task produced inside that task's own workspace folder. They
+also asked for "report" to be called "summary", and for "report" to mean the
+full log.
+
+* `workspaces.py`: named workspaces in `~/rhythmock-workspaces/`
+  (`RHYTHMOCK_WORKSPACES`), chosen with `-w NAME`, `workspace load NAME` or
+  `RHYTHMOCK_WORKSPACE`; `inputs/`, `runs/`, `snapshots/`; snapshot
+  new/list/restore/diverge/delete (restore snapshots the current state first;
+  refused under an attached MCP server). `--workspace PATH` is unchanged,
+  because the docs use `--workspace ws` for plain folders.
+* `autorun.py`: `agent init` (health check, remembered in workspace.json),
+  `agent show`, `agent prompt` (snapshot first, every input file named in the
+  request, `runs/<run>/report.txt` = full log written live, `summary.txt`,
+  `.json` of both). Without a workspace, `agent prompt` makes one: this
+  replaces v0.17.0's `rhythmock agent "PROMPT"` and `~/rhythmock-runs/<run>/`.
+* `design_report` -> `design_summary` (MCP tool, Session, `rhythmock summary`,
+  the Check tab's Summary button); `rhythmock report` prints a run's full log.
+* Found by the scripted test: a server stopped with SIGTERM leaves
+  `agent_server.json` behind (atexit does not run), so a script's next
+  `snapshot restore` was refused; `agent prompt` now removes it.
+* SPICE runs keep circuit, waveform data and ngspice log in
+  `<design>/sim/spice/`; the activity log keeps 2000 characters of arguments.
+* `examples/agent_batch.sh`: three kinds of task in one script (syntax-checked
+  only; it spends AI allowance, so it was not run).
+* Real run: `workspace new`, `agent init claude -m haiku`, `agent prompt`
+  "2-input AND gate, every stage": 0.7 min, 15 calls, every stage passes,
+  exit 0; Verilog, testbench and both SPICE runs ended up in the workspace.
+* Not done: a web UI for workspaces and snapshots (BACKLOG B9); the agent
+  program's own transcript in the full log (Claude Code keeps it in
+  `~/.claude/projects/`).
+
 ## v0.17.0 (2026-11-21): unattended agent runs and the design report
 
 The owner wants to start rhythmock with an AI and a request in one command,

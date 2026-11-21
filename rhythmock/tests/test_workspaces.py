@@ -91,3 +91,15 @@ def test_restore_waits_while_an_agent_server_works_on_the_workspace(capsys):
     assert code == 2 and "stop it first" in out
     assert run(capsys, "-w", "Busy", "snapshot", "restore", "s", "--force")[0] == 0
     assert run(capsys, "workspace", "delete", "Busy", "--yes")[0] == 2           # never deleted under a server
+
+
+def test_workspace_load_is_another_way_to_write_dash_w():
+    assert cli._expand_load(["--pdk", "k", "workspace", "load", "N", "snapshot", "list"]) == \
+        ["--pdk", "k", "-w", "N", "snapshot", "list"]
+    assert cli._expand_load(["workspace", "list"]) == ["workspace", "list"]
+    assert cli._expand_load(["flow", "workspace", "load", "x"]) == ["flow", "workspace", "load", "x"]
+    with pytest.raises(SystemExit):
+        cli._expand_load(["workspace", "load", "N"])                      # no command after the name
+    with pytest.raises(SystemExit) as e:                                  # -w reaches the MCP server too
+        cli.main(["-w", "NoSuch", "mcp", "--ui-port", "0"])
+    assert e.value.code == 2

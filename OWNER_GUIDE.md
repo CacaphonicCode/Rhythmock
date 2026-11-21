@@ -268,16 +268,43 @@ asking it, and rhythmock asks you instead.
 **How do I let an AI do a whole design by itself?** In a terminal in the
 Rhythmock folder:
 
-    pixi run rhythmock agent -a claude -m opus "your request"
+    pixi run rhythmock agent prompt -a claude -m opus "your request"
 
-It starts rhythmock on a new, empty workspace, gives your request to the AI
-(here Claude Code with the Opus model), and works without asking you
-anything. The terminal shows the web address to watch it in, and one short
-line per step. At the end it prints a report, one line per stage (Verilog
-simulation, schematic simulation, DRC, LVS, layout simulation, saved), and
-keeps it as `report.txt` in the run's folder under `rhythmock-runs` in your
-home folder. To give it a file to work from, add `-f ./MyFile.v`. Ctrl+C stops
-the AI early and still gives the report.
+It makes a new workspace, gives your request to the AI (here Claude Code with
+the Opus model), and works without asking you anything. The terminal shows
+the web address to watch it in, and one short line per step. At the end it
+prints a summary, one line per stage (Verilog simulation, schematic
+simulation, DRC, LVS, layout simulation, saved). To give it a file to work
+from, add `-f ./MyFile.v`. Ctrl+C stops the AI early and still gives the
+summary.
+
+**Where is everything from a run?** In the run's workspace, a folder in
+`rhythmock-workspaces` in your home folder: the designs (each with its
+simulations), `inputs/` (the files the AI was given), and `runs/`, one folder
+per request with `summary.txt` (the short version) and `report.txt` (the full
+log: what the AI was told, everything it said, and every step it took, with
+the details and any error messages). `pixi run rhythmock -w NAME report`
+prints the full log of the latest run.
+
+**How do I set up several AI tasks with a script, and undo an AI's work?**
+Give each task its own named workspace, then use `-w NAME` in front of any
+command:
+
+    pixi run rhythmock workspace new Mult4x8
+    pixi run rhythmock -w Mult4x8 inputs add ./Multiplier.v
+    pixi run rhythmock -w Mult4x8 snapshot new "Pre-Agent Snapshot"
+    pixi run rhythmock -w Mult4x8 agent init claude -m opus
+    pixi run rhythmock -w Mult4x8 agent prompt "Implement and validate the provided Verilog"
+
+`agent init` checks that the AI program is installed and remembers it for that
+workspace; it stops with an error if it is not. A **snapshot** is a copy of the
+workspace's designs and files that you can go back to: `snapshot restore
+"Pre-Agent Snapshot"` undoes everything since, and `snapshot diverge
+"Pre-Agent Snapshot" NewName` starts a second workspace from it, leaving the
+first as it is. `agent prompt` takes a snapshot by itself before each run, so
+you can always undo one. `rhythmock/examples/agent_batch.sh` is an example
+script: two AI models on the same design, one from a Verilog file, and one
+that only does the wiring of a design that is already placed.
 
 **Can I let the AI run to the end without permission questions?** That is
 how it is set up: the entries in `assistants.toml` let each AI program use
