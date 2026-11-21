@@ -16,3 +16,6 @@ RhythmockVirtEnv/
 
 # pixi: the installed environment (rebuilt from pixi.lock, never committed)
 .pixi/
+
+# your own list of AI agent programs for the web UI (see assistants.example.toml)
+assistants.toml

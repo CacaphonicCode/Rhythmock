@@ -77,11 +77,38 @@ def _legend(S: Session) -> list[dict]:
     return out
 
 
-def make_handler(S: Session, lock: threading.Lock):
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+
+def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1"):
+    from . import assistants as _assist
     tools = tool_table(S)
+    apath = Path(assistants_path) if assistants_path else Path.cwd() / "assistants.toml"
+    runner = _assist.Runner(Path.cwd())
+
+    def mcp_url():
+        a = S.agent_server()
+        return f"{a['address']}/mcp" if a.get("attached") and a.get("address") else None
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):          # keep stdout/stderr quiet (stdio MCP uses them)
             pass
+
+        def _trusted(self) -> bool:
+            """Only this page may use the API. A web site open in the same browser could
+            otherwise send requests to 127.0.0.1 (changing designs, starting an assistant);
+            and a site whose name resolves to 127.0.0.1 ("DNS rebinding") arrives with its
+            own name in Host. So: Host must be this machine (or the address rhythmock was
+            told to listen on), and a browser's Origin, when sent, must be the same."""
+            h = urlparse("//" + (self.headers.get("Host") or ""))
+            if host not in ("0.0.0.0", "::") and (h.hostname or "") not in LOOPBACK | {host}:
+                return False
+            origin = self.headers.get("Origin")
+            if origin and origin != "null":
+                o = urlparse(origin)
+                if (o.hostname, o.port) != (h.hostname, h.port):
+                    return False
+            return self.headers.get("Sec-Fetch-Site", "same-origin") in ("same-origin", "none")
 
         def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None):
             self.send_response(code)
@@ -99,7 +126,20 @@ def make_handler(S: Session, lock: threading.Lock):
         def do_GET(self):
             u = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(u.query).items()}
+            if not self._trusted():
+                return self._json({"error": "refused: request from another site"}, 403)
             try:
+                if u.path == "/api/assistants":
+                    try:
+                        found, err = _assist.load(apath), None
+                    except _assist.AssistantError as e:
+                        found, err = [], str(e)
+                    return self._json({"config": str(apath), "exists": apath.exists(), "error": err,
+                                       "mcp_url": mcp_url(), "running": runner.status()["run"],
+                                       "assistants": [{"name": a["name"], "program": a["command"][0],
+                                                       "found": a["found"]} for a in found]})
+                if u.path == "/api/assistant/run":
+                    return self._json(runner.status(int(q.get("since", 0))))
                 if u.path == "/":
                     return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
                 if u.path == "/favicon.ico":
@@ -138,9 +178,27 @@ def make_handler(S: Session, lock: threading.Lock):
                 self._json({"error": f"{type(e).__name__}: {e}"}, 500)
 
         def do_POST(self):
+            u = urlparse(self.path)
+            if not self._trusted():
+                return self._json({"error": "refused: request from another site"}, 403)
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(n) or b"{}")
+                if u.path == "/api/assistant/ask":
+                    # the command comes from assistants.toml only; the page sends the request text
+                    try:
+                        found = {a["name"]: a for a in _assist.load(apath)}
+                        if req.get("name") not in found:
+                            raise _assist.AssistantError(f"no assistant called {req.get('name')!r} in {apath}")
+                        a = found[req["name"]]
+                        if req.get("context") is False:
+                            a = {**a, "context": False}
+                        return self._json({"result": runner.start(a, str(req.get("request", "")),
+                                                                  req.get("design"), req.get("selected"), mcp_url())})
+                    except _assist.AssistantError as e:
+                        return self._json({"error": str(e)}, 400)
+                if u.path == "/api/assistant/stop":
+                    return self._json({"result": runner.stop()})
                 method, args = req.get("method"), req.get("args", {})
                 if urlparse(self.path).path != "/api/call" or method not in tools:
                     return self._json({"error": f"no such tool: {method}"}, 400)
@@ -183,8 +241,11 @@ def make_handler(S: Session, lock: threading.Lock):
     return Handler
 
 
-def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bool = True):
-    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock()))
+def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bool = True,
+          assistants_path: Path | str | None = None):
+    """assistants_path: the assistants.toml for the Assistant tab (default: in the
+    folder rhythmock runs from)."""
+    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock(), assistants_path, host))
     httpd.daemon_threads = True
     if block:
         print(f"rhythmock UI: http://{host}:{httpd.server_address[1]}  (workspace {session.ws})")
@@ -292,7 +353,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 <div id="right">
  <div id="tabs">
   <button data-tab="design">Design</button><button data-tab="layout">Layout</button><button data-tab="check">Check</button>
-  <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent">Agent</button><button data-tab="tools">All tools</button></div>
+  <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent">Agent</button><button data-tab="assist">Assistant</button><button data-tab="tools">All tools</button></div>
 
  <div class="pane" id="pane-design">
  <h3>New design</h3>
@@ -391,6 +452,21 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <h3>Activity (tool calls by agents and from this page)</h3><div id="actl" class="muted">-</div>
  </div>
 
+ <div class="pane" id="pane-assist">
+ <h3>Ask an assistant</h3>
+ <div class="muted">Starts an AI agent program of your choice (any provider) with your request. It works on this
+  workspace through the same tools as any agent: its changes appear in the picture as it makes them, and Undo takes
+  them back. The programs are listed in <code id="aconf">assistants.toml</code>.</div>
+ <div id="anone" class="card" style="display:none"></div>
+ <div class="row"><select id="aname"></select>
+  <label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label></div>
+ <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter asks)"></textarea>
+ <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Ask</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
+  <span id="astat" class="muted"></span></div>
+ <pre id="aout" class="out" style="max-height:55vh;min-height:120px"></pre>
+ <div id="amcp" class="muted"></div>
+ </div>
+
  <div class="pane" id="pane-tools">
  <h3>All tools (same set as the MCP server)</h3>
  <div class="row"><select id="tname" onchange="pickTool()"></select><button id="trun" class="primary" onclick="runTool()">Run</button></div>
@@ -403,7 +479,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 <script>
 let D=null, view=null, cur=null, sel=null, rev=null, st=null, busy=false, selObj=null, tool='select', firstInit=true, spaceDown=false;
 // Tabs on the right. The choice is remembered in this browser only.
-function tab(n){for(const b of document.querySelectorAll('#tabs button'))b.classList.toggle('on',b.dataset.tab==n);
+function tab(n){if(n=='assist')loadAssistants();
+  for(const b of document.querySelectorAll('#tabs button'))b.classList.toggle('on',b.dataset.tab==n);
   for(const p of document.querySelectorAll('.pane'))p.classList.toggle('on',p.id=='pane-'+n);try{localStorage.setItem('rhythmock-tab',n)}catch(e){}}
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 // Drawing tools over the picture.
@@ -676,6 +753,36 @@ async function verilogSim(){const a={include_design:$('vincl').checked};
     (r.flagged_lines&&r.flagged_lines.length?`${r.flagged_lines.length} line(s) with FAIL / ERROR / MISMATCH `:'')+
     (r.waveforms&&r.waveforms.length?`<span class="muted">waveforms: ${r.waveforms.map(esc).join(', ')}</span>`:'')+
     `<pre class="out">${esc(lines.join('\n'))}</pre>`}
+// The Assistant tab: any agent program listed in assistants.toml (the page only sends the request)
+let aSince=0,aTimer=null;
+async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;
+  const s=$('aname'),old=s.value;
+  s.innerHTML=j.assistants.map(a=>`<option value="${esc(a.name)}">${esc(a.name)}${a.found?'':' (program not found)'}</option>`).join('');
+  if(old&&j.assistants.some(a=>a.name==old))s.value=old;
+  const none=!j.assistants.length;$('anone').style.display=(none||j.error)?'':'none';
+  $('anone').innerHTML=j.error?`<span class="pill bad">error</span> ${esc(j.error)}`:none?
+    `No assistants are set up yet. Copy <code>assistants.example.toml</code> (in the Rhythmock folder) to <code>${esc(j.config)}</code>
+     and uncomment the agent program(s) you use. Each one must also be connected to rhythmock's MCP server${j.mcp_url?' at <code>'+esc(j.mcp_url)+'</code>':''} in its own settings.`:'';
+  $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
+    'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';
+  if(!(j.running&&j.running.running))$('bask').disabled=none;
+  if(j.running&&j.running.running&&!aTimer)pollAssistant()}catch(e){}}
+async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}
+  const ctx=$('actx').checked,o=selObj;
+  const sel=ctx&&o?{id:o.id,type:o.type,layer:o.layer,viadef:o.viadef,name:o.name,master:o.master,text:o.text,net:o.net,bbox_abs:o.bbox_abs}:null;
+  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx})});
+  const j=await r.json();if(j.error){say(j.error);return}
+  say('');$('aout').textContent='';aSince=0;pollAssistant()}
+async function pollAssistant(){clearTimeout(aTimer);aTimer=null;
+  try{const j=await get('/api/assistant/run?since='+aSince);if(!j.run)return;
+    if(j.lines.length){const o=$('aout'),atEnd=o.scrollTop+o.clientHeight>=o.scrollHeight-4;
+      o.textContent+=(o.textContent?'\n':'')+j.lines.join('\n');aSince=j.n_lines;if(atEnd)o.scrollTop=o.scrollHeight}
+    const t=Math.round(j.seconds);
+    $('astat').textContent=j.run.running?`${j.run.name} is working... ${t} s`:`${j.run.name}: ${j.run.stopped?'stopped':'finished (exit code '+j.run.exit_code+')'} after ${t} s`;
+    $('bastop').disabled=!j.run.running;$('bask').disabled=j.run.running;
+    if(j.run.running)aTimer=setTimeout(pollAssistant,700)}catch(e){aTimer=setTimeout(pollAssistant,2000)}}
+async function stopAssistant(){await fetch('/api/assistant/stop',{method:'POST',body:'{}'});pollAssistant()}
+$('areq').addEventListener('keydown',e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();askAssistant()}});
 function simArgs(){const a={source:$('simsrc').value};return a}
 async function spiceNet(){const r=await call('spice_netlist',{source:$('simsrc').value,parasitics:$('simpar').checked});if(!r)return;
   $('simout').innerHTML=`<div class="muted">${r.n_devices} devices, written to ${esc(r.path)}</div><pre class="out">${esc(r.preview)}</pre>`}

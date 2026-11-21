@@ -173,7 +173,7 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
     return mcp
 
 
-def _start_ui(port: int, workspace: str, pdk: str | None) -> int | None:
+def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None = None) -> int | None:
     """Serve the web UI from this process, so that whenever an agent's program starts the
     server, the person can watch it at http://127.0.0.1:PORT without starting anything.
     The UI is the owner's: it gets its own owner session; both sides re-read the workspace
@@ -182,7 +182,8 @@ def _start_ui(port: int, workspace: str, pdk: str | None) -> int | None:
         return None
     from .ui import serve
     try:
-        serve(Session(pdk or find_default_pdk(), workspace), "127.0.0.1", port, block=False)
+        serve(Session(pdk or find_default_pdk(), workspace), "127.0.0.1", port, block=False,
+              assistants_path=assistants)
     except OSError:
         print(f"rhythmock: port {port} is in use, probably by a web UI opened earlier; not starting another. "
               f"A UI on the same workspace shows this agent's work too.", file=sys.stderr)
@@ -201,6 +202,7 @@ def main(argv: list[str] | None = None):
     ap.add_argument("--constraints", help="JSON file with region constraints applied to every new layout")
     ap.add_argument("--freeze-constraints", action="store_true",
                     help="agents cannot add or remove region constraints")
+    ap.add_argument("--assistants", help="assistants.toml for the web UI's Assistant tab (default: ./assistants.toml)")
     ap.add_argument("--ui-port", type=int, default=8800,
                     help="the web UI for watching and editing, served by this same process at "
                          "http://127.0.0.1:PORT (default 8800; 0 = none). If the port is taken, e.g. by a "
@@ -208,7 +210,7 @@ def main(argv: list[str] | None = None):
     ap.add_argument("--no-auto", action="store_true",
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
-    ui_port = _start_ui(a.ui_port, a.workspace, a.pdk)
+    ui_port = _start_ui(a.ui_port, a.workspace, a.pdk, a.assistants)
     preset = load_constraint_file(a.constraints) if a.constraints else None
     session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto,
                       role="agent")

@@ -82,6 +82,7 @@ def main(argv: list[str] | None = None):
     u = sub.add_parser("ui", help="local web UI")
     u.add_argument("--port", type=int, default=8800)
     u.add_argument("--host", default="127.0.0.1")
+    u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: ./assistants.toml)")
     im = sub.add_parser("import", help="use a SPICE/CDL, gate-level Verilog or JSON netlist as the schematic")
     im.add_argument("netlist")
     im.add_argument("--design", required=True)
@@ -218,7 +219,7 @@ def main(argv: list[str] | None = None):
             return 0 if drc["clean"] and lvs["match"] else 1
         elif a.cmd == "ui":
             from .ui import serve
-            serve(S, a.host, a.port)
+            serve(S, a.host, a.port, assistants_path=a.assistants)
         elif a.cmd == "sim":
             vec = json.loads(open(a.vectors).read()) if a.vectors else None
             r = S.simulate_logic(a.design, a.source, vec, a.clock, a.period)

@@ -26,7 +26,7 @@ With [pixi](https://pixi.sh) (the supported way; see `../README.md`, "What
 you need"):
 
     pixi run test              # first time: installs Python, the packages, ngspice and the test browser
-                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 137 tests
+                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 142 tests
 
 In this README, commands are written bare (`rhythmock ...`); prefix them with
 `pixi run`, or run `pixi shell` once to get a shell where they work as
@@ -92,6 +92,15 @@ stderr; a UI on the same workspace shows the agent's work either way.
 `--ui-port N` picks another port, `--ui-port 0` turns it off.
 
 ![web UI](docs/ui.png)
+
+**Assistant tab.** Starts an AI agent program listed in `assistants.toml`
+(next to where rhythmock runs; template: `../assistants.example.toml`; or
+`--assistants PATH`) with your request and what you have open, and shows its
+output live (Stop ends it). Any provider: an entry is a name and a command
+line with `{prompt}` (one argument, no shell) or the request on standard
+input. The program uses the MCP tools like any agent. The web server answers
+only its own page (Host and Origin are checked), so other web sites in the
+same browser cannot start assistants or change designs.
 
 **Editing and saving.** With Select, click a shape, via, label or cell to
 select it (click the same spot again for the next object underneath); its

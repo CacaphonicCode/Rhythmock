@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.14.0, 137
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.15.0, 142
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -47,6 +47,7 @@ is summarised in `kit_data/`. What is open:
 |---|---|
 | `README.md` | this file |
 | `pixi.toml`, `pixi.lock` | every dependency and its exact version, for every platform (see What you need) |
+| `assistants.example.toml` | template for `assistants.toml`: the AI agent programs the web UI's Assistant tab can start (see Getting started) |
 | `FOR_FUTURE_MODELS.md` | **instructions for models**: rules, reading order, checklists, supervision, pitfalls |
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
@@ -104,7 +105,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (137, about a minute). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (142, about a minute). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
@@ -137,6 +138,16 @@ you mark there (keep-out or locked regions) belong to you: the agent sees
 them and is warned or stopped by them, but cannot remove them. The UI and
 the MCP server offer exactly the same operations, so neither can do anything
 the other can't (a test enforces this).
+
+**Asking an AI for help while you work.** The web UI's **Assistant** tab
+starts an AI agent program of your choice with your request, and shows its
+answer as it comes; it works on the design through the same tools as any
+agent, so you see its changes and can undo them. rhythmock is not tied to a
+provider: copy `assistants.example.toml` to `assistants.toml` and list the
+program(s) you use (Claude Code, Codex, Gemini CLI, OpenCode, or your own),
+each connected to http://127.0.0.1:8765/mcp in its own settings. The MCP
+server has no matching tool: starting an agent is not a design operation,
+the one deliberate difference between the two.
 
 **Undo and saving.** Edits (yours and the agent's) are written to the design
 at once and can be undone one by one in the UI (Ctrl+Z), whoever made them;
