@@ -103,11 +103,15 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
     @tool
     def synthesize(design: str, top: str, verilog_path: str | None = None,
-                   verilog_source: str | None = None, reset_layout: bool = True) -> dict:
+                   verilog_source: str | None = None, reset_layout: bool = True,
+                   parameters: dict | None = None) -> dict:
         """Synthesize Verilog (file path or inline source) with Yosys onto the
         PDK cell library and store the result as the schematic of `design`.
-        `top` is the top module name. Region constraints are kept."""
-        return S.synthesize(design, top, verilog_path, verilog_source, reset_layout)
+        `top` is the top module name. `parameters` overrides parameters of the
+        top module, e.g. {"A_WIDTH": 8, "MODE": "fast"}. The Verilog is kept with
+        the design (verilog_simulate can run it with a testbench). Region
+        constraints are kept."""
+        return S.synthesize(design, top, verilog_path, verilog_source, reset_layout, parameters)
 
     @tool
     def schematic_import(design: str, path: str, fmt: str = "auto", top: str | None = None,

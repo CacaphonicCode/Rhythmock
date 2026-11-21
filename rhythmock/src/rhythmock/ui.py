@@ -303,6 +303,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
    <option value="empty">empty schematic (draw it by hand)</option></select></div>
  <div class="row" id="ndfilerow" style="display:none"><input id="ndpath" size="44" placeholder="file path, e.g. rhythmock/examples/counter4.v (relative to where rhythmock runs)"></div>
  <textarea id="ndtext" rows="7" placeholder="module inv(input a, output y);&#10;  assign y = ~a;&#10;endmodule"></textarea>
+ <div class="row" id="ndparamrow"><input id="ndparams" size="34" placeholder="parameters (optional), e.g. A_WIDTH=4, B_WIDTH=4"></div>
  <div class="row"><span id="ndtoprow"><input id="ndtop" size="12" placeholder="top module"></span><button id="ndcreate" class="primary" onclick="newDesign()">Create</button>
   <span class="muted">Verilog is synthesized into a schematic of library cells.</span></div>
  </div>
@@ -623,16 +624,23 @@ async function runTool(){const t=TOOLS.find(x=>x.name==$('tname').value);const a
 async function loadActivity(){if(!D)return;try{const a=await get('/api/activity?limit=12&design='+encodeURIComponent(D));
   $('actl').innerHTML=`<div>${a.n_calls} calls, ${a.n_errors} errors</div><table>`+a.recent.slice().reverse().map(r=>`<tr><td>${esc(r.t.slice(11))}</td><td>${esc(r.source)}</td><td>${esc(r.tool)}</td><td>${r.ok?'':'<span class="pill bad" title="'+esc(r.error||'')+'">error</span>'}</td><td>${Math.round(r.ms)} ms</td></tr>`).join('')+'</table>'}catch(e){}}
 function ndSrc(){const v=$('ndsrc').value;$('ndtext').style.display=v=='vtext'?'':'none';
-  $('ndfilerow').style.display=(v=='vtext'||v=='empty')?'none':'';$('ndtoprow').style.display=v=='empty'?'none':''}
+  $('ndfilerow').style.display=(v=='vtext'||v=='empty')?'none':'';$('ndtoprow').style.display=v=='empty'?'none':'';
+  $('ndparamrow').style.display=(v=='vtext'||v=='vfile')?'':'none'}
+// "A=4, NAME=fast" -> {A:4, NAME:"fast"}; null when the box is empty
+function ndParams(){const s=$('ndparams').value.trim();if(!s)return null;const o={};
+  for(const part of s.split(/[,;\n]+/)){const m=/^\s*([A-Za-z_]\w*)\s*=\s*(.+?)\s*$/.exec(part);if(!m)throw new Error(`parameters: "${part.trim()}" is not NAME=value`);
+    o[m[1]]=/^-?\d+$/.test(m[2])?+m[2]:m[2]}return o}
 async function newDesign(){const n=$('ndname').value.trim(),v=$('ndsrc').value,top=$('ndtop').value.trim(),path=$('ndpath').value.trim();
   if(!n){say('Give the new design a name.');return}
   if([...$('design').options].some(o=>o.value==n)&&!confirm(`Design "${n}" exists. Replace its schematic (and reset its layout)?`))return;
-  let r=null;
+  let r=null,params=null;
+  try{params=ndParams()}catch(e){say(e.message);return}
+  const pa=params?{parameters:params}:{};
   if(v=='vtext'){const src=$('ndtext').value;const m=/\bmodule\s+(\w+)/.exec(src);
     if(!src.trim()){say('Type or paste the Verilog first.');return}
-    r=await call('synthesize',{design:n,top:top||(m&&m[1])||n,verilog_source:src})}
+    r=await call('synthesize',{design:n,top:top||(m&&m[1])||n,verilog_source:src,...pa})}
   else if(v=='vfile'){if(!path){say('Give the path of the Verilog file.');return}
-    r=await call('synthesize',{design:n,top:top||n,verilog_path:path})}
+    r=await call('synthesize',{design:n,top:top||n,verilog_path:path,...pa})}
   else if(v=='netlist'){if(!path){say('Give the path of the netlist.');return}
     r=await call('schematic_import',{design:n,path,...(top?{top}:{})})}
   else if(v=='gds'){if(!path){say('Give the path of the layout file.');return}

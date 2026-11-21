@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -39,8 +40,24 @@ def _run_yosys(script: Path, cwd: Path) -> str:
     return log
 
 
+def _param_value(name: str, v) -> str:
+    """A parameter value as Yosys takes it: an integer, or a quoted string."""
+    if not re.fullmatch(r"[A-Za-z_]\w*", str(name)):
+        raise SynthError(f"bad parameter name {name!r}")
+    if isinstance(v, bool) or not isinstance(v, (int, str)):
+        raise SynthError(f"parameter {name}: give an integer or a string, not {v!r}")
+    if isinstance(v, int) or re.fullmatch(r"-?\d+", v):
+        return str(int(v))
+    if re.fullmatch(r"\d*'[sS]?[bodhBODH][0-9a-fA-F_xXzZ]+", v):     # a sized literal such as 4'b1010
+        return v
+    if '"' in v or "\n" in v:
+        raise SynthError(f"parameter {name}: unsupported value {v!r}")
+    return f'"{v}"'
+
+
 def synthesize(pdk: Pdk, verilog: str | Path, top: str, is_source_text: bool = False,
-               extra_passes: list[str] | None = None) -> Schematic:
+               extra_passes: list[str] | None = None, parameters: dict | None = None) -> Schematic:
+    """parameters: {NAME: value} overrides of the top module's parameters."""
     if pdk.liberty is None:
         raise SynthError("PDK has no liberty file ([files].liberty in pdk.toml)")
     with tempfile.TemporaryDirectory() as td:
@@ -57,7 +74,8 @@ def synthesize(pdk: Pdk, verilog: str | Path, top: str, is_source_text: bool = F
         shutil.copy(pdk.liberty, tdp / "cells.lib")
         dont = " ".join(f"-dont_use {c}" for c in pdk.stdcell.get("dont_use", []))
         hi, lo = pdk.stdcell.get("tie_high"), pdk.stdcell.get("tie_low")
-        s = ["read_verilog -sv design.v", f"hierarchy -check -top {top}", f"synth -top {top} -flatten",
+        chparam = "".join(f" -chparam {k} {_param_value(k, v)}" for k, v in (parameters or {}).items())
+        s = ["read_verilog -sv design.v", f"hierarchy -check -top {top}{chparam}", f"synth -top {top} -flatten",
              f"dfflibmap -liberty cells.lib {dont}", f"abc -liberty cells.lib {dont}"]
         if hi and lo:
             s.append(f"hilomap -hicell {hi[0]} {hi[1]} -locell {lo[0]} {lo[1]}")
@@ -67,7 +85,10 @@ def synthesize(pdk: Pdk, verilog: str | Path, top: str, is_source_text: bool = F
         data = json.loads((tdp / "out.json").read_text())
     if top not in data["modules"]:
         raise SynthError(f"top module '{top}' not produced; modules: {list(data['modules'])}")
-    return schematic_from_yosys(pdk, data["modules"][top], top, {"verilog": src_name, "script": s})
+    src = {"verilog": src_name, "script": s}
+    if parameters:
+        src["parameters"] = dict(parameters)
+    return schematic_from_yosys(pdk, data["modules"][top], top, src)
 
 
 def schematic_from_yosys(pdk: Pdk, mod: dict, top: str, source: dict | None = None) -> Schematic:

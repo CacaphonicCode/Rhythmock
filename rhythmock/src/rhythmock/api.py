@@ -480,17 +480,29 @@ class Session:
 
     # ---------------------------------------------------------- schematic
     def synthesize(self, design: str, top: str, verilog_path: str | None = None,
-                   verilog_source: str | None = None, reset_layout: bool = True) -> dict:
+                   verilog_source: str | None = None, reset_layout: bool = True,
+                   parameters: dict | None = None) -> dict:
         if not verilog_path and not verilog_source:
             raise ApiError("give verilog_path or verilog_source")
         from .synth import SynthError
         try:
-            sch = synthesize(self.pdk, verilog_source or verilog_path, top, is_source_text=bool(verilog_source))
+            text = verilog_source if verilog_source else Path(verilog_path).read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            raise ApiError(f"cannot read {verilog_path}: {e}") from e
+        try:
+            sch = synthesize(self.pdk, text, top, is_source_text=True, parameters=parameters)
         except SynthError as e:
             raise ApiError(str(e)) from e
+        if verilog_path:
+            sch.source["verilog"] = str(verilog_path)
         self._adopt_schematic(design, sch, reset_layout)
-        return {"design": design, **sch.summary(), "transistors": sch.transistor_count(),
-                "next": "inspect with schematic_get, then place cells (layout_place / auto_place)"}
+        # the Verilog, kept with the design: verilog_simulate can compile it with a testbench
+        (self._dir(design) / "source.v").write_text(text, encoding="utf-8")
+        out = {"design": design, **sch.summary(), "transistors": sch.transistor_count(),
+               "next": "inspect with schematic_get, then place cells (layout_place / auto_place)"}
+        if parameters:
+            out["parameters"] = dict(parameters)
+        return out
 
     def _adopt_schematic(self, design: str, sch: Schematic, reset_layout: bool):
         sch.name = design

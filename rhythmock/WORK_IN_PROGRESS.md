@@ -16,7 +16,7 @@ Verilog testbench.
 
 **Plan** (tick when committed):
 
-1. [ ] `synthesize(..., parameters={NAME: value})` (Yosys `hierarchy
+1. [x] `synthesize(..., parameters={NAME: value})` (Yosys `hierarchy
        -chparam`); the design's Verilog is kept as `<design>/source.v`; a
        "parameters" box under New design; test.
 2. [ ] Icarus Verilog 13 through pixi (not on Apple-silicon Macs, like
