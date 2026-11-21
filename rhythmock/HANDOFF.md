@@ -16,6 +16,31 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.15.0 (2026-11-21): an Assistant tab for any AI agent
+
+The owner wants to ask an AI for help from the web UI while working by hand,
+and it must not be tied to one provider.
+
+* `assistants.py`: `assistants.toml` (default: where rhythmock runs;
+  `--assistants PATH`; gitignored; template `../assistants.example.toml`)
+  lists programs by name and command line. `{prompt}` is replaced by the
+  request as ONE argument (no shell); without it the request goes to stdin.
+  Context (design, selected object, MCP URL) is prefixed unless switched off.
+  One run per web server; output live; stop / `timeout_s` kill the process
+  group.
+* Web UI: Assistant tab; endpoints `/api/assistants`, `/api/assistant/run`,
+  `/api/assistant/ask`, `/api/assistant/stop`. The deliberate parity
+  exception (test_parity says why): agents get no "start an agent" tool.
+* **Same-site check for the whole web server** (`ui._trusted`): Host must be
+  this machine (or the `--host` address) and a browser's Origin /
+  Sec-Fetch-Site the page itself. Before this, any web site open in the
+  owner's browser could have changed designs through `/api/call`.
+* The example commands for Codex, Gemini CLI and OpenCode follow their
+  documented non-interactive modes and have not been run with rhythmock;
+  neither has Claude Code's.
+* Tests: `tests/test_assistants.py` (stand-in assistant; also in a browser).
+* Checked: `pixi run test` 142 passed.
+
 ## v0.14.0 (2026-11-21): Verilog parameters and testbench simulation
 
 The owner wants an agent to write a parametric Verilog design (their example:

@@ -102,7 +102,7 @@ Good signs:
 
 * It tells you what it **verified** (ran, saw the result) separately from
   what it **assumes**.
-* It reports the test result as a line like `137 passed` and the number does
+* It reports the test result as a line like `142 passed` and the number does
   not go down from one session to the next.
 * Before larger work it writes its plan into `rhythmock/WORK_IN_PROGRESS.md`,
   and at the end it commits and pushes its work to GitHub.
@@ -218,7 +218,7 @@ version (with a label if you like). "Unsaved changes" means the design
 differs from its last saved version; **Revert** returns to it, and **Undo**
 reverses single changes.
 
-**Tests ("137 passed").** Small automatic checks that rhythmock still works.
+**Tests ("142 passed").** Small automatic checks that rhythmock still works.
 They are run before every commit. The count should only go up.
 
 **`pdk.toml`.** The settings file that tells rhythmock where a kit's files are
@@ -243,6 +243,14 @@ sentences, what is missing and how to fix it.
 | `rhythmock/WORK_IN_PROGRESS.md` | the model | what is being worked on right now |
 
 ## 8. Questions you may have
+
+**How do I ask an AI for help while I work in the web UI?** Open the
+**Assistant** tab, pick an assistant, type your request and press Ask; its
+answer appears below, and any change it makes shows up in the picture (Undo
+takes it back). Which AI programs appear there is up to you: copy
+`assistants.example.toml` to `assistants.toml` in the Rhythmock folder and
+remove the `#` in front of the one(s) you use. Any provider works; each
+program must be connected to rhythmock once (the file says how).
 
 **I changed a design in the web UI by accident. How do I get back?** The
 header at the top of the page always says whether the design has unsaved
