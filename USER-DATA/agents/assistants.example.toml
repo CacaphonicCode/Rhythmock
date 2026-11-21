@@ -34,6 +34,10 @@
 #               json-lines          any other program writing one JSON object per line
 #               text                plain text, the default: shown as it is, tokens unknown
 #             The command must include the matching flag, as the entries below do.
+#   verified  (optional) the version and date it was tested with rhythmock, written
+#             by `rhythmock agent verify -a NAME --record`. Without it, every run of
+#             the program carries a WARNING (it is untested); a different installed
+#             version gets a note. How to test one: rhythmock/docs/TESTING_AGENTS.md.
 #
 # Permission. An agent program normally asks before using a tool, and it cannot ask
 # you from inside the web page: in this mode it refuses instead, usually WITHOUT an
@@ -63,6 +67,7 @@ command = ["claude", "-p", "{prompt}",
            "--allowedTools", "mcp__rhythmock", "--setting-sources", "project,local",
            "--output-format", "stream-json", "--verbose", "--thinking-display", "summarized"]
 output = "claude-stream-json"                # reasoning (as summaries), every step and token use in the run logs
+verified = "2.1.330 (Claude Code), 2026-11-21"   # tested with rhythmock (rhythmock agent verify)
 model_args = ["--model", "{model}"]          # e.g. -m opus, -m sonnet, or a full model name
 install = "https://code.claude.com/docs"
 

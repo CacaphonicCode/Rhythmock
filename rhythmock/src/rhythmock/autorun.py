@@ -146,6 +146,8 @@ def init(ws: W.Workspace, assistant: str, model: str | None = None, assistants_p
     _declare(ws, a, model, apath)
     out(f"agent of {ws.name}: {a['name']}" + (f" (model {model})" if model else "")
         + f"; {h.get('version') or 'installed'}" + (f"; {h['connection']}" if h.get("connection") else ""))
+    for w in h.get("untested") or []:
+        out(w)
     return 0
 
 
@@ -234,10 +236,12 @@ class _VerboseLog:
         m, s = divmod(max(0, int(ts - self.t0)), 60)
         return f"[{m:02d}:{s:02d}]"
 
-    def header(self, run_name: str, ws_name: str, a: dict, model: str | None, request: str):
+    def header(self, run_name: str, ws_name: str, a: dict, model: str | None, request: str,
+               untested: list[str] = ()):
         fmt = a.get("output", "text")
         self.txt.write(f"Verbose log of run {run_name} in workspace {ws_name}: {a['name']}"
-                       + (f" (model {model})" if model else "") + f"\nOutput format: {fmt}"
+                       + (f" (model {model})" if model else "") + "".join(f"\n{w}" for w in untested)
+                       + f"\nOutput format: {fmt}"
                        + ("  (plain text: the program's own lines; set output = ... and its JSON flag in "
                           "assistants.toml to see its reasoning and token use)" if fmt == "text" else "")
                        + "\n✻ = reasoning, ● = what it says, ⏺ = a tool call, ⎿ = its result, ■ = the end"
@@ -311,6 +315,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     if not assistant and declared and model is None:
         model = declared.get("model")
     a = with_model(a, model, apath)
+    untested = A.trust(a, A.program_version(a))          # warnings for an untested program (TESTING_AGENTS.md)
     missing = [f for f in files if not Path(f).expanduser().is_file()]
     if missing:
         raise RunError(f"file(s) not found: {', '.join(missing)}")
@@ -373,11 +378,12 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         if snap:
             head.append(f"  snapshot  : \"{snap['name']}\" (undo the run: rhythmock -w {ws.name} snapshot restore "
                         f"\"{snap['name']}\")")
+        head += ["  " + w for w in untested]
         head.append(f"  full log  : tail -f \"{folder / 'report.txt'}\"")
         head.append(f"  reasoning : tail -f \"{folder / 'verbose-log.txt'}\"")
         for line in head:
             out(line)
-        vlog.header(run_name, ws.name, a, model, request)
+        vlog.header(run_name, ws.name, a, model, request, untested)
         log.text("\n".join(head) + f"\n  started   : {time.strftime('%Y-%m-%d %H:%M:%S')}"
                  + f"\n  program   : {a['command'][0]} (working folder {cwd})"
                  + "\n\n----- the request sent to the agent -----\n" + request
@@ -465,7 +471,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     calls = st.get("calls", {"n": 0, "failed": 0})
     run_info = st.get("run") or {}
     minutes = (time.time() - t0) / 60
-    head = [f"Run {run_name} in workspace {ws.name}: {a['name']}" + (f" ({model})" if model else "") +
+    head = list(untested) + [f"Run {run_name} in workspace {ws.name}: {a['name']}" + (f" ({model})" if model else "") +
             f", {minutes:.1f} min, {calls['n']} design-tool calls ({calls['failed']} failed), "
             + ("stopped by you" if interrupted else f"agent exit code {run_info.get('exit_code')}"),
             describe_tokens(tokens)]
@@ -479,6 +485,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             "inputs": [str(p) for p in inputs], "snapshot_before": snap["name"] if snap else None,
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
             "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
+            "untested": [w for w in untested if w.startswith("WARNING")], "notes": untested,
+            "verified": a.get("verified"),
             "warnings": st.get("warnings", [])}
     (folder / "summary.txt").write_text(text, encoding="utf-8")
     (folder / "summary.json").write_text(json.dumps({**info, "summary": rep}, indent=1, default=str),
@@ -531,3 +539,103 @@ def _stop(proc: subprocess.Popen, workspace: Path | None = None):
                 f.unlink()
         except (OSError, ValueError, AttributeError):
             pass
+
+
+VERIFY_REQUEST = ("Design a 2-input AND gate: module and2 with inputs a and b and output y. Take it all the way "
+                  "(Verilog with a self-checking testbench, synthesis, schematic check, placement, routing, DRC, LVS, "
+                  "layout simulation) until design_summary says done. Explain your reasoning briefly as you go.")
+
+
+def verify(assistant: str | None = None, model: str | None = None, assistants_path: str | None = None,
+           record: bool = False, timeout_s: float = 1800.0, ui_port: int = 0, mcp_port: int = 8765,
+           out=print) -> int:
+    """Tests an agent program with rhythmock (rhythmock/docs/TESTING_AGENTS.md): one small
+    whole design in a new workspace, then checks what the run shows. With record, a passing
+    program gets `verified = "<version>, <date>"` in its assistants.toml entry. Returns 0
+    when every required check passes, 1 otherwise. Uses the program's AI allowance."""
+    apath = _assistants_path(assistants_path)
+    a = pick_assistant(A.load(apath), assistant, Path.home())
+    version = A.program_version(a)
+    name = f"verify-{_slug(a['name'])}-{time.strftime('%m%d-%H%M%S')}"
+    ws = W.create(name)
+    out(f"Testing {a['name']} ({version or 'version unknown'}) with rhythmock in workspace {name}; "
+        f"output format {a.get('output', 'text')}. This uses its AI allowance (a small design).")
+    code = prompt(VERIFY_REQUEST, workspace=ws.path, assistant=a["name"], model=model, assistants_path=str(apath),
+                  ui_port=ui_port, mcp_port=mcp_port, timeout_s=timeout_s, out=out)
+    run = ws.runs()[-1] if ws.runs() else None
+    if run is None or not (run / "summary.json").exists():
+        out("FAILED: the run left no summary; see the run folder and server.log")
+        return 1
+    s = json.loads((run / "summary.json").read_text())
+    events = [json.loads(l) for l in (run / "verbose-log.jsonl").read_text().splitlines() if l.strip()] \
+        if (run / "verbose-log.jsonl").exists() else []
+    mcp_tools = set()
+    for line in (ws.path / "activity.jsonl").read_text().splitlines() if (ws.path / "activity.jsonl").exists() else []:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("source") == "mcp":
+            mcp_tools.add(r.get("tool"))
+    fmt = a.get("output", "text")
+    parsed = sum(1 for e in events if isinstance(e.get("raw"), dict))
+    seen = [e for e in events if e.get("kind") == "tool_call"
+            and any(str(e.get("tool", "")).replace("__", ".").split(".")[-1] == t for t in mcp_tools)]
+    calls = (s.get("calls") or {}).get("n", 0)
+    tok = s.get("tokens") or {}
+    checks = [
+        ("the program ran and exited normally", s.get("exit_code") == 0, True),
+        ("it reached rhythmock and used its tools (at least 3 calls)", calls >= 3, True),
+        ("it finished the design (every stage passes)", bool(s.get("success")), True),
+        (f'its output was read in the format "{fmt}"', fmt == "text" or parsed > 0, True),
+        ("its rhythmock tool calls appear in its output (the reader sees its actions)",
+         fmt == "text" or len(seen) >= max(1, calls // 2), fmt != "text"),
+        ("it reported its token use", fmt == "text" or bool(tok.get("reported")), fmt != "text"),
+        ("its reasoning appears in the verbose log (not required: some models or settings show none)",
+         any(e.get("kind") == "thinking" and "left the text out" not in (e.get("text") or "") for e in events), False),
+    ]
+    out("\nChecks:")
+    for text, ok, required in checks:
+        out(f"  [{'pass' if ok else ('FAIL' if required else 'no  ')}] {text}")
+    out(f"  tool calls seen in its output: {len(seen)} of {calls} rhythmock calls; "
+        f"{describe_tokens_line(tok)}")
+    out(f"  run folder: {run}")
+    passed = all(ok for _t, ok, required in checks if required)
+    if not passed:
+        out("\nNOT VERIFIED. What to do next is in rhythmock/docs/TESTING_AGENTS.md (read the run's verbose-log.jsonl "
+            "and the program's raw lines in it, fix the reader in agentlog.py or the entry in assistants.toml).")
+        return 1
+    stamp = f"{version or a['name']}, {time.strftime('%Y-%m-%d')}"
+    out(f'\nVERIFIED. Its assistants.toml entry may now say:  verified = "{stamp}"')
+    from .agentlog import VERIFIED_FORMATS
+    if fmt not in VERIFIED_FORMATS:
+        out(f'The reader for "{fmt}" worked on real output: add it to VERIFIED_FORMATS in agentlog.py with a test '
+            f"(rhythmock/docs/TESTING_AGENTS.md, step 5).")
+    if record:
+        _record_verified(apath, a["name"], stamp)
+        out(f"Recorded in {apath}.")
+    return 0
+
+
+def describe_tokens_line(tok: dict) -> str:
+    from .agentlog import describe_tokens
+    return describe_tokens(tok) if tok else "tokens: none"
+
+
+def _record_verified(apath: Path, name: str, stamp: str):
+    """Sets `verified` in the named entry of an assistants.toml, keeping everything else."""
+    import tomllib
+    lines = Path(apath).read_text(encoding="utf-8").splitlines(keepends=True)
+    start = next(i for i, l in enumerate(lines)
+                 if re.match(r'\s*name\s*=\s*"' + re.escape(name) + r'"\s*(#.*)?$', l))
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("[[")), len(lines))
+    new = f'verified = "{stamp}"                # by rhythmock agent verify\n'
+    for i in range(start + 1, end):
+        if re.match(r"\s*verified\s*=", lines[i]):
+            lines[i] = new
+            break
+    else:
+        lines.insert(start + 1, new)
+    text = "".join(lines)
+    tomllib.loads(text)                                   # never write a file that does not read
+    Path(apath).write_text(text, encoding="utf-8")

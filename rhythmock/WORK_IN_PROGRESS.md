@@ -17,7 +17,7 @@ commit.)
 
 **Plan:**
 
-1. [ ] `assistants.trust()` + `verified` per entry, `agentlog.VERIFIED_FORMATS`;
+1. [x] `assistants.trust()` + `verified` per entry, `agentlog.VERIFIED_FORMATS`;
    warnings in agent init, run header, summary/report/verbose files and JSON,
    `report --all`, `rhythmock assistants`, the web UI; `agent verify -a NAME
    [--record]`; tests.

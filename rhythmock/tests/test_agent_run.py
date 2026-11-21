@@ -3,6 +3,7 @@ log and a summary at the end, and the summary itself (design_summary). A stand-i
 drives rhythmock's real MCP server through the whole flow."""
 import os
 import shutil
+import platform
 import sys
 from pathlib import Path
 
@@ -61,7 +62,12 @@ STAND_IN = r'''
 import os, re, sys, json
 from rhythmock import client
 url, prompt = os.environ["RHYTHMOCK_MCP_URL"], os.environ["RHYTHMOCK_PROMPT"]
-path = re.search(r"Provided file: (\S+)", prompt).group(1)
+m = re.search(r"Provided file: (\S+)", prompt)
+if m:
+    path = m.group(1)
+else:                                                # no file given (agent verify): write the adder itself
+    path = os.path.join(os.getcwd(), "adder.v")
+    open(path, "w").write(os.environ["ADDER_SRC"])
 JSON = os.environ.get("STAND_IN_JSON") == "1"      # write what Claude Code writes with --output-format stream-json
 def emit(d):
     print(json.dumps(d), flush=True)
@@ -98,13 +104,15 @@ else:
 '''
 
 
-def _stand_in(tmp_path, monkeypatch, output=None):
+def _stand_in(tmp_path, monkeypatch, output=None, verified="Python {v} (the stand-in)"):
     import json
     agent = tmp_path / "stand_in_agent.py"
     agent.write_text(STAND_IN)
     conf = tmp_path / "assistants.toml"
     conf.write_text(f'[[assistant]]\nname = "Stand-in"\ncommand = {json.dumps([sys.executable, str(agent)])}\n'
-                    'model_args = ["--model", "{model}"]\n' + (f'output = "{output}"\n' if output else ""))
+                    'model_args = ["--model", "{model}"]\n' + (f'output = "{output}"\n' if output else "")
+                    + (f'verified = "{verified.format(v=platform.python_version())}"\n' if verified else ""))
+    monkeypatch.setenv("ADDER_SRC", ADDER)
     if output == "claude-stream-json":
         monkeypatch.setenv("STAND_IN_JSON", "1")
     monkeypatch.setenv("TB", TB)
@@ -292,3 +300,68 @@ def test_tokens_and_the_verbose_log_of_a_program_that_reports_them(tmp_path, mon
     assert json.loads(capsys.readouterr().out)[0]["tokens"] == 10750
     assert cli.main(["-w", "Tok", "report", "--verbose"]) == 0
     assert "✻ Thinking" in capsys.readouterr().out
+
+
+def test_untested_programs_get_a_warning():
+    a = {"name": "NewBot", "command": ["newbot"], "output": "codex-json", "verified": None}
+    w = A.trust(a)
+    assert len(w) == 2 and w[0].startswith('WARNING: "NewBot" has not been tested with rhythmock')
+    assert "rhythmock agent verify -a \"NewBot\"" in w[0] and "TESTING_AGENTS.md" in w[0]
+    assert 'reader for the output format "codex-json"' in w[1]
+    assert A.trust({**a, "output": "text"}) == [w[0]]                       # plain text needs no reader
+    ok = {"name": "Claude Code", "command": ["claude"], "output": "claude-stream-json",
+          "verified": "2.1.330 (Claude Code), 2026-11-21"}
+    assert A.trust(ok) == [] and A.trust(ok, "2.1.330 (Claude Code)") == []
+    note = A.trust(ok, "2.2.0 (Claude Code)")
+    assert len(note) == 1 and note[0].startswith("Note:") and "installed: 2.2.0" in note[0]
+
+
+@needs_sims
+def test_a_run_of_an_untested_program_says_so_everywhere(tmp_path, monkeypatch, capsys):
+    import json
+    from rhythmock import cli
+    from rhythmock import workspaces as W
+    conf = _stand_in(tmp_path, monkeypatch, verified=None)
+    assert cli.main(["workspace", "new", "Unt"]) == 0
+    capsys.readouterr()
+    assert cli.main(["-w", "Unt", "agent", "init", "stand", "--assistants", str(conf)]) == 0
+    assert "WARNING" in capsys.readouterr().out
+    code = cli.main(["-w", "Unt", "agent", "prompt", "Implement an adder.", "--ui-port", "0", "--mcp-port", "18767"])
+    out = capsys.readouterr().out
+    run = W.Workspace(W.root() / "Unt").runs()[0]
+    assert code == 0, out
+    assert '  WARNING: "Stand-in" has not been tested with rhythmock' in out           # at the start
+    assert (run / "summary.txt").read_text().startswith('WARNING: "Stand-in" has not been tested')
+    assert "WARNING" in (run / "report.txt").read_text() and "WARNING" in (run / "verbose-log.txt").read_text()
+    s = json.loads((run / "summary.json").read_text())
+    assert s["untested"] and s["verified"] is None
+    assert json.loads((run / "report.json").read_text())["untested"]
+    assert cli.main(["-w", "Unt", "report", "--all"]) == 0
+    table = capsys.readouterr().out
+    assert "! Stand-in" in table and "! = an agent program not tested with rhythmock" in table
+
+
+@needs_sims
+def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, capsys):
+    from rhythmock import cli
+    conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json", verified=None)
+    code = cli.main(["agent", "verify", "-a", "stand", "--assistants", str(conf), "--record",
+                     "--ui-port", "0", "--mcp-port", "18768"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    for check in ("[pass] the program ran and exited normally", "[pass] it reached rhythmock",
+                  "[pass] it finished the design", '[pass] its output was read in the format "claude-stream-json"',
+                  "[pass] its rhythmock tool calls appear in its output", "[pass] it reported its token use",
+                  "[pass] its reasoning appears"):
+        assert check in out, out
+    assert "VERIFIED." in out and "tool calls seen in its output: 7 of 7" in out
+    text = conf.read_text()
+    assert 'verified = "' in text and "by rhythmock agent verify" in text
+    assert A.trust(A.load(conf)[0]) == []                                     # no warning any more
+    # a program whose output does not match its declared format fails the check
+    monkeypatch.setenv("STAND_IN_JSON", "0")
+    code = cli.main(["agent", "verify", "-a", "stand", "--assistants", str(conf),
+                     "--ui-port", "0", "--mcp-port", "18769"])
+    out = capsys.readouterr().out
+    assert code == 1 and '[FAIL] its output was read in the format "claude-stream-json"' in out
+    assert "NOT VERIFIED" in out and "TESTING_AGENTS.md" in out

@@ -31,6 +31,15 @@ import json
 
 FORMATS = ("text", "claude-stream-json", "codex-json", "gemini-stream-json", "opencode-json", "json-lines")
 
+# Readers checked against a real program's output (format: what it was checked with).
+# A reader not listed here follows the program's documentation only: runs with it get
+# a warning that token counts and the reasoning log may be wrong
+# (rhythmock/docs/TESTING_AGENTS.md says how to check one and add it here).
+VERIFIED_FORMATS = {
+    "text": "plain text needs no reader",
+    "claude-stream-json": "Claude Code 2.1.330, 2026-11-21",
+}
+
 SHORT = 300            # characters of a tool argument or result in the short rendering
 
 
