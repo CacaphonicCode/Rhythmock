@@ -16,6 +16,28 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.12.0 (2026-11-20): a facelift for the web UI
+
+The owner found the page "pretty obtuse" and asked for a new coat of paint.
+
+* **Pictures keep their colours** at every zoom (`render.layer_style`): no
+  layer uses a dot pattern any more (KLayout blends those differently at
+  each scale, so the picture turned from orange to green when the window
+  changed size). Wells are pale solid fills that let the rest show through,
+  implants outlines, active / poly / contacts solid, metals hatched. The page
+  shows the same styles as a legend (`ui._legend`).
+* **Tool strip** over the picture: Select, Rectangle, Via, Label, Keep-out,
+  Locked, Region (keys V R A T K L G, Esc), drawing directly with the mouse.
+* **Zoom and pan:** wheel around the pointer, middle button or Space + drag;
+  the current picture is stretched at once (CSS transform on `#canvas`,
+  `preview()`), the sharp picture follows from the server.
+* **Tabs** instead of one long column: Design, Layout, Check, Simulate,
+  History, Agent, All tools. All element ids and tool calls are unchanged
+  (test_parity unchanged); browser tests open the tab they use.
+* Tests: `test_ui_editing_browser.py` draws with each tool, zooms and pans;
+  `test_render_axes.py` checks that no layer uses a dot pattern.
+* Checked: `pixi run test` 133 passed.
+
 ## v0.11.0 (2026-11-20): undo/redo, clickable shapes, explicit saving
 
 The owner edited the example counter in the web UI without knowing every edit
@@ -52,7 +74,7 @@ saved-versus-unsaved model, leaving its design to us.
   written with `RHYTHMOCK_DECK_MODE=record`; `off` skips decks, used by the
   web-UI tests (they test the page, not the deck).
 * Known: the layout picture's colours change with zoom (KLayout's fill
-  patterns blend differently at each scale); for the UI facelift.
+  patterns blend differently at each scale); fixed in v0.12.0.
 * Checked: `pixi run test` 131 passed.
 
 ## v0.10.0 (2026-11-20): pixi manages every dependency
