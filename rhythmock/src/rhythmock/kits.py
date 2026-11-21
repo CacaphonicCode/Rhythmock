@@ -2,7 +2,8 @@
 workspace uses.
 
 Every folder in `Rhythmock/USER-DATA/ProcessDesignKit/` is one complete kit, named by its
-folder: its `pdk.toml` (docs/PDK_GUIDE.md) and the files that names. Only
+folder: its files in labeled subfolders (kitlayout.py) and a `pdk.toml` with the
+settings that cannot be found by looking (docs/PDK_GUIDE.md). Only
 `freepdk45/` is in git; every other folder there is git-ignored, so a
 confidential kit can live there safely. `$RHYTHMOCK_KITS` moves the folder.
 
@@ -72,21 +73,29 @@ def list_kits() -> list[dict]:
             continue
         k = {"name": p.name, "path": str(p.resolve()), "ready": False, "title": None,
              "default": p.resolve() == default}
-        cfg = p / "pdk.toml"
-        if not cfg.exists():
-            k["problem"] = f"no pdk.toml yet (rhythmock --pdk {p.name} doctor says what it needs)"
-        else:
-            try:
-                c = tomllib.loads(cfg.read_text(encoding="utf-8"))
-                k["title"] = c.get("name") or p.name
-                if (c.get("files") or {}).get("techfile"):
-                    k["ready"] = True
-                else:
-                    k["problem"] = (f"pdk.toml not filled in yet: put the files in its folders, then "
-                                    f"rhythmock pdk scan {p.name}")
-            except (OSError, ValueError) as e:
-                k["problem"] = f"pdk.toml does not read: {e}"
+        k.update(_state(p))
         out.append(k)
+    return out
+
+
+def _state(p: Path) -> dict:
+    """Whether a kit folder can be loaded: a readable pdk.toml (if any) and a technology file."""
+    from .kitlayout import LayoutError, effective_config, is_laid_out
+    cfg = p / "pdk.toml"
+    if not cfg.exists() and not is_laid_out(p):
+        return {"problem": "not a kit: no pdk.toml and none of the kit folders (rhythmock pdk new NAME makes them)"}
+    try:
+        raw = tomllib.loads(cfg.read_text(encoding="utf-8")) if cfg.exists() else {}
+        c, _found = effective_config(p, raw)
+    except (OSError, ValueError) as e:
+        return {"problem": f"pdk.toml does not read: {e}"}
+    except LayoutError as e:
+        return {"title": raw.get("name") or p.name, "problem": str(e)}
+    out = {"title": c.get("name") or p.name}
+    if c["files"].get("techfile"):
+        out["ready"] = True
+    else:
+        out["problem"] = f"no technology file yet: put the kit's .tf in {p.name}/technology/"
     return out
 
 
@@ -103,9 +112,11 @@ def resolve(value: str | Path, need_config: bool = True) -> Path:
             names = [k["name"] for k in list_kits()]
             raise KitError(f'no kit "{v}" in {kits_dir()} (kits there: {", ".join(names) or "none"}); '
                            "each kit is one folder there, or give a path")
-    if need_config and not (p if p.suffix == ".toml" else p / "pdk.toml").exists():
-        raise KitError(f"the kit {label(p)} has no pdk.toml yet; `rhythmock --pdk {label(p)} doctor` "
-                       "says what it needs (docs/PDK_GUIDE.md describes the file)")
+    if need_config and p.suffix != ".toml":
+        problem = _state(p).get("problem")
+        if problem:
+            raise KitError(f"the kit {label(p)} cannot be used yet: {problem}. `rhythmock --pdk {label(p)} doctor` "
+                           "says what it needs")
     return p
 
 
@@ -179,40 +190,13 @@ def describe(workspace: str | Path) -> dict:
 
 
 # ------------------------------------------------------------ a new kit
-# `pdk new NAME` makes these labeled folders; `pdk scan NAME` fills pdk.toml from
-# what was put in them. (folder, what goes in, file endings scan looks for)
-FOLDERS = {
-    "technology": ("the technology file (.tf, Virtuoso ASCII: layers and rules), the stream layer map "
-                   "(.map / .layermap) and the display file (.drf)", (".tf", ".map", ".layermap", ".drf")),
-    "design_rules": ("rule decks. Decks for KLayout's DRC engine (.lydrc) are run by rhythmock; Calibre, PVS "
-                     "and Assura decks may be kept here for reference, but rhythmock never reads them",
-                     (".lydrc",)),
-    "cell_library": ("the standard-cell library: LEF (.lef, the technology LEF and the cell outlines and pins), "
-                     "cell layouts (.gds / .oas), transistor-level netlists (.cdl / .sp / .spi) and timing "
-                     "(.lib, Liberty: used to map Verilog onto cells)",
-                     (".lef", ".gds", ".gds2", ".oas", ".cdl", ".sp", ".spi", ".lib")),
-    "device_models": ("SPICE transistor models for simulation (.inc / .lib / .mdl / .scs / .l)",
-                      (".inc", ".lib", ".mdl", ".scs", ".l", ".pm")),
-    "reference": ("manuals, rule documents and your own notes about the kit; rhythmock does not read this "
-                  "folder", ()),
-}
-
-TEMPLATE = '''# Kit description for rhythmock. Every path is relative to this file.
-# Put the kit's files in the labeled folders next to it, then run
-#     pixi run rhythmock pdk scan {name}      (fills in the file paths below)
-#     pixi run rhythmock --pdk {name} doctor  (says what is still missing)
-# rhythmock/docs/PDK_GUIDE.md explains every key; USER-DATA/ProcessDesignKit/
-# freepdk45/pdk.toml is a complete working example.
+TEMPLATE = '''# Settings of the kit {name} that cannot be found by looking at its files.
+# The files themselves are read from the labeled folders next to this file
+# (technology/, design_rules/, cell_library/, device_models/): put a file in its
+# folder and rhythmock uses it. `pixi run rhythmock --pdk {name} doctor` says
+# what is still missing. rhythmock/docs/PDK_GUIDE.md explains every key;
+# USER-DATA/ProcessDesignKit/freepdk45/pdk.toml is a complete example.
 name = "{name}"
-
-[files]
-techfile = ""        # technology/  Virtuoso ASCII technology file (required)
-layermap = ""        # technology/  stream layer map (optional if the .tf has streamLayers)
-display  = ""        # technology/  display file (optional, kept for reference)
-liberty  = ""        # cell_library/  Liberty timing file, used to map Verilog onto cells
-lef      = []        # cell_library/  technology LEF first, then the cell LEF(s)
-gds      = []        # cell_library/  cell layouts
-cdl      = []        # cell_library/  transistor-level cell netlists (optional)
 
 [tech]
 # dbu = 0.001                # TODO database unit in microns (from the .tf or LEF)
@@ -248,97 +232,30 @@ bulk = "assume_supply"
 
 [spice]
 simulator = "ngspice"
-models    = []               # device_models/  files that are .include'd
 # vdd = 1.0                  # TODO supply voltage
 temperature = 27
+# model_libs = [["device_models/corners.lib", "tt"]]   # only for .lib corner libraries
 '''
 
 
 def new(name: str) -> dict:
-    """A new kit folder in ProcessDesignKit/ with labeled subfolders, a README in
-    each, and a pdk.toml to fill in. Git ignores it (only freepdk45/ is kept)."""
+    """A new kit folder in ProcessDesignKit/: the labeled folders the kit is stored
+    in (a README in each) and a pdk.toml for the settings. Git ignores it."""
+    from .kitlayout import FOLDERS, write_folders
     from .workspaces import check_name
     check_name(name, "kit")
     p = kits_dir() / name
     if p.exists():
-        raise KitError(f"the kit {name} exists already ({p}); `rhythmock pdk scan {name}` fills its pdk.toml")
+        raise KitError(f"the kit {name} exists already ({p})")
     p.mkdir(parents=True)
-    for folder, (what, _ends) in FOLDERS.items():
-        (p / folder).mkdir()
-        (p / folder / "README.md").write_text(f"# {folder}\n\nPut here: {what}.\n", encoding="utf-8")
+    write_folders(p)
     (p / "pdk.toml").write_text(TEMPLATE.format(name=name), encoding="utf-8")
     (p / "README.md").write_text(
-        f"# Kit {name}\n\nGit never uploads this folder. Put the kit's files in the labeled folders:\n\n"
-        + "".join(f"* `{f}/`: {what}.\n" for f, (what, _e) in FOLDERS.items())
-        + f"\nThen:\n\n    pixi run rhythmock pdk scan {name}        # fills in the file paths in pdk.toml\n"
-          f"    pixi run rhythmock --pdk {name} doctor    # says what is still missing, and how to fix it\n"
+        f"# Kit {name}\n\nGit never uploads this folder. The kit is stored in these folders; put each file "
+        "in its folder and rhythmock uses it:\n\n"
+        + "".join(f"* `{f}/`: {what}.\n" for f, what in FOLDERS.items())
+        + "\n`pdk.toml` holds the settings that cannot be found by looking (supply pins, routing layers, "
+          f"...). Then:\n\n    pixi run rhythmock --pdk {name} doctor    # what is still missing, and how to fix it\n"
           f"    pixi run rhythmock workspace new MyWork --pdk {name}\n", encoding="utf-8")
     return {"kit": name, "path": str(p), "folders": list(FOLDERS),
-            "next": f"put the kit's files in its folders, then: rhythmock pdk scan {name}"}
-
-
-def _found(p: Path, folder: str, ends: tuple) -> list[str]:
-    d = p / folder
-    if not d.is_dir():
-        return []
-    return sorted(str(f.relative_to(p)) for f in d.rglob("*")
-                  if f.is_file() and f.suffix.lower() in ends and f.name != "README.md")
-
-
-def scan(name: str) -> dict:
-    """Fill the empty file entries of a kit's pdk.toml from its labeled folders.
-    Entries that already have a value are left alone; a choice that cannot be made
-    (two technology files, say) is reported instead of guessed."""
-    import re
-    p = resolve(name, need_config=False)
-    cfg = p / "pdk.toml"
-    if not cfg.exists():
-        raise KitError(f"{p} has no pdk.toml; `rhythmock pdk new NAME` makes a kit folder with one")
-    text = cfg.read_text(encoding="utf-8")
-    tech = _found(p, "technology", (".tf",))
-    cells = _found(p, "cell_library", FOLDERS["cell_library"][1])
-    lefs = sorted([f for f in cells if f.endswith(".lef")], key=lambda f: ("tech" not in f.lower(), f))
-    libs = [f for f in cells if f.endswith(".lib")]
-    want = {
-        "techfile": tech, "layermap": _found(p, "technology", (".map", ".layermap")),
-        "display": _found(p, "technology", (".drf",)),
-        "liberty": sorted(libs, key=lambda f: ("typ" not in f.lower(), f)),
-        "lef": lefs, "gds": [f for f in cells if f.endswith((".gds", ".gds2", ".oas"))],
-        "cdl": [f for f in cells if f.endswith((".cdl", ".sp", ".spi"))],
-        "models": _found(p, "device_models", FOLDERS["device_models"][1]),
-    }
-    filled, choose = {}, {}
-    for key, files in want.items():
-        if not files:
-            continue
-        single = key in ("techfile", "layermap", "display", "liberty")
-        pat = re.compile(rf'^({key}\s*=\s*)("")|^({key}\s*=\s*)(\[\])', re.M)
-        m = pat.search(text)
-        if not m:
-            continue                                        # already set by hand
-        if single and len(files) > 1 and key != "liberty":
-            choose[key] = files
-            continue
-        value = json_str(files[0]) if single else "[" + ", ".join(json_str(f) for f in files) + "]"
-        text = text[:m.start()] + (m.group(1) or m.group(3)) + value + text[m.end():]
-        filled[key] = files[0] if single else files
-        if key == "liberty" and len(files) > 1:
-            choose[key] = files
-    decks = [f for f in _found(p, "design_rules", (".lydrc",)) if f not in text]
-    for d in decks:
-        text += (f'\n[[drc.decks]]\nname       = "{Path(d).stem}"\nfile       = "{d}"\nengine     = "klayout"\n'
-                 'input_var  = "in_gds"        # TODO the deck\'s variable for the input layout\n'
-                 'report_var = "report_file"   # TODO the deck\'s variable for the report file\n')
-    others = [str(f.relative_to(p)) for f in (p / "design_rules").rglob("*")
-              if f.is_file() and f.name != "README.md" and f.suffix.lower() != ".lydrc"] \
-        if (p / "design_rules").is_dir() else []
-    tomllib.loads(text)                                     # never write a file that does not read
-    cfg.write_text(text, encoding="utf-8")
-    return {"kit": label(p), "pdk_toml": str(cfg), "filled": filled, "decks_added": decks,
-            "choose_by_hand": choose, "kept_for_reference": sorted(others),
-            "next": f"rhythmock --pdk {label(p)} doctor"}
-
-
-def json_str(s: str) -> str:
-    import json
-    return json.dumps(s)
+            "next": f"put the kit's files in its folders, then: rhythmock --pdk {name} doctor"}

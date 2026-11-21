@@ -1,16 +1,9 @@
-# PDK description for rhythmock.  Every path is relative to this file.
-# To use your own kit: copy this file next to your kit files and edit the
-# paths / names below.  Nothing in the Python code is specific to FreePDK45.
+# Settings of the FreePDK45 kit for rhythmock: only what cannot be found by
+# looking at the files. The files themselves are read from the labeled folders
+# next to this file (technology/, design_rules/, cell_library/, device_models/);
+# reference/ holds the licences. For your own kit: `rhythmock pdk new NAME`.
+# Nothing in the Python code is specific to FreePDK45.
 name = "FreePDK45 + Nangate Open Cell Library"
-
-[files]
-techfile = "FreePDK45.tf"            # Virtuoso ASCII technology file (required)
-layermap = "layers.map"              # Virtuoso stream layer map (optional if the .tf has streamLayers)
-display  = "display.drf"             # optional, kept for reference only
-liberty  = "NangateOpenCellLibrary_typical.lib"      # used for synthesis mapping
-lef      = ["NangateOpenCellLibrary.tech.lef", "NangateOpenCellLibrary.macro.lef"]
-gds      = ["NangateOpenCellLibrary.gds"]            # cell layouts
-cdl      = ["NangateOpenCellLibrary.cdl"]            # transistor-level cell netlists (optional)
 
 [tech]
 dbu = 0.0005                 # database unit in microns
@@ -58,7 +51,7 @@ bulk    = "assume_supply"
 [spice]
 # Simulation (tools simulate / simulate_logic). The simulator is an external program.
 simulator   = "ngspice"                                          # looked up on PATH
-models      = ["models/NMOS_VTL.inc", "models/PMOS_VTL.inc"]     # files that are .include'd
+# models: every .inc file in device_models/ is .include'd
 # model_libs = [["corners.lib", "tt"]]                           # or: .lib file section
 vdd         = 1.1
 temperature = 27
@@ -66,13 +59,8 @@ compat      = ""             # ngspice 'ngbehavior' (e.g. "hs" for HSPICE-style 
 options     = []             # raw lines copied into every deck
 timeout_s   = 120
 
-# Rule decks checked in addition to the tech-file constraints. This one is an
-# independent KLayout deck for FreePDK45 (GPLv3, see THIRD_PARTY.md); it needs
-# the `klayout` program on PATH and is skipped with a note when that is missing.
-[[drc.decks]]
-name       = "FreePDK45"
-file       = "FreePDK45.lydrc"
-engine     = "klayout"
-input_var  = "in_gds"
-report_var = "report_file"
-counts     = true
+# Rule decks: every .lydrc in design_rules/ is run in addition to the tech-file
+# constraints. Its FreePDK45.lydrc is an independent KLayout deck (GPLv3, see
+# THIRD_PARTY.md); it needs the `klayout` program and is skipped with a note
+# when that is missing. A [[drc.decks]] entry with the same file would change
+# its settings (input_var, report_var, variables, counts).

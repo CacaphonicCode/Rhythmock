@@ -1,17 +1,33 @@
 # Using your own PDK
 
-A PDK is a directory with a `pdk.toml`, normally one folder in the top
-folder's `USER-DATA/ProcessDesignKit/` (git ignores every folder there except
-`freepdk45/`). Point the tools at it by its folder name (`--pdk mykit`), a path
+A PDK is one folder in `USER-DATA/ProcessDesignKit/` (git ignores every folder
+there except `freepdk45/`). `rhythmock pdk new NAME` makes it. **The kit is
+stored in its labeled folders**, and rhythmock reads the files from them every
+time it loads the kit; putting a file in its folder is all it takes:
+
+    <kit>/
+        technology/      .tf (required), layer map (.map / .layermap), display file (.drf)
+        design_rules/    every KLayout deck (.lydrc) is run; other decks are kept for reference only
+        cell_library/    LEF (.lef; the technology LEF is read first), layouts (.gds / .oas),
+                         netlists (.cdl / .sp / .spi), timing (.lib; a "typ" one is preferred)
+        device_models/   SPICE models: .inc / .mdl / .scs / .l / .pm are included; a .lib corner
+                         library needs its section in [spice] model_libs
+        reference/       manuals, licences, notes; never read
+        pdk.toml         the settings that cannot be found by looking (optional)
+
+When the folders leave a choice open (two technology files, say), loading
+stops with a message naming the files; keep one (move the others to
+`reference/`) or name it in `pdk.toml` `[files]`. The `[files]` keys below
+also let a kit keep its files elsewhere (flat, like `tests/data/minipdk`):
+an explicit entry always wins. Point the tools at it by its folder name (`--pdk mykit`), a path
 (`--pdk <dir>`), or the `RHYTHMOCK_PDK` environment variable (the default for
 new workspaces); a named workspace remembers its kit (`workspace new NAME
---pdk mykit`, `pdk list | show | use`). Start by copying
-`USER-DATA/ProcessDesignKit/freepdk45/pdk.toml` and editing it; the comments in that file describe
-every key.
+--pdk mykit`, `pdk list | show | use`). For the settings, start from
+`USER-DATA/ProcessDesignKit/freepdk45/pdk.toml`; its comments describe every key.
 
 ## Files
 
-| key in `[files]` | what | needed for |
+| key in `[files]` (normally found in the folders) | what | needed for |
 |---|---|---|
 | `techfile` | Virtuoso ASCII technology file (`.tf`) | everything (layers, vias, rules, grids) |
 | `layermap` | Virtuoso stream layer map (`layer purpose gdsLayer gdsDatatype`) | GDS in/out; optional if the `.tf` has `streamLayers` |

@@ -6,13 +6,15 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-21, v0.20.0)
+## Status: nothing is half-finished (2026-11-21, v0.21.0)
 
-The last goal (USER-DATA folder, kit data out of core files, `pdk new`, full
-CLI) is done; see `HANDOFF.md` ("v0.20.0").
+The last goal (a kit is its folders) is done; see `HANDOFF.md` ("v0.21.0").
 
-**What to do next is in `docs/BACKLOG.md`.** Write the goal and plan here
-(template below) and commit before starting.
+**Next, asked for by the owner on 2026-11-21:** token counts per agent run
+(whole designs and partial tasks) in the summary and report files, and
+verbose-log files with the agent's step-by-step reasoning, for every AI
+program (not only Claude Code) where the program reports them. Write the
+goal and plan here (template below) and commit before starting.
 
 ## Template
 

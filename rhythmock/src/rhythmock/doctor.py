@@ -36,10 +36,26 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
     except Exception as e:      # the kit does not even load: say so and stop
         return {"pdk": str(pdk_path), "findings": [_f(
             "FAIL", "config", f"the kit does not load: {type(e).__name__}: {e}",
-            "fix pdk.toml (docs/PDK_GUIDE.md describes every key; USER-DATA/ProcessDesignKit/freepdk45/pdk.toml is a working example). "
+            "put each file in its kit folder (technology/, cell_library/, ...) and fix pdk.toml "
+            "(docs/PDK_GUIDE.md describes every key; USER-DATA/ProcessDesignKit/freepdk45/ is a working example). "
             "A parse error of the tech file with a line number means a construct techfile.py does not know: "
             "add a failing case to tests/test_techfile.py first, then extend the parser.")], "n_fail": 1, "n_warn": 0}
     t = pdk.tech
+
+    # ---------------------------------------------------------------- files
+    fd = pdk.found
+    if fd["files"] or fd["decks"] or fd["models"]:
+        names = [*fd["files"].values(), *[d["file"] for d in fd["decks"]], *fd["models"]]
+        flat = [x for n in names for x in (n if isinstance(n, list) else [n])]
+        out.append(_f("OK", "files", f"{len(flat)} files read from the kit's folders: {', '.join(flat)}"))
+    explicit = sorted(set((pdk.cfg.get("files") or {})) - set(fd["files"]))
+    if explicit:
+        out.append(_f("OK", "files", f"named in pdk.toml [files] instead: {', '.join(explicit)}"))
+    if fd["model_libs_needed"] and not pdk.cfg.get("spice", {}).get("model_libs"):
+        out.append(_f("WARN", "files", f"model libraries need a section to be used: {fd['model_libs_needed']}",
+                      'add them to pdk.toml [spice] model_libs = [["device_models/x.lib", "tt"]]'))
+    if fd["reference_decks"]:
+        out.append(_f("OK", "files", f"rule decks kept for reference, not run: {', '.join(fd['reference_decks'])}"))
 
     # ---------------------------------------------------------------- rules
     missing_groups = [g for g in pdk.drc_groups if g not in t.groups]

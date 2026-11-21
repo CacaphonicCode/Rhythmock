@@ -23,17 +23,28 @@ class PdkError(Exception):
 
 class Pdk:
     def __init__(self, config_path: str | Path):
+        from .kitlayout import LayoutError, effective_config, is_laid_out
         self.config_path = Path(config_path).resolve()
         if self.config_path.is_dir():
             self.config_path = self.config_path / "pdk.toml"
-        if not self.config_path.exists():
-            raise PdkError(f"PDK config not found: {self.config_path}")
         self.dir = self.config_path.parent
-        self.cfg = tomllib.loads(self.config_path.read_text(encoding="utf-8"))
+        if self.config_path.exists():
+            raw = tomllib.loads(self.config_path.read_text(encoding="utf-8"))
+        elif is_laid_out(self.dir):
+            raw = {}                                    # a kit can be its folders alone
+        else:
+            raise PdkError(f"no kit at {self.dir}: neither a pdk.toml nor the kit folders "
+                           "(technology/, cell_library/, ...; `rhythmock pdk new NAME` makes them)")
+        try:
+            # the files are read from the kit's labeled folders; pdk.toml may name others
+            self.cfg, self.found = effective_config(self.dir, raw)
+        except LayoutError as e:
+            raise PdkError(str(e)) from None
         self.name = self.cfg.get("name", self.dir.name)
         files = self.cfg.get("files", {})
-        if "techfile" not in files:
-            raise PdkError("pdk.toml: [files].techfile is required")
+        if not files.get("techfile"):
+            raise PdkError("no technology file: put the kit's .tf in technology/ "
+                           "(or name it in pdk.toml [files] techfile)")
         self.tech: TechFile = load_techfile(self._p(files["techfile"]))
         tcfg = self.cfg.get("tech", {})
         self.dbu: float = float(tcfg.get("dbu", 0.001))
@@ -64,7 +75,7 @@ class Pdk:
     def _p(self, rel: str) -> Path:
         p = (self.dir / rel).resolve()
         if not p.exists():
-            raise PdkError(f"PDK file listed in {self.config_path.name} not found: {p}")
+            raise PdkError(f"kit file not found: {p}")
         return p
 
     def to_dbu(self, v: float) -> int:
