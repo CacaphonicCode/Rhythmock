@@ -6,15 +6,36 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-21, v0.14.0)
+## Goal (2026-11-21): an assistant panel for any AI agent (v0.15.0, branch `feature/assistant-panel`)
 
-The last goal (Verilog parameters and testbench simulation) is done; see
-`HANDOFF.md` ("v0.14.0").
+**Why.** The owner wants to ask an AI for help from the web UI while working
+by hand, and it must not be tied to one provider.
 
-**Next, asked by the owner:** an assistant panel in the web UI for any
-connected AI agent (provider-agnostic, not Claude-specific). Otherwise,
-`docs/BACKLOG.md`. Write the goal and plan here (template below) and commit
-before starting.
+**Design.** `assistants.toml` (next to where rhythmock runs; gitignored;
+`assistants.example.toml` is committed) lists agent programs by name and
+command line, with `{prompt}` where the request goes. The Assistant tab
+starts the chosen command with the request and context (design, selection,
+MCP URL), shows its output live, can stop it. The program edits through the
+MCP tools like any agent (undoable, attributed to "agent"). The command comes
+only from the file; the request is one argument, no shell. The web server
+refuses requests whose Host / Origin is not this page (other websites could
+otherwise drive it from the owner's browser). Deliberate parity exception:
+the MCP side gets no "start an assistant" tool (not a design operation).
+
+**Plan** (tick when committed):
+
+1. [ ] `assistants.py` (config, prompt, runs: start / output / stop) and the
+       Host/Origin check for the web server; tests.
+2. [ ] Assistant tab; endpoints; browser test with a stand-in assistant.
+3. [ ] Docs (README, rhythmock/README, OWNER_GUIDE, example file, HANDOFF
+       v0.15.0); full test run; PR, merge.
+
+**If you pick this up half-way:** `git log` shows which steps are
+committed; run `git status` and `pixi run test` first.
+
+## Log
+
+(newest first)
 
 ## Template
 
