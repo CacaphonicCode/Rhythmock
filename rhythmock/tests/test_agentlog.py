@@ -145,6 +145,7 @@ def test_other_json_programs_and_plain_text():
     assert s.events[-1]["kind"] == "result" and (s.tokens()["input"], s.tokens()["output"]) == (50, 7)
     s = feed("text", ["I will place the cells.", "", "Done."])
     assert [e["text"] for e in s.events] == ["I will place the cells.", "", "Done."]
+    assert AgentStream.render(s.events[0]) == ["I will place the cells."]         # shown as printed
     t = s.tokens()
     assert not t["reported"] and "plain text" in t["how"] and describe_tokens(t).startswith("tokens: unknown")
     with pytest.raises(ValueError, match="unknown output format"):

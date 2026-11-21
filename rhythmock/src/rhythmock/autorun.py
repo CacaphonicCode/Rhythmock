@@ -207,6 +207,68 @@ class _Tail:
         return data[:end].decode("utf-8", "replace").splitlines()
 
 
+def _last_words(run: dict | None, agent_lines: list[str]) -> list[str]:
+    """What the agent said last (not its tool calls or their results)."""
+    events = run["stream"].events if run else []
+    said = [e for e in events if e.get("kind") == "text" and (e.get("text") or "").strip()]
+    if not said or said[-1].get("plain"):                 # a plain-text program: its last lines
+        return [l for l in agent_lines if l.strip()][-25:]
+    text = said[-1]["text"].strip()
+    if len(text) > 2500:
+        text = text[:2500] + " ..."
+    return text.splitlines()
+
+
+class _VerboseLog:
+    """verbose-log.txt: the agent's own account, step by step: its reasoning, what it
+    says, every tool call and result in full (as the program reports them, in the
+    format of its assistants.toml entry). verbose-log.jsonl: the same events with the
+    program's own lines, one JSON object per line."""
+
+    def __init__(self, folder: Path, t0: float):
+        self.t0, self.i = t0, 0
+        self.txt = open(folder / "verbose-log.txt", "a", encoding="utf-8")
+        self.jsonl = open(folder / "verbose-log.jsonl", "a", encoding="utf-8")
+
+    def _stamp(self, ts: float) -> str:
+        m, s = divmod(max(0, int(ts - self.t0)), 60)
+        return f"[{m:02d}:{s:02d}]"
+
+    def header(self, run_name: str, ws_name: str, a: dict, model: str | None, request: str):
+        fmt = a.get("output", "text")
+        self.txt.write(f"Verbose log of run {run_name} in workspace {ws_name}: {a['name']}"
+                       + (f" (model {model})" if model else "") + f"\nOutput format: {fmt}"
+                       + ("  (plain text: the program's own lines; set output = ... and its JSON flag in "
+                          "assistants.toml to see its reasoning and token use)" if fmt == "text" else "")
+                       + "\n✻ = reasoning, ● = what it says, ⏺ = a tool call, ⎿ = its result, ■ = the end"
+                       + "\n\n----- the request -----\n" + request + "\n\n----- the agent -----\n")
+        self.txt.flush()
+
+    def write(self, run: dict | None):
+        if not run or self.txt.closed:
+            return
+        from .agentlog import AgentStream
+        events = run["stream"].events
+        new, self.i = events[self.i:], len(events)
+        for e in new:
+            ts = e.get("t", time.time())
+            for k, line in enumerate(AgentStream.render(e, full=True)):
+                self.txt.write((self._stamp(ts) + " " if k == 0 else " " * 8) + line + "\n")
+            self.jsonl.write(json.dumps({"ts": round(ts, 3), **e}, ensure_ascii=False, default=str) + "\n")
+        if new:
+            self.txt.flush()
+            self.jsonl.flush()
+
+    def footer(self, tokens_line: str, end: str, minutes: float):
+        if not self.txt.closed:
+            self.txt.write(f"\n----- end: {end}, {minutes:.1f} min -----\n{tokens_line}\n")
+
+    def close(self):
+        for f in (self.txt, self.jsonl):
+            if not f.closed:
+                f.close()
+
+
 class _Log:
     """report.txt, written as things happen, and the same events kept for report.json."""
 
@@ -270,7 +332,9 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     (folder / "prompt.txt").write_text(prompt_text.strip() + "\n", encoding="utf-8")
     inputs = ws.inputs()
     tmp_cwd = Path(tempfile.mkdtemp(prefix="rhythmock-agent-")) if W.has_instructions_above(ws.path) else None
-    cwd = tmp_cwd or folder
+    # an empty folder of its own: not the run folder, where rhythmock writes the logs of this run
+    cwd = tmp_cwd or folder / "agent-workdir"
+    cwd.mkdir(exist_ok=True)
 
     mcp_port = _free_port(mcp_port)
     ui_port = _free_port(ui_port) if ui_port else 0
@@ -289,6 +353,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     request = build_request(prompt_text, inputs, mcp_url, ws.designs())
     agent_lines: list[str] = []
     interrupted, since = False, 0
+    vlog = _VerboseLog(folder, t0)
     try:
         for _ in range(150):
             if _listening(mcp_port) or server.poll() is not None:
@@ -309,8 +374,10 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             head.append(f"  snapshot  : \"{snap['name']}\" (undo the run: rhythmock -w {ws.name} snapshot restore "
                         f"\"{snap['name']}\")")
         head.append(f"  full log  : tail -f \"{folder / 'report.txt'}\"")
+        head.append(f"  reasoning : tail -f \"{folder / 'verbose-log.txt'}\"")
         for line in head:
             out(line)
+        vlog.header(run_name, ws.name, a, model, request)
         log.text("\n".join(head) + f"\n  started   : {time.strftime('%Y-%m-%d %H:%M:%S')}"
                  + f"\n  program   : {a['command'][0]} (working folder {cwd})"
                  + "\n\n----- the request sent to the agent -----\n" + request
@@ -346,6 +413,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
                 if verbose:
                     out(f"    | {line}")
             since = st["n_lines"]
+            vlog.write(runner.run)
             for p in approvals.pending():
                 if p["id"] not in told:
                     told.add(p["id"])
@@ -372,6 +440,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         _stop(server, ws.path)
         server_log.close()
         log.close()
+        vlog.close()
         raise
     finally:
         if tmp_cwd:
@@ -381,6 +450,11 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     for line in st.get("lines") or []:                           # what came after the last look
         agent_lines.append(line)
         log.event(time.time(), "agent", line)
+    from .agentlog import describe_tokens
+    if runner.run:
+        vlog.write(runner.run)
+    tokens = st.get("tokens") or (runner.run["stream"].tokens() if runner.run else
+                                  {"reported": False, "how": "the agent did not start"})
     from .api import Session
     from .kits import for_workspace
     try:
@@ -393,9 +467,10 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     minutes = (time.time() - t0) / 60
     head = [f"Run {run_name} in workspace {ws.name}: {a['name']}" + (f" ({model})" if model else "") +
             f", {minutes:.1f} min, {calls['n']} design-tool calls ({calls['failed']} failed), "
-            + ("stopped by you" if interrupted else f"agent exit code {run_info.get('exit_code')}")]
+            + ("stopped by you" if interrupted else f"agent exit code {run_info.get('exit_code')}"),
+            describe_tokens(tokens)]
     head += [f"Note: {w}" for w in st.get("warnings", [])]
-    last = [l for l in agent_lines if l.strip()][-25:]
+    last = _last_words(runner.run, agent_lines)
     text = "\n".join(head) + "\n\n" + rep["text"] + "\n\n" + "The agent's last words:\n" + \
         ("\n".join("  " + l for l in last) if last else "  (none)") + "\n"
     ok = not interrupted and run_info.get("exit_code") == 0 and rep["all_done"] and not rep.get("failed")
@@ -403,18 +478,23 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             "assistant": a["name"], "model": model, "prompt": prompt_text,
             "inputs": [str(p) for p in inputs], "snapshot_before": snap["name"] if snap else None,
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
-            "success": ok, "calls": calls, "warnings": st.get("warnings", [])}
+            "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
+            "warnings": st.get("warnings", [])}
     (folder / "summary.txt").write_text(text, encoding="utf-8")
     (folder / "summary.json").write_text(json.dumps({**info, "summary": rep}, indent=1, default=str),
                                          encoding="utf-8")
     end = "stopped by the owner" if interrupted else f"agent exit code {run_info.get('exit_code')}"
     log.text(f"\n----- end: {end}, {minutes:.1f} min -----\n\n----- summary -----\n" + text)
     log.close()
+    vlog.footer(describe_tokens(tokens), end, minutes)
+    vlog.close()
     (folder / "report.json").write_text(json.dumps({**info, "request": request, "events": log.events,
-                                                    "agent_output": agent_lines, "summary": rep},
+                                                    "agent_output": agent_lines, "agent_events": "verbose-log.jsonl",
+                                                    "summary": rep},
                                                    indent=1, default=str), encoding="utf-8")
     out("\n" + "=" * 72 + "\n" + text + "=" * 72)
-    out(f"Saved in {folder}: summary.txt, report.txt (the full log), and both as .json")
+    out(f"Saved in {folder}: summary.txt, report.txt (the full log), verbose-log.txt (the agent's reasoning "
+        "and every step), and each as .json / .jsonl")
     out(f"Look at it later: pixi run rhythmock -w {ws.name} ui" if ws.path.parent == W.root()
         else f"Look at it later: pixi run rhythmock --workspace \"{ws.path}\" ui")
     if keep_open and ui_port and server.poll() is None:

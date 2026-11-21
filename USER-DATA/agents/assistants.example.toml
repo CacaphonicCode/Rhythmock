@@ -24,6 +24,16 @@
 #   timeout_s (optional) stop it after this many seconds; default 1800
 #   context   (optional) false = send only your words, without the note saying
 #             which design and object you have open; default true
+#   output    (optional) the format the command writes, so that rhythmock can show
+#             the agent's reasoning step by step and count its tokens in every
+#             run's logs (verbose-log.txt, summary.txt). One of:
+#               claude-stream-json  (claude ... --output-format stream-json --verbose)
+#               codex-json          (codex exec --json)
+#               gemini-stream-json  (gemini ... --output-format stream-json)
+#               opencode-json       (opencode run --format json)
+#               json-lines          any other program writing one JSON object per line
+#               text                plain text, the default: shown as it is, tokens unknown
+#             The command must include the matching flag, as the entries below do.
 #
 # Permission. An agent program normally asks before using a tool, and it cannot ask
 # you from inside the web page: in this mode it refuses instead, usually WITHOUT an
@@ -36,7 +46,9 @@
 # What was tried (2026-11-21): Claude Code 2.1.330, end to end, both with and
 # without the permission flag. OpenCode 2.1.4 was found installed, but its command
 # was not run. Codex, Gemini CLI and Copilot CLI were not installed; their entries
-# follow their documentation and have not been run with rhythmock.
+# follow their documentation and have not been run with rhythmock. The output
+# formats: Claude Code's checked against a real run (2.1.330); the others follow
+# their documentation, so their token counts are best checked once in summary.txt.
 
 # Claude Code (Anthropic). Tested. The command connects it to rhythmock itself
 # (--mcp-config), so there is nothing to set up; --allowedTools lets it use the
@@ -48,7 +60,9 @@
 name = "Claude Code"
 command = ["claude", "-p", "{prompt}",
            "--mcp-config", '{"mcpServers": {"rhythmock": {"type": "http", "url": "{mcp_url}"}}}',
-           "--allowedTools", "mcp__rhythmock", "--setting-sources", "project,local"]
+           "--allowedTools", "mcp__rhythmock", "--setting-sources", "project,local",
+           "--output-format", "stream-json", "--verbose", "--thinking-display", "summarized"]
+output = "claude-stream-json"                # reasoning (as summaries), every step and token use in the run logs
 model_args = ["--model", "{model}"]          # e.g. -m opus, -m sonnet, or a full model name
 install = "https://code.claude.com/docs"
 
@@ -57,7 +71,8 @@ install = "https://code.claude.com/docs"
 # tool calls that need approval; if Test fails, see Codex's "approvals" docs.
 [[assistant]]
 name = "Codex"
-command = ["codex", "exec", "{prompt}"]
+command = ["codex", "exec", "--json", "{prompt}"]
+output = "codex-json"
 model_args = ["-m", "{model}"]
 check = ["codex", "mcp", "list"]
 setup = "connect it once: codex mcp add rhythmock --url {mcp_url}"
@@ -67,7 +82,8 @@ install = "https://developers.openai.com/codex/cli"
 # server lets it use the rhythmock tools without asking.
 [[assistant]]
 name = "Gemini"
-command = ["gemini", "-p", "{prompt}", "--allowed-mcp-server-names", "rhythmock"]
+command = ["gemini", "-p", "{prompt}", "--allowed-mcp-server-names", "rhythmock", "--output-format", "stream-json"]
+output = "gemini-stream-json"
 model_args = ["-m", "{model}"]
 check = ["gemini", "mcp", "list"]
 setup = "connect it once: gemini mcp add --transport http --trust rhythmock {mcp_url}"
@@ -78,7 +94,8 @@ install = "https://geminicli.com/docs"
 # it is not used.
 [[assistant]]
 name = "OpenCode"
-command = ["opencode", "run", "{prompt}"]
+command = ["opencode", "run", "--format", "json", "{prompt}"]
+output = "opencode-json"
 model_args = ["--model", "{model}"]          # provider/model, e.g. anthropic/claude-opus-5-5
 check = ["opencode", "mcp", "list"]
 setup = "connect it once: run `opencode mcp add` and add a remote server named rhythmock at {mcp_url}"
@@ -89,7 +106,8 @@ install = "https://opencode.ai/docs"
 # known, so use Test.
 [[assistant]]
 name = "Copilot"
-command = ["copilot", "-p", "{prompt}", "--allow-tool", "rhythmock"]
+command = ["copilot", "-p", "{prompt}", "--allow-tool", "rhythmock", "--output-format", "json"]
+output = "json-lines"                        # its JSON has no published schema: best effort
 model_args = ["--model", "{model}"]
 setup = "connect it once: in copilot, /mcp add a server named rhythmock, type HTTP, at {mcp_url}"
 install = "https://docs.github.com/copilot/how-tos/copilot-cli"

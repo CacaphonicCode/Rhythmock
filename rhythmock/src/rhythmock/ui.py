@@ -847,6 +847,7 @@ async function pollAssistant(){clearTimeout(aTimer);aTimer=null;
     $('acalls').innerHTML=`rhythmock calls by agents during this run: <b>${c.n}</b>`+(c.failed?` (${c.failed} failed)`:'')+
       (c.recent.length?': '+c.recent.map(x=>`<span class="pill ${x.ok?'ok':'bad'}" title="${esc(x.error||'')}">${esc(x.tool)}</span>`).join(' '):'');
     if(!j.run.running){const w=(j.warnings||[]).map(x=>`<div class="card"><span class="pill warn">note</span> ${esc(x)}</div>`);
+      if(j.tokens_text)w.push(`<div class="card" id="atokens"><span class="pill">tokens</span> ${esc(j.tokens_text.replace(/^tokens: /,''))}</div>`);
       if(j.test_result)w.unshift(`<div class="card"><span class="pill ${j.test_result.passed?'ok':'bad'}">test ${j.test_result.passed?'passed':'failed'}</span> ${esc(j.run.name)}: ${esc(j.test_result.verdict)}</div>`);
       $('awarn').innerHTML=w.join('')}
     if(j.run.running)aTimer=setTimeout(pollAssistant,700)}catch(e){aTimer=setTimeout(pollAssistant,2000)}}

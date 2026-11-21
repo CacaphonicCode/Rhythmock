@@ -82,11 +82,17 @@ def load(path: Path) -> list[dict]:
         if check is not None and not (isinstance(check, list) and check and all(isinstance(c, str) for c in check)):
             raise AssistantError(f'{path}: assistant "{name}": check must be a list of strings, '
                                  'e.g. ["my-agent", "mcp", "list"]')
+        from .agentlog import FORMATS
+        fmt = a.get("output", "text")
+        if fmt not in FORMATS:
+            raise AssistantError(f'{path}: assistant "{name}": output must be one of {", ".join(FORMATS)} '
+                                 f'(the format its command writes; "text" when unsure)')
         margs = a.get("model_args")
         if margs is not None and not (isinstance(margs, list) and all(isinstance(c, str) for c in margs)):
             raise AssistantError(f'{path}: assistant "{name}": model_args must be a list of strings, '
                                  'e.g. ["--model", "{model}"]')
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
+                    "output": fmt,
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs,
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
@@ -224,9 +230,12 @@ class Runner:
                 raise AssistantError(f'could not start "{a["name"]}" ({argv[0]}): {e}') from e
             self.n += 1
             self.proc = proc
+            from .agentlog import AgentStream
             self.run = {"id": self.n, "name": a["name"], "design": design, "request": request, "test": test,
                         "started": time.time(), "lines": [], "running": True, "exit_code": None, "stopped": False,
-                        "log_from": self._log_size(), "calls": []}
+                        "log_from": self._log_size(), "calls": [],
+                        # the program's output read in its format: reasoning, actions, token use (agentlog.py)
+                        "stream": AgentStream(a.get("output", "text"), a["name"]), "output": a.get("output", "text")}
             run = self.run
         if not uses_prompt:
             try:
@@ -239,11 +248,18 @@ class Runner:
         return {"id": run["id"], "name": run["name"]}
 
     def _read(self, proc, run):
-        for raw in proc.stdout:
-            line = raw.decode("utf-8", "replace").rstrip("\n")
-            run["lines"].append(line)
+        from .agentlog import AgentStream
+        stream = run["stream"]
+
+        def add(events):
+            for e in events:
+                e["t"] = time.time()
+                run["lines"].extend(AgentStream.render(e))     # readable, whatever the program's format
             if len(run["lines"]) > MAX_LINES:
                 del run["lines"][:len(run["lines"]) - MAX_LINES]
+        for raw in proc.stdout:
+            add(stream.feed(raw.decode("utf-8", "replace").rstrip("\n")))
+        add(stream.finish())
         run["exit_code"] = proc.wait()
         run["running"] = False
 
@@ -315,6 +331,9 @@ class Runner:
                "lines": lines[since:] if since < len(lines) else [],
                "calls": {"n": len(calls), "failed": sum(not c.get("ok") for c in calls), "recent": calls[-8:]}}
         if not r["running"]:
+            from .agentlog import describe_tokens
+            out["tokens"] = r["stream"].tokens()
+            out["tokens_text"] = describe_tokens(out["tokens"])
             warn = []
             if r["exit_code"] not in (0, None) and not r["stopped"]:
                 warn.append(f"The program ended with exit code {r['exit_code']} (an error); see its output above.")

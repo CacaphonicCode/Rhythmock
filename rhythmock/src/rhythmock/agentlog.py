@@ -103,8 +103,8 @@ class AgentStream:
         if not isinstance(d, dict):
             if stripped and self.fmt != "text":
                 self._unparsed.append(line)
-            out = [{"kind": "text" if self.fmt == "text" else "note", "text": line}] if stripped or \
-                self.fmt == "text" else []
+            out = [{"kind": "text", "text": line, "plain": True} if self.fmt == "text" else
+                   {"kind": "note", "text": line}] if stripped or self.fmt == "text" else []
         else:
             self.n_json += 1
             out = getattr(self, "_" + self.fmt.replace("-", "_"))(d)
@@ -153,7 +153,9 @@ class AgentStream:
                 if ct == "text" and t == "assistant":
                     out.append({"kind": "text", "text": c.get("text", "")})
                 elif ct in ("thinking", "redacted_thinking"):
-                    out.append({"kind": "thinking", "text": c.get("thinking") or "(redacted)"})
+                    out.append({"kind": "thinking", "text": c.get("thinking") or
+                                "(the program left the text out; Claude Code includes it with "
+                                "--thinking-display summarized)"})
                 elif ct in ("tool_use", "server_tool_use"):
                     self._tools[c.get("id", "")] = c.get("name", "")
                     out.append({"kind": "tool_call", "tool": _tool_name(c.get("name", "")), "args": c.get("input"),
@@ -371,6 +373,8 @@ class AgentStream:
             text = _s(e.get("text"), lim)
             lines = text.splitlines() or [""]
             return ["✻ Thinking: " + lines[0]] + ["  " + l for l in lines[1:]]
+        if k == "text" and e.get("plain"):
+            return [e.get("text") or ""]                  # a plain-text program's own line, as printed
         if k == "text":
             text = e.get("text") or ""
             if not full and len(text) > 4 * SHORT:

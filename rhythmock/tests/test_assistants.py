@@ -225,6 +225,7 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
             page.wait_for_function("document.getElementById('astat').innerText.includes('finished')")
             assert "got: Please check the metal1 rectangle." in page.inner_text("#aout")
             assert "made no rhythmock calls" in page.inner_text("#awarn")           # the stand-in never calls rhythmock
+            assert "unknown (not known: the program's output is plain text" in page.inner_text("#atokens")
             page.wait_for_function("document.getElementById('ahealth').innerText.includes('Echo')")
             # an agent's change waits for the owner: the box shows on any tab
             from rhythmock.approvals import Approvals

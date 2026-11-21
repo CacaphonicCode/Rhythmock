@@ -23,7 +23,7 @@ every AI program, not only Claude Code, wherever the program reports it.
    rendering; token totals normalized (input incl. cache, cache read/write,
    output, reasoning, cost when reported) with the program's raw numbers kept.
    Tests with hand-written lines of each format.
-2. [ ] Runner and `agent prompt`: readable lines in report.txt and the web UI's
+2. [x] Runner and `agent prompt`: readable lines in report.txt and the web UI's
    Assistant tab; `verbose-log.txt` / `verbose-log.jsonl` per run; tokens in
    summary.txt/.json and report.txt/.json; raw output kept. The example
    assistants.toml (and the owner's copy, which is identical) get the JSON
