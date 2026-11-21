@@ -123,3 +123,71 @@ def test_select_move_resize_undo_and_save_in_the_browser(pdk, tmp_path, monkeypa
             browser.close()
     finally:
         httpd.shutdown()
+
+
+def test_drawing_tools_zoom_and_pan(pdk, tmp_path, monkeypatch):
+    """The tool strip over the picture draws directly: a rectangle by dragging, a via
+    or a label by clicking, a keep-out area by dragging. The wheel zooms around the
+    pointer, the middle button pans, and letter keys pick tools."""
+    from rhythmock.ui import serve
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")             # about the page, not the deck
+    owner = Session(pdk, tmp_path)
+    owner.layout_add_shapes("t", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 10, 10]}])
+    objs = lambda: Session(pdk, tmp_path).lay("t").objects
+    httpd = serve(Session(pdk, tmp_path), port=0, block=False)
+    try:
+        with pw.sync_playwright() as p:
+            browser = _browser(p)
+            page = browser.new_page(viewport={"width": 1500, "height": 1000})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(f"http://127.0.0.1:{httpd.server_address[1]}")
+            page.wait_for_function("view && document.getElementById('img').complete && document.getElementById('img').naturalWidth > 0")
+            px = lambda x, y: page.evaluate(TO_PX, [x, y])
+            drag = lambda a, b: (page.mouse.move(*px(*a)), page.mouse.down(), page.mouse.move(*px(*b), steps=5), page.mouse.up())
+            count = lambda: len(objs())
+
+            # Rectangle tool (key R): drag draws on the chosen layer and selects the new shape
+            page.keyboard.press("r")
+            assert "on" in page.get_attribute("#toolseg [data-tool=rect]", "class")
+            page.select_option("#rlayer", "metal2")
+            drag((2, 2), (4, 3))
+            page.wait_for_function("document.getElementById('objpanel').innerText.includes('metal2')")
+            new = [o for o in objs().values() if o.get("layer") == "metal2"]
+            assert len(new) == 1 and abs(new[0]["bbox"][2] - 4) < 0.05 and abs(new[0]["bbox"][3] - 3) < 0.05
+
+            # Via tool: a click places one; Label tool: a click places the typed name
+            page.click("#toolseg [data-tool=via]")
+            page.select_option("#vdef", "M2_M1")
+            n = count()
+            page.mouse.click(*px(6, 6))
+            page.wait_for_function(f"document.getElementById('objpanel').innerText.includes('via')")
+            assert count() == n + 1
+            page.fill("#ltext", "out")
+            page.click("#toolseg [data-tool=label]")
+            page.mouse.click(*px(7, 7))
+            page.wait_for_function("document.getElementById('objpanel').innerText.includes('label')")
+            assert any(o.get("text") == "out" for o in objs().values())
+
+            # Keep-out tool: a drag marks an area, listed on the Layout tab
+            page.keyboard.press("k")
+            drag((8, 1), (9.5, 2))
+            page.wait_for_function("document.getElementById('cons').innerText.includes('keepout')")
+            assert Session(pdk, tmp_path).constraint_list("t")["constraints"][0]["by"] == "owner"
+
+            # Esc returns to Select; the wheel zooms in around the pointer, the middle button pans
+            page.keyboard.press("Escape")
+            assert "on" in page.get_attribute("#toolseg [data-tool=select]", "class")
+            before = page.evaluate("view.view")
+            page.mouse.move(*px(5, 5))
+            page.mouse.wheel(0, -300)
+            page.wait_for_function("b => view.view[2] - view.view[0] < 0.9 * (b[2] - b[0])", arg=before)
+            zoomed = page.evaluate("view.view")
+            assert zoomed[0] < 5 < zoomed[2] and zoomed[1] < 5 < zoomed[3]      # the point stays in view
+            x, y = px(5, 5)
+            page.mouse.move(x, y); page.mouse.down(button="middle"); page.mouse.move(x + 200, y, steps=5); page.mouse.up(button="middle")
+            page.wait_for_function("z => view.view[0] < z[0] - 0.1", arg=zoomed)       # dragged right: view moves left
+            assert errors == [], errors
+            browser.close()
+    finally:
+        httpd.shutdown()

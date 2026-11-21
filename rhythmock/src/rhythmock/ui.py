@@ -199,122 +199,117 @@ def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bo
 
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>rhythmock</title>
 <style>
-*{box-sizing:border-box} body{margin:0;font:13px/1.4 system-ui,sans-serif;color:#1c2330;background:#f3f5f8}
-header{display:flex;gap:10px;align-items:center;padding:8px 14px;background:#1c2330;color:#fff;white-space:nowrap;min-height:44px}
-header .pill,header button{white-space:nowrap} #pdk{overflow:hidden;text-overflow:ellipsis;max-width:14vw}
-#wsp{overflow:hidden;text-overflow:ellipsis;min-width:60px;flex:1 1 0;text-align:right}
-header b{font-size:15px} header select,header button{font:inherit}
-#wrap{display:flex;height:calc(100vh - 48px)}
-#left{flex:1;min-width:0;display:flex;flex-direction:column;padding:10px}
-#bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
-#stage{flex:1;overflow:auto;background:#fff;border:1px solid #ccd3dd;position:relative}
+:root{--ink:#1c2330;--muted:#667085;--line:#d9dee7;--soft:#f4f6f9;--accent:#2563eb;--accent-soft:#e8efff;--ok:#11602a;--okbg:#d7f5df;--bad:#8f1d1d;--badbg:#fde0e0;--warn:#7a5200;--warnbg:#fff1cc}
+*{box-sizing:border-box} html,body{height:100%} body{margin:0;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--soft);display:flex;flex-direction:column}
+header{display:flex;gap:8px;align-items:center;padding:7px 12px;background:#1c2330;color:#fff;white-space:nowrap;min-height:46px}
+header b{font-size:15px;letter-spacing:.02em;margin-right:4px} header select{font:inherit}
+header .pill,header button{white-space:nowrap} #pdk{overflow:hidden;text-overflow:ellipsis;max-width:12vw;color:#aab3c2}
+#wsp{overflow:hidden;text-overflow:ellipsis;min-width:40px;flex:1 1 0;text-align:right;color:#aab3c2}
+header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:hover:not(:disabled){background:#3a475c}
+.sep{width:1px;height:22px;background:#3c475a;margin:0 2px}
+#savebar{display:flex;gap:6px;align-items:center}
+#wrap{display:flex;flex:1;min-height:0}
+#left{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 8px 8px 10px;gap:6px}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+#tools{background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 6px}
+.seg{display:inline-flex;border:1px solid #9aa6b5;border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;border-right:1px solid #d0d6df;padding:4px 9px} .seg button:last-child{border-right:0}
+.seg button.on{background:var(--accent);color:#fff}
+.opt{display:inline-flex;gap:4px;align-items:center;color:var(--muted)} .opt select,.opt input{color:var(--ink)}
+#msgbar{min-height:20px;display:flex;gap:10px;align-items:center}
+#msg{color:var(--bad);white-space:pre-wrap} #hint{color:var(--muted)}
+#stage{flex:1;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:8px;position:relative}
 #canvas{position:relative;display:inline-block;cursor:crosshair;user-select:none}
-#canvas img{display:block;max-width:none} #sel{position:absolute;border:2px dashed #0a58ca;background:rgba(10,88,202,.12);display:none;pointer-events:none}
-#right{width:400px;overflow:auto;padding:10px;border-left:1px solid #ccd3dd;background:#fff}
-h3{margin:14px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#556}
-.pill{display:inline-block;padding:2px 8px;border-radius:10px;font-weight:600}
-.ok{background:#d7f5df;color:#11602a}.bad{background:#fde0e0;color:#8f1d1d}.na{background:#e6e9ee;color:#556}
-button{font:inherit;padding:3px 9px;border:1px solid #9aa6b5;background:#fff;border-radius:4px;cursor:pointer}
-button:hover{background:#eef2f7} input,select{font:inherit;padding:2px 5px;border:1px solid #9aa6b5;border-radius:4px}
-table{border-collapse:collapse;width:100%} td{padding:2px 4px;border-bottom:1px solid #eef0f3;vertical-align:top}
-.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0} .lnk{color:#0a58ca;cursor:pointer}
-#msg{color:#8f1d1d;min-height:18px;white-space:pre-wrap} code{background:#eef0f3;padding:0 3px;border-radius:3px}
-.muted{color:#778} .out{white-space:pre-wrap;word-break:break-all;background:#f3f5f8;padding:6px;max-height:300px;overflow:auto;margin:4px 0}
-textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:4px;padding:4px}
-.step{border-top:2px solid #1c2330;margin-top:14px} .step>h3{color:#1c2330}
-#hint{color:#556;min-height:0}
-.warn{background:#fff1cc;color:#7a5200}
-header button{background:#2c3646;color:#fff;border-color:#55627a} header button:hover{background:#3a475c}
-button:disabled{opacity:.45;cursor:default} #savebar{display:flex;gap:6px;align-items:center}
+#canvas img{display:block;max-width:none;transform-origin:0 0} #sel{position:absolute;border:2px dashed var(--accent);background:rgba(37,99,235,.12);display:none;pointer-events:none}
+#zoombox{position:absolute;right:10px;bottom:10px;display:flex;gap:4px} #zoombox button{min-width:30px;background:#fffd}
+#pos{font-variant-numeric:tabular-nums}
+#right{width:430px;display:flex;flex-direction:column;border-left:1px solid var(--line);background:#fff;min-height:0}
+#tabs{display:flex;flex-wrap:wrap;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--line);background:var(--soft)}
+#tabs button{border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;background:transparent;padding:5px 10px;color:var(--muted)}
+#tabs button.on{background:#fff;border-color:var(--line);color:var(--ink);font-weight:600;margin-bottom:-1px}
+.pane{display:none;overflow:auto;padding:10px 12px 20px;flex:1} .pane.on{display:block}
+h3{margin:16px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)} .pane>h3:first-child{margin-top:2px}
+.card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:#fff}
+.pill{display:inline-block;padding:2px 9px;border-radius:10px;font-weight:600}
+.ok{background:var(--okbg);color:var(--ok)}.bad{background:var(--badbg);color:var(--bad)}.na{background:#e6e9ee;color:#556}.warn{background:var(--warnbg);color:var(--warn)}
+button{font:inherit;padding:3px 10px;border:1px solid #9aa6b5;background:#fff;border-radius:6px;cursor:pointer;color:var(--ink)}
+button:hover:not(:disabled){background:#eef2f7} button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff} button.primary:hover:not(:disabled){background:#1d4fd7}
+input,select{font:inherit;padding:2px 6px;border:1px solid #9aa6b5;border-radius:6px;background:#fff}
+table{border-collapse:collapse;width:100%} td{padding:3px 4px;border-bottom:1px solid #eef0f3;vertical-align:top}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0} .lnk{color:var(--accent);cursor:pointer}
+code{background:#eef0f3;padding:0 3px;border-radius:3px}
+.muted{color:var(--muted)} .out{white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:6px;max-height:300px;overflow:auto;margin:4px 0;border-radius:6px}
+textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:6px;padding:5px}
 #hl{position:absolute;border:2px solid #e8590c;box-shadow:0 0 0 1px #fff;display:none;pointer-events:none}
 #hl .hd{position:absolute;width:10px;height:10px;background:#fff;border:2px solid #e8590c;pointer-events:auto}
 #hl .sw{left:-7px;bottom:-7px;cursor:nesw-resize} #hl .se{right:-7px;bottom:-7px;cursor:nwse-resize}
 #hl .nw{left:-7px;top:-7px;cursor:nwse-resize} #hl .ne{right:-7px;top:-7px;cursor:nesw-resize}
 #histl td{font-size:12px} .redo td{color:#99a}
+#legend{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px;font-size:12px}
+#legend span{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border:1.5px solid}
 </style></head><body>
-<header><b>rhythmock</b><span id="pdk" class="muted"></span>
- <label>design <select id="design"></select></label>
+<header><b>rhythmock</b><span id="pdk"></span>
+ <select id="design" title="design"></select>
+ <span class="sep"></span>
  <span id="savebar"><button id="bundo" onclick="doUndo()" disabled>&#x27F2; Undo</button><button id="bredo" onclick="doRedo()" disabled>&#x27F3; Redo</button>
   <span id="savestate" class="pill na">-</span>
   <button id="bsave" onclick="doSave()" title="Save the design as a new version (Ctrl+S)">Save</button>
   <button id="bsaveas" onclick="doSaveAs()" title="Copy the design to a new name and save it there">Save as&hellip;</button>
   <button id="brevert" onclick="doRevert()" title="Go back to the last saved version">Revert&hellip;</button></span>
+ <span class="sep"></span>
  <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
- <span id="live" class="muted"></span><span id="wsp" class="muted" style="margin-left:auto"></span></header>
+ <span id="live" class="muted"></span><span id="wsp"></span></header>
 <div id="wrap"><div id="left">
- <div id="bar">
-  <button onclick="fit()">Fit</button><button onclick="zoomSel()">Zoom to selection</button>
-  <label><input type="checkbox" id="drc" onchange="draw()"> DRC markers</label>
-  <label>layers <input id="layers" size="22" placeholder="all (e.g. metal1,metal2,via1)" onchange="draw()"></label>
-  <a id="schlink" target="_blank" class="lnk">schematic</a>
-  <span id="pos" class="muted"></span>
+ <div id="tools" class="bar">
+  <span class="seg" id="toolseg">
+   <button data-tool="select" class="on" title="Select, move and resize objects; drag on empty space marks a region (V)">Select</button>
+   <button data-tool="rect" title="Drag to draw a rectangle on the chosen layer (R)">Rectangle</button>
+   <button data-tool="via" title="Click to place a via of the chosen type (A)">Via</button>
+   <button data-tool="label" title="Click to place a pin label (T)">Label</button>
+   <button data-tool="keepout" title="Drag to mark an area that layout must stay out of (K)">Keep-out</button>
+   <button data-tool="locked" title="Drag to mark an area whose contents must not change (L)">Locked</button>
+   <button data-tool="region" title="Drag to mark a region, even over objects (G)">Region</button></span>
+  <span class="opt">layer <select id="rlayer"></select></span>
+  <span class="opt">net <input id="rnet" size="7" placeholder="(opt.)"></span>
+  <span class="opt">via <select id="vdef"></select></span>
+  <span class="opt">label <input id="ltext" size="7" placeholder="port name"></span>
+  <span class="opt" title="which layers the area applies to: all, or a comma-separated list">area layers <input id="clayers" size="9" value="all"></span>
+  <span class="opt" title="notify: edits are allowed with a warning; enforce: edits are refused">mode <select id="cmode"><option>notify</option><option>enforce</option></select></span>
  </div>
+ <div class="bar">
+  <button onclick="fit()" title="Show the whole design">Fit</button><button onclick="zoomSel()">Zoom to selection</button>
+  <label><input type="checkbox" id="drc" onchange="draw()"> DRC markers</label>
+  <span class="opt">show layers <input id="layers" size="20" placeholder="all (e.g. metal1,metal2,via1)" onchange="draw()"></span>
+  <a id="schlink" target="_blank" class="lnk">schematic</a>
+  <span id="pos" class="muted" style="margin-left:auto"></span>
+ </div>
+ <div id="msgbar"><div id="msg"></div><div id="hint"></div></div>
  <div id="stage"><div id="canvas"><img id="img" draggable="false"><div id="sel"></div>
-  <div id="hl"><div class="hd sw" data-corner="sw"></div><div class="hd se" data-corner="se"></div><div class="hd nw" data-corner="nw"></div><div class="hd ne" data-corner="ne"></div></div></div></div>
+  <div id="hl"><div class="hd sw" data-corner="sw"></div><div class="hd se" data-corner="se"></div><div class="hd nw" data-corner="nw"></div><div class="hd ne" data-corner="ne"></div></div></div>
+  <div id="zoombox"><button onclick="zoomBy(1/1.5)" title="Zoom in (mouse wheel)">+</button><button onclick="zoomBy(1.5)" title="Zoom out (mouse wheel)">&minus;</button></div></div>
 </div>
 <div id="right">
- <div id="msg"></div><div id="hint"></div>
- <h3>Status</h3><div id="status"></div>
- <h3>History and saved versions</h3>
- <div class="muted">Every change is written to the design at once (that is how this page and an agent share it) and can be undone.
-  <b>Save</b> keeps the current state as a numbered version to come back to.</div>
- <div id="histl"></div>
- <div class="step"><h3>1 · New design</h3>
+ <div id="tabs">
+  <button data-tab="design">Design</button><button data-tab="layout">Layout</button><button data-tab="check">Check</button>
+  <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent">Agent</button><button data-tab="tools">All tools</button></div>
+
+ <div class="pane" id="pane-design">
+ <h3>New design</h3>
+ <div class="card">
  <div class="row"><input id="ndname" size="12" placeholder="design name">
   <select id="ndsrc" onchange="ndSrc()"><option value="vtext">Verilog, typed or pasted</option><option value="vfile">Verilog file</option>
    <option value="netlist">netlist file (CDL / SPICE / gate-level Verilog)</option><option value="gds">layout file (GDS / OASIS)</option>
    <option value="empty">empty schematic (draw it by hand)</option></select></div>
  <div class="row" id="ndfilerow" style="display:none"><input id="ndpath" size="44" placeholder="file path, e.g. rhythmock/examples/counter4.v (relative to where rhythmock runs)"></div>
  <textarea id="ndtext" rows="7" placeholder="module inv(input a, output y);&#10;  assign y = ~a;&#10;endmodule"></textarea>
- <div class="row"><span id="ndtoprow"><input id="ndtop" size="12" placeholder="top module"></span><button id="ndcreate" onclick="newDesign()">Create</button>
+ <div class="row"><span id="ndtoprow"><input id="ndtop" size="12" placeholder="top module"></span><button id="ndcreate" class="primary" onclick="newDesign()">Create</button>
   <span class="muted">Verilog is synthesized into a schematic of library cells.</span></div>
  </div>
- <div class="step"><h3>2 · Schematic</h3>
+ <h3>Schematic</h3>
  <div id="schbox" class="muted">no schematic</div>
  <div class="row"><button onclick="openTool('schematic_edit')">Edit schematic…</button><button onclick="openTool('schematic_get',{part:'nets'})">List nets…</button>
   <button onclick="openTool('schematic_export',{fmt:'spice'})">Export…</button></div>
- </div>
- <div class="step"><h3>3 · Layout</h3>
- <div class="muted">The picture on the left is the layout. Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
- <h3>Selected object</h3>
- <div id="objpanel" class="muted"></div>
- <h3>Region</h3>
- <div class="muted">Drag on an empty part of the picture to mark a region, then draw into it with the buttons below.</div>
- <div id="selinfo" class="row"></div>
- <div class="row"><select id="rlayer"></select><input id="rnet" size="8" placeholder="net (opt.)"><button onclick="addRect()">Draw rectangle</button></div>
- <div class="row"><select id="vdef"></select><button onclick="addVia()">Place via at centre</button></div>
- <div class="row"><input id="ltext" size="8" placeholder="port name"><button onclick="addLabel()">Add label at centre</button> <span class="muted">on the layer chosen above</span></div>
- <div class="row"><input id="iname" size="7" placeholder="instance"><input id="imaster" size="9" placeholder="cell (if not in schematic)"><select id="iorient"></select><button onclick="placeInst()">Place at lower-left corner</button></div>
- <div class="row"><select id="ckind"><option>keepout</option><option>locked</option></select>
-  <input id="clayers" size="12" value="all" title="all, or comma-separated layers">
-  <select id="cmode"><option>notify</option><option>enforce</option></select>
-  <button onclick="addCons()">Add region constraint</button></div>
- <div class="row"><button onclick="listSel()">List objects in selection</button></div>
- <div id="objs"></div>
- <h3>Automatic helpers</h3>
- <div class="row"><button onclick="call('auto_place',{utilization:+$('util').value||0.5})">Auto place</button> utilization <input id="util" size="3" value="0.5">
-  <button onclick="call('add_power_straps',{})">Power straps</button>
-  <button onclick="call('auto_route',{rip_up:$('ripup').checked})">Auto route</button><label><input type="checkbox" id="ripup" checked> rip up old routing</label></div>
- <h3>Actions</h3>
- <div class="row"><button onclick="if(confirm('Remove all drawn shapes, vias and labels? (Undo brings them back.)'))call('layout_clear',{scope:'routing'})">Clear routing</button>
-  </div>
- </div>
- <div class="step"><h3>4 · Check</h3>
- <div class="row"><button id="bdrc" onclick="runDrc()">Run DRC</button><label><input type="checkbox" id="drclib"> also report errors inside library cells</label></div>
- <div class="row"><button id="blvs" onclick="runLvs()">Run LVS</button><select id="lvslevel"><option value="cell">cell level</option><option value="transistor">transistor level</option></select></div>
- <div id="chkout" class="out" style="display:none"></div>
- <div class="muted">The DRC and LVS lists further down show every finding; "show" zooms to it.</div>
- </div>
- <div class="step"><h3>5 · Simulate (SPICE, ngspice)</h3>
- <div class="row">netlist from <select id="simsrc"><option>schematic</option><option>layout</option></select>
-  <label title="layout source: each net carries its wiring capacitance"><input type="checkbox" id="simpar" checked> wiring capacitance</label></div>
- <div class="row"><button id="bnet" onclick="spiceNet()">SPICE netlist</button>
-  <button id="blogic" onclick="logicSim()">Logic check</button><label><input type="checkbox" id="simboth"> schematic and layout side by side</label></div>
- <div class="row">clock <input id="simclk" size="6" placeholder="(none)"> vectors <input id="simvec" size="24" placeholder='all combinations, or [{"a":1},...]'></div>
- <div class="row"><button id="btran" onclick="tranSim()">Transient</button> for <input id="simstop" size="4" value="10"> ns, inputs:</div>
- <textarea id="siminputs" rows="3" placeholder='{"a": {"clock": {"period_ns": 2}}, "b": 1}   (0/1, {"volts":..}, {"clock":..}, {"bits":"0110","period_ns":1}, {"pwl":[[t,v],..]})'></textarea>
- <div id="simout"></div>
- </div>
  <h3>Import / export (Virtuoso exchange)</h3>
  <div class="row"><input id="iopath" size="34" placeholder="file path on this computer (blank = workspace default)"></div>
  <div class="row">import
@@ -325,20 +320,89 @@ button:disabled{opacity:.45;cursor:default} #savebar{display:flex;gap:6px;align-
   <button onclick="exp('export_layout',{fmt:'gds'})">GDS</button><button onclick="exp('export_layout',{fmt:'oasis'})">OASIS</button>
   <button onclick="exp('export_layout',{fmt:'skill'})" title="SKILL script that rebuilds the layout natively in Virtuoso">SKILL</button>
   <button onclick="exp('schematic_export',{fmt:'spice'})">CDL netlist</button><button onclick="exp('schematic_export',{fmt:'verilog'})">Verilog netlist</button></div>
- <h3>Region constraints</h3><div id="cons"></div>
+ </div>
+
+ <div class="pane" id="pane-layout">
+ <h3>Selected object</h3>
+ <div id="objpanel" class="muted card"></div>
+ <h3>Automatic helpers</h3>
+ <div class="row"><button onclick="call('auto_place',{utilization:+$('util').value||0.5})">Auto place</button> utilization <input id="util" size="3" value="0.5">
+  <button onclick="call('add_power_straps',{})">Power straps</button></div>
+ <div class="row"><button onclick="call('auto_route',{rip_up:$('ripup').checked})">Auto route</button><label><input type="checkbox" id="ripup" checked> rip up old routing</label>
+  <button onclick="if(confirm('Remove all drawn shapes, vias and labels? (Undo brings them back.)'))call('layout_clear',{scope:'routing'})">Clear routing</button></div>
+ <h3>Region</h3>
+ <div class="muted">Mark a region by dragging on empty space with Select, or anywhere with the Region tool; then use the buttons below. Layer, net, via and label come from the tool bar above the picture.</div>
+ <div id="selinfo" class="row"></div>
+ <div class="row"><button onclick="addRect()">Draw rectangle</button><button onclick="addVia()">Place via at centre</button><button onclick="addLabel()">Add label at centre</button></div>
+ <div class="row"><input id="iname" size="7" placeholder="instance"><input id="imaster" size="9" placeholder="cell (if not in schematic)"><select id="iorient"></select><button onclick="placeInst()">Place at lower-left corner</button></div>
+ <div class="row"><select id="ckind"><option>keepout</option><option>locked</option></select><button onclick="addCons()">Add region constraint</button>
+  <button onclick="listSel()">List objects in selection</button></div>
+ <div id="objs"></div>
+ <h3>Keep-out and locked areas</h3>
+ <div class="muted">Draw them with the Keep-out and Locked tools above the picture. An agent cannot remove the ones you make.</div>
+ <div id="cons"></div>
+ <h3>Layers</h3>
+ <div class="muted">Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
+ <div id="legend" class="card"></div>
+ </div>
+
+ <div class="pane" id="pane-check">
+ <h3>Status</h3><div id="status"></div>
+ <h3>Run</h3>
+ <div class="row"><button id="bdrc" class="primary" onclick="runDrc()">Run DRC</button><label><input type="checkbox" id="drclib"> also report errors inside library cells</label></div>
+ <div class="row"><button id="blvs" class="primary" onclick="runLvs()">Run LVS</button><select id="lvslevel"><option value="cell">cell level</option><option value="transistor">transistor level</option></select></div>
+ <div id="chkout" class="out" style="display:none"></div>
+ <h3>DRC findings</h3><div class="muted">"show" zooms the picture to the finding.</div><div id="drcl"></div>
+ <h3>LVS findings</h3><div id="lvsl"></div>
+ </div>
+
+ <div class="pane" id="pane-sim">
+ <h3>Simulate (SPICE, ngspice)</h3>
+ <div class="row">netlist from <select id="simsrc"><option>schematic</option><option>layout</option></select>
+  <label title="layout source: each net carries its wiring capacitance"><input type="checkbox" id="simpar" checked> wiring capacitance</label></div>
+ <div class="row"><button id="bnet" onclick="spiceNet()">SPICE netlist</button>
+  <button id="blogic" onclick="logicSim()">Logic check</button><label><input type="checkbox" id="simboth"> schematic and layout side by side</label></div>
+ <div class="row">clock <input id="simclk" size="6" placeholder="(none)"> vectors <input id="simvec" size="24" placeholder='all combinations, or [{"a":1},...]'></div>
+ <div class="row"><button id="btran" onclick="tranSim()">Transient</button> for <input id="simstop" size="4" value="10"> ns, inputs:</div>
+ <textarea id="siminputs" rows="3" placeholder='{"a": {"clock": {"period_ns": 2}}, "b": 1}   (0/1, {"volts":..}, {"clock":..}, {"bits":"0110","period_ns":1}, {"pwl":[[t,v],..]})'></textarea>
+ <div id="simout"></div>
+ </div>
+
+ <div class="pane" id="pane-history">
+ <h3>History and saved versions</h3>
+ <div class="muted">Every change is written to the design at once (that is how this page and an agent share it) and can be undone.
+  <b>Save</b> keeps the current state as a numbered version to come back to.</div>
+ <div id="histl"></div>
+ </div>
+
+ <div class="pane" id="pane-agent">
+ <h3>Agent</h3>
+ <div class="muted">An AI agent works on this workspace through the MCP server; this page shows its edits as they happen.
+  Areas you mark (Keep-out, Locked) belong to you: the agent sees them, but cannot remove them.</div>
+ <div class="muted">Your keep-out and locked areas are listed in the Layout tab.</div>
  <h3>Activity (tool calls by agents and from this page)</h3><div id="actl" class="muted">-</div>
- <h3>DRC</h3><div id="drcl"></div>
- <h3>LVS</h3><div id="lvsl"></div>
+ </div>
+
+ <div class="pane" id="pane-tools">
  <h3>All tools (same set as the MCP server)</h3>
- <div class="row"><select id="tname" onchange="pickTool()"></select><button id="trun" onclick="runTool()">Run</button></div>
+ <div class="row"><select id="tname" onchange="pickTool()"></select><button id="trun" class="primary" onclick="runTool()">Run</button></div>
  <div id="tdoc" class="muted" style="white-space:pre-wrap"></div>
  <div id="targs"></div>
  <img id="timg" style="max-width:100%;display:none">
  <pre id="tout" style="white-space:pre-wrap;word-break:break-all;background:#f3f5f8;padding:6px;max-height:420px;overflow:auto"></pre>
-
+ </div>
 </div></div>
 <script>
-let D=null, view=null, cur=null, sel=null, rev=null, st=null, busy=false, selObj=null;
+let D=null, view=null, cur=null, sel=null, rev=null, st=null, busy=false, selObj=null, tool='select', firstInit=true, spaceDown=false;
+// Tabs on the right. The choice is remembered in this browser only.
+function tab(n){for(const b of document.querySelectorAll('#tabs button'))b.classList.toggle('on',b.dataset.tab==n);
+  for(const p of document.querySelectorAll('.pane'))p.classList.toggle('on',p.id=='pane-'+n);try{localStorage.setItem('rhythmock-tab',n)}catch(e){}}
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+// Drawing tools over the picture.
+function setTool(t){tool=t;document.querySelectorAll('#toolseg button').forEach(b=>b.classList.toggle('on',b.dataset.tool==t));
+  $('hint').textContent={rect:'Drag to draw a rectangle on the chosen layer.',via:'Click to place a via.',label:'Click to place a label.',
+    keepout:'Drag to mark a keep-out area.',locked:'Drag to mark a locked area.',region:'Drag to mark a region.'}[t]||''}
+document.querySelectorAll('#toolseg button').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 function say(t,ok){$('msg').style.color=ok?'#11602a':'#8f1d1d';$('msg').textContent=t||''}
 async function get(u){const r=await fetch(u);const j=await r.json();if(j.error)throw new Error(j.error);return j}
@@ -351,11 +415,12 @@ function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill n
   p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address:''}`}
 async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+(j.workspace.length>32?'…'+j.workspace.slice(-30):j.workspace);$('wsp').title='workspace: '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
-  $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "1 · New design" on the right (or let an agent create one).';
+  $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "New design" in the Design tab on the right (or let an agent create one).';
+  if(firstInit){firstInit=false;if(!j.designs.length)tab('design')}
   if(!j.designs.length){D=null;st=null;selObj=null;$('img').removeAttribute('src');saveBar();showObj();return}
   if(D!==s.value){D=s.value;cur=null;sel=null;selObj=null;await refresh()}}
 $('design').onchange=()=>{D=$('design').value;cur=null;sel=null;selObj=null;refresh()};
-$('img').onload=()=>{showSel();showObj()};
+$('img').onload=()=>{$('canvas').style.transform='';showSel();showObj()};
 async function refresh(){if(!D||busy)return;busy=true;try{st=await get('/api/state?design='+encodeURIComponent(D));rev=st.rev;panels();await draw()}catch(e){say(e.message)}busy=false}
 async function draw(){if(!D||!st){$('img').removeAttribute('src');return}
   if(!st.bbox){view=null;$('sel').style.display='none';           // no layout yet: show the schematic instead
@@ -373,25 +438,50 @@ function snap(x){const g=st.grid;return Math.round(Math.round(x/g)*g*1e6)/1e6}
 let gest=null, pickAt=null, pickI=0;
 const inside=(p,b)=>b&&p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3];
 function upp(){return (view.view[2]-view.view[0])/Math.max(1,$('img').width)}   // microns per pixel
-$('canvas').onmousedown=e=>{if(!view||e.button!==0)return;e.preventDefault();const p=um(e),c=e.target.dataset&&e.target.dataset.corner;
+$('canvas').onmousedown=e=>{if(!view)return;
+  if(e.button===1||(e.button===0&&spaceDown)){e.preventDefault();gest={mode:'pan',px:[e.clientX,e.clientY]};return}
+  if(e.button!==0)return;e.preventDefault();const p=um(e),c=e.target.dataset&&e.target.dataset.corner;
   const g={start:p,px:[e.clientX,e.clientY]};
-  if(c&&selObj)gest={...g,mode:'resize',corner:c};
+  if(tool!='select')gest={...g,mode:(tool=='via'||tool=='label')?'click':'draw'};
+  else if(c&&selObj)gest={...g,mode:'resize',corner:c};
   else if(selObj&&inside(p,grow(selObj.bbox_abs,4*upp())))gest={...g,mode:'move'};
   else gest={...g,mode:'pending'}};
 $('canvas').onmousemove=e=>{if(!view)return;const p=um(e);$('pos').textContent=`x ${p[0].toFixed(4)}  y ${p[1].toFixed(4)} um`;
   if(!gest){$('canvas').style.cursor=selObj&&inside(p,grow(selObj.bbox_abs,4*upp()))?'move':'crosshair';return}
+  if(gest.mode=='pan'){const u=upp(),v=view.view,dx=(e.clientX-gest.px[0])*u,dy=(e.clientY-gest.px[1])*u;
+    gest.box=[v[0]-dx,v[1]+dy,v[2]-dx,v[3]+dy];preview(gest.box);return}
   const far=Math.hypot(e.clientX-gest.px[0],e.clientY-gest.px[1])>4;
   if(gest.mode=='pending'&&far){gest.mode='region';selObj=null;showObj()}
-  if(gest.mode=='region'){const a=gest.start;sel=[Math.min(a[0],p[0]),Math.min(a[1],p[1]),Math.max(a[0],p[0]),Math.max(a[1],p[1])].map(snap);showSel()}
+  if(gest.mode=='region'||gest.mode=='draw'){const a=gest.start;sel=[Math.min(a[0],p[0]),Math.min(a[1],p[1]),Math.max(a[0],p[0]),Math.max(a[1],p[1])].map(snap);showSel()}
   else if(gest.mode=='move'&&(far||gest.d)){gest.d=[snap(p[0]-gest.start[0]),snap(p[1]-gest.start[1])];showObj(gest.d)}
   else if(gest.mode=='resize'){gest.box=resized(selObj.bbox_abs,gest.corner,p);showObj(null,gest.box)}};
 window.onmouseup=async()=>{const g=gest;gest=null;if(!g)return;
+  if(g.mode=='pan'){if(g.box){cur=g.box;draw()}return}
+  if(g.mode=='click'){await placeAt(tool,g.start.map(snap));return}
+  if(g.mode=='draw'){if(!sel||sel[0]==sel[2]||sel[1]==sel[3]){sel=null;showSel();return}
+    if(tool=='rect')await addRect();else if(tool=='keepout'||tool=='locked'){$('ckind').value=tool;await addCons()}
+    if(tool!='region'){sel=null;showSel()}
+    return}
   if(g.mode=='pending'){await pick(g.start);return}
   if(g.mode=='region'){if(sel&&(sel[0]==sel[2]||sel[1]==sel[3])){sel=null;showSel()}return}
   if(g.mode=='move'&&g.d&&(g.d[0]||g.d[1])){await moveSel(g.d[0],g.d[1]);return}
   if(g.mode=='resize'&&g.box&&g.box.join()!=selObj.bbox_abs.join()){await objModify({bbox:g.box});return}
   showObj()};
 function grow(b,m){return b&&[b[0]-m,b[1]-m,b[2]+m,b[3]+m]}
+// Zoom and pan: the picture is drawn by the server, so while the wheel turns or the view is
+// dragged, the current picture is stretched to the new box at once; the sharp one follows.
+function preview(nb){const v=view.view,W=$('img').width,H=$('img').height,s=(v[2]-v[0])/(nb[2]-nb[0]);
+  $('canvas').style.transform=`translate(${(v[0]-nb[0])/(nb[2]-nb[0])*W}px,${(nb[3]-v[3])/(nb[3]-nb[1])*H}px) scale(${s})`}
+let wheelT=null,wheelBox=null;
+$('stage').addEventListener('wheel',e=>{if(!view)return;e.preventDefault();const p=um(e),f=e.deltaY>0?1.25:0.8,b=wheelBox||view.view;
+  wheelBox=[p[0]-(p[0]-b[0])*f,p[1]-(p[1]-b[1])*f,p[0]+(b[2]-p[0])*f,p[1]+(b[3]-p[1])*f];preview(wheelBox);
+  clearTimeout(wheelT);wheelT=setTimeout(()=>{cur=wheelBox;wheelBox=null;draw()},250)},{passive:false});
+function zoomBy(f){if(!view)return;const v=view.view,cx=(v[0]+v[2])/2,cy=(v[1]+v[3])/2;
+  cur=[cx-(cx-v[0])*f,cy-(cy-v[1])*f,cx+(v[2]-cx)*f,cy+(v[3]-cy)*f];draw()}
+async function placeAt(kind,c){const net=$('rnet').value?{net:$('rnet').value}:{};
+  if(kind=='via'){added(await call('layout_add_shapes',{shapes:[{type:'via',viadef:$('vdef').value,x:c[0],y:c[1],...net}]}));return}
+  let t=$('ltext').value.trim();if(!t){t=(prompt('Port name for the label:','')||'').trim();if(!t)return;$('ltext').value=t}
+  added(await call('layout_add_shapes',{shapes:[{type:'label',layer:$('rlayer').value,x:c[0],y:c[1],text:t}]}))}
 function resized(b,c,p){let [x1,y1,x2,y2]=b;const x=snap(p[0]),y=snap(p[1]);
   if(c.includes('w'))x1=x;else x2=x; if(c.includes('s'))y1=y;else y2=y;
   return [Math.min(x1,x2),Math.min(y1,y2),Math.max(x1,x2),Math.max(y1,y2)]}
@@ -403,7 +493,7 @@ async function pick(p){sel=null;showSel();const t=4*upp();
   const c=r.objects.sort((a,b)=>(rank[a.type]-rank[b.type])||(area(a.bbox_abs)-area(b.bbox_abs)));
   if(!c.length){selObj=null;pickAt=null;showObj();return}
   const same=pickAt&&Math.abs(pickAt[0]-p[0])<=t&&Math.abs(pickAt[1]-p[1])<=t;
-  pickI=same?(pickI+1)%c.length:0;pickAt=p;selObj=c[pickI];showObj();
+  pickI=same?(pickI+1)%c.length:0;pickAt=p;selObj=c[pickI];showObj();tab('layout');
   if(c.length>1)$('objhint').textContent=`object ${pickI+1} of ${c.length} under the pointer; click again for the next`}
 async function reselect(id,bbox){const r=bbox&&await q('layout_query',{bbox,limit:400});
   selObj=r&&r.objects.find(o=>o.id==id)||null;showObj()}
@@ -475,11 +565,16 @@ function saveBar(){const h=st&&st.history,p=$('savestate');
     h.undo.map((s,i)=>`<tr>${row(s,`<span class="lnk" onclick="undoTo(${i+1})">undo</span>`)}</tr>`).join('')+'</table>'+
     (h.undo.length?'':'<div class="muted">no changes to undo</div>')+
     '<div style="margin-top:6px"><b>Saved versions</b></div>'+(h.saved.length?'<table>'+h.saved.map(v=>`<tr><td>v${v.version}</td><td>${esc(v.label)}</td><td>${esc(v.time)}</td><td>${esc(v.by)}</td><td><span class="lnk" onclick="doRevert(${v.version})">restore</span></td></tr>`).join('')+'</table>':'<div class="muted">none yet</div>')}
+document.addEventListener('keyup',e=>{if(e.key==' '){spaceDown=false;$('canvas').style.cursor=''}});
 document.addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLowerCase();if(['input','textarea','select'].includes(tag))return;
   const k=e.key,mod=e.ctrlKey||e.metaKey,kl=k.toLowerCase();
   if(mod&&kl=='z'){e.preventDefault();e.shiftKey?doRedo():doUndo();return}
   if(mod&&kl=='y'){e.preventDefault();doRedo();return}
   if(mod&&kl=='s'){e.preventDefault();doSave();return}
+  if(k==' '){e.preventDefault();spaceDown=true;$('canvas').style.cursor='grab';return}
+  const tk={v:'select',r:'rect',a:'via',t:'label',k:'keepout',l:'locked',g:'region'}[kl];
+  if(tk&&!mod&&!e.altKey){setTool(tk);return}
+  if(k=='Escape'&&tool!='select'){setTool('select');return}
   if(!selObj||mod)return;
   if(k=='Delete'||k=='Backspace'){e.preventDefault();delObj();return}
   if(k=='Escape'){selObj=null;showObj();return}
@@ -542,7 +637,7 @@ async function newDesign(){const n=$('ndname').value.trim(),v=$('ndsrc').value,t
   else r=await call('schematic_new',{design:n});
   if(!r)return;await init();$('design').value=n;D=n;cur=null;sel=null;await refresh();
   say(`created "${n}"`+(r.cell_counts?': '+Object.entries(r.cell_counts).map(([c,k])=>k+' '+c).join(', '):''),1)}
-function openTool(name,preset){$('tname').value=name;pickTool();
+function openTool(name,preset){tab('tools');$('tname').value=name;pickTool();
   for(const [k,val] of Object.entries(preset||{})){const el=$('targs').querySelector(`[data-arg="${k}"]`);if(el)el.value=typeof val=='string'?val:JSON.stringify(val)}
   $('tname').scrollIntoView({behavior:'smooth',block:'center'})}
 function showOut(html){const o=$('chkout');o.style.display='';o.innerHTML=html}
@@ -583,7 +678,9 @@ function panels(){const s=st;
   $('schbox').innerHTML=s.schematic?`<a href="/schematic.svg?design=${encodeURIComponent(D)}" target="_blank"><img src="/schematic.svg?design=${encodeURIComponent(D)}&r=${encodeURIComponent(s.rev)}" style="max-width:100%;max-height:260px;border:1px solid #dde3ea"></a><div class="muted">${s.schematic.n_instances} cells, ${s.schematic.n_nets} nets. Click to open full size.</div>`:'<span class="muted">no schematic yet</span>';
   $('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';
-  if(!$('vdef').options.length){$('vdef').innerHTML=s.via_defs.map(v=>`<option>${esc(v)}</option>`).join('');$('iorient').innerHTML=s.orients.map(o=>`<option>${o}</option>`).join('')}
+  if(!$('vdef').options.length){$('vdef').innerHTML=s.via_defs.map(v=>`<option>${esc(v)}</option>`).join('');
+    const lowest=s.via_defs.find(v=>/^M2_M1/.test(v))||s.via_defs.find(v=>/via1/i.test(v));if(lowest)$('vdef').value=lowest;$('iorient').innerHTML=s.orients.map(o=>`<option>${o}</option>`).join('')}
+  if(!$('legend').innerHTML)$('legend').innerHTML=s.legend.map(l=>`<div><span style="border-color:${l.color};background:${l.look=='solid'?l.color:l.look=='hatched'?`repeating-linear-gradient(135deg,${l.color} 0 2px,transparent 2px 5px)`:'transparent'}"></span>${esc(l.layer)}</div>`).join('');
   if(!$('rlayer').options.length)$('rlayer').innerHTML=s.layers.map(l=>`<option${l=='metal1'?' selected':''}>${l}</option>`).join('');
   const c=s.counts,sc=s.schematic;
   $('status').innerHTML=`<table>
@@ -599,6 +696,6 @@ function panels(){const s=st;
   $('lvsl').innerHTML=s.lvs&&s.lvs.errors.length?'<table>'+s.lvs.errors.map(e=>`<tr><td>${e.type}</td><td>${esc(e.net||(e.nets||[]).join(' + ')||e.port||e.instance||(e.instances||[]).join(', ')||e.label||[e.layout,e.schematic].filter(x=>x).join(' / ')||e.detail||'')}</td><td>${e.pieces?esc(e.pieces.map(p=>p.join(' ')).join('  |  ')):''}${e.bbox?`<span class="lnk" onclick="zoomTo([${e.bbox}])">show</span>`:''}</td></tr>`).join('')+'</table>':'<span class="muted">'+(s.lvs?'no errors':'-')+'</span>'}
 setInterval(async()=>{try{await init();if(!D)return;const r=await get('/api/rev?design='+encodeURIComponent(D));
   $('live').textContent='live';loadActivity();if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);
-ndSrc();init();loadTools();
+ndSrc();tab((()=>{try{return localStorage.getItem('rhythmock-tab')}catch(e){return null}})()||'layout');init();loadTools();
 </script></body></html>
 """

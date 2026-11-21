@@ -56,12 +56,14 @@ def test_whole_flow_from_an_empty_workspace(pdk, tmp_path):
             page.wait_for_function("document.getElementById('img').src.includes('schematic.svg')")
             snap(page, "2-schematic")
 
-            # 3. layout with the helpers
+            # 3. layout with the helpers (the right-hand panel has a tab per step)
+            page.click("#tabs [data-tab=layout]")
             for b in ("Auto place", "Power straps", "Auto route"):
                 page.click(f"button:has-text('{b}')")
                 page.wait_for_timeout(300)
             page.wait_for_function("document.getElementById('done').textContent.includes('done')", timeout=60000)
             # 4. checks
+            page.click("#tabs [data-tab=check]")
             page.click("#bdrc")
             page.wait_for_function("document.getElementById('chkout').textContent.includes('clean')")
             page.select_option("#lvslevel", "transistor")
@@ -72,6 +74,7 @@ def test_whole_flow_from_an_empty_workspace(pdk, tmp_path):
             snap(page, "3-layout-checked")
 
             # 5. SPICE
+            page.click("#tabs [data-tab=sim]")
             page.click("#bnet")
             page.wait_for_function("document.getElementById('simout').textContent.includes('devices')")
             if shutil.which("ngspice"):

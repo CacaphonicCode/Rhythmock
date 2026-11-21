@@ -20,10 +20,10 @@ and the layout picture changes colour with the zoom level.
        outline fills, fixed order), so colours no longer change with zoom; a
        layer legend from the same styles. Check: renders at several widths
        look the same.
-2. [ ] Canvas: tool strip over the picture (Select, Rectangle, Via, Label,
+2. [x] Canvas: tool strip over the picture (Select, Rectangle, Via, Label,
        Keep-out, Locked, Region) that draws directly with the mouse; wheel
        zoom around the pointer; pan with the middle button or Space+drag.
-3. [ ] Panels: the right-hand column becomes tabs (Design, Layout, Check,
+3. [x] Panels: the right-hand column becomes tabs (Design, Layout, Check,
        Simulate, History, Agent, All tools); header tidied; consistent
        spacing and type. Every control keeps calling the same tools
        (test_parity).
@@ -39,6 +39,7 @@ first.
 
 (newest first; one line per step with the commit that contains it)
 
+* Steps 2 and 3 (one commit; they share the page code): tool strip, zoom and pan, tabs ("The web UI gets drawing tools ...").
 * Step 1: stable layer styles and legend data ("Layout pictures keep their colours ...").
 
 ## Template
