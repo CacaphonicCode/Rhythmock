@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.18.0, 157
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.18.1, 158
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -193,9 +193,11 @@ web UI after the summary), `rhythmock agent --help` for the rest. The exit
 code is 0 only when every design is done and no stage failed.
 
 **Workspaces, snapshots and scripts.** For many agents on many tasks, give
-each task its own named workspace. They live in `~/rhythmock-workspaces/`
-(outside this folder, because agent programs read instruction files such as
-`CLAUDE.md` from the folders above them):
+each task its own named workspace. They live in `workspaces/<name>/`
+inside this folder (git ignores it). Agent programs read instruction files
+such as `CLAUDE.md` from the folders above where they start, so rhythmock
+starts them from a temporary folder; they reach the workspace only through
+rhythmock:
 
     pixi run rhythmock workspace new Mult4x8
     pixi run rhythmock -w Mult4x8 inputs add ./Multiplier.v          # or copy files into its inputs/ folder

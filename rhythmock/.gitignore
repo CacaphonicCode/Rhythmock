@@ -7,3 +7,6 @@ dist/
 # private kits never go into git
 pdks/private/
 .venv/
+
+# Test-run logs (tail -f these while tests run)
+.tests/

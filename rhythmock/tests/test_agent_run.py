@@ -182,8 +182,8 @@ def test_choosing_the_assistant_model_and_files(tmp_path):
     assert "Provided file: " + str(f) in req and "module m; endmodule" in req and "unattended" in req
     assert "already has these designs: old" in req and "only a part of the work" in req
     # agents never run inside a folder with instruction files (this repository's ./workspace)
-    assert autorun._has_instructions_above(Path(__file__).resolve().parent)
-    assert not autorun._has_instructions_above(ws.path)
+    assert W.has_instructions_above(Path(__file__).resolve().parent)
+    assert not W.has_instructions_above(ws.path)
 
 
 def test_summary_and_workspace_activity_in_the_browser(pdk, tmp_path, monkeypatch):

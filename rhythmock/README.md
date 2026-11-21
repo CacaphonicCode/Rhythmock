@@ -111,10 +111,10 @@ lists the agent calls made while it ran and warns when there were none: an
 agent program that is not connected, or was refused the tools, normally still
 exits 0 (seen with Claude Code 2.1.330).
 
-*Workspaces* (`workspaces.py`): named workspaces in `~/rhythmock-workspaces/`
-(`RHYTHMOCK_WORKSPACES` moves it; outside the repository, because agent
-programs read instruction files such as CLAUDE.md from their folder and the
-folders above). `-w NAME` (= `workspace load NAME`, or `RHYTHMOCK_WORKSPACE`)
+*Workspaces* (`workspaces.py`): named workspaces in `Rhythmock/workspaces/`
+(git-ignored; `RHYTHMOCK_WORKSPACES` moves it). Agent programs read
+instruction files such as CLAUDE.md from their folder and the folders above,
+so `agent_folder` starts them from a temporary folder below such files. `-w NAME` (= `workspace load NAME`, or `RHYTHMOCK_WORKSPACE`)
 chooses one for every command and for `rhythmock-mcp`; `--workspace PATH` is
 unchanged. A workspace holds `workspace.json` (name, declared agent),
 `inputs/`, one folder per design, `runs/`, `snapshots/`, `activity.jsonl`
@@ -135,8 +135,8 @@ errors from the activity log, then the summary), `report.json`,
 `summary.txt` / `summary.json` and `server.log`. It starts `rhythmock.server`
 over HTTP on free ports (8765 / 8800 or the next free ones) and starts the
 assistant in the run folder, or in a temporary folder when the workspace has
-instruction files above it (this repository's `./workspace`); the Assistant
-tab uses `~/rhythmock-runs/assistant` for the same reason. The preamble says
+instruction files above it (any workspace inside this repository); the
+Assistant tab starts in `<workspace>/runs/web/` under the same rule. The preamble says
 the run is unattended, covers partial tasks, and lists the stages for a whole
 design. Check results are kept in `<design>/checks.json` with a fingerprint
 of the schematic and layout, so `design_summary` marks results older than the

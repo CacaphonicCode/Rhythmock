@@ -279,7 +279,7 @@ from, add `-f ./MyFile.v`. Ctrl+C stops the AI early and still gives the
 summary.
 
 **Where is everything from a run?** In the run's workspace, a folder in
-`rhythmock-workspaces` in your home folder: the designs (each with its
+`workspaces/` inside the Rhythmock folder (git ignores it): the designs (each with its
 simulations), `inputs/` (the files the AI was given), and `runs/`, one folder
 per request with `summary.txt` (the short version) and `report.txt` (the full
 log: what the AI was told, everything it said, and every step it took, with
