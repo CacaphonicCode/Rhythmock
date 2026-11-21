@@ -21,7 +21,7 @@ messages, and its section here is removed.
 
 **Plan** (each step is its own commit):
 
-1. [ ] `USER-DATA/`: `ProcessDesignKit/` (git mv; only `freepdk45/` and READMEs
+1. [x] `USER-DATA/`: `ProcessDesignKit/` (git mv; only `freepdk45/` and READMEs
    tracked), `workspaces/` (the old top-level `workspace/` becomes the named
    workspace `default`), `agents/assistants.toml` (+ the tracked example),
    `kit_records/` (the real kit's records, from `kit_data/`, now ignored);

@@ -74,7 +74,7 @@ More
                              the graded layout tasks agents are tested on
   pixi run rhythmock doctor  check a kit, including whether its rule decks can run
 
-Designs are kept in ./workspace. More in README.md ("Getting started").
+Designs are kept in USER-DATA/workspaces/default unless -w NAME chooses another. More in README.md ("Getting started").
 """
 
 
@@ -266,15 +266,15 @@ def main(argv: list[str] | None = None):
                                    "default: the workspace's kit")
     ap.add_argument("-w", dest="ws_name", metavar="NAME",
                     help="a named workspace (rhythmock workspace list); default $RHYTHMOCK_WORKSPACE")
-    ap.add_argument("--workspace", help="a workspace folder by path (default ./workspace)")
+    ap.add_argument("--workspace", help="a workspace folder by path (default: the named workspace \"default\")")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
     u = sub.add_parser("ui", help="local web UI")
     u.add_argument("--port", type=int, default=8800)
     u.add_argument("--host", default="127.0.0.1")
-    u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: ./assistants.toml)")
+    u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: USER-DATA/agents/assistants.toml)")
     asg = sub.add_parser("assistants", help="health check of the AI agent programs in assistants.toml")
-    asg.add_argument("--assistants", help="default: ./assistants.toml")
+    asg.add_argument("--assistants", help="default: USER-DATA/agents/assistants.toml")
     wsp = sub.add_parser("workspace", help="named workspaces: new | list | show | delete "
                                            "(and `workspace load NAME <command>`, the same as -w NAME)")
     wsp.add_argument("action", choices=["new", "list", "show", "delete"])
@@ -315,7 +315,7 @@ def main(argv: list[str] | None = None):
     ag.add_argument("-v", "--verbose", action="store_true", help="also print the agent's own output")
     ag.add_argument("--keep-open", action="store_true", help="keep the web UI running after the summary, until Ctrl+C")
     ag.add_argument("--assistants", help="the assistants.toml to use (default: the one remembered by agent init, "
-                                         "else ./assistants.toml)")
+                                         "else USER-DATA/agents/assistants.toml)")
     rl = sub.add_parser("report", help="the full log of an agent run in this workspace (default: the latest)")
     rl.add_argument("run", nargs="?", help="the run's folder name, or a part of it")
     rl.add_argument("--json", action="store_true")
@@ -399,7 +399,10 @@ def main(argv: list[str] | None = None):
     import os
     chosen = bool(a.ws_name or a.workspace or os.environ.get("RHYTHMOCK_WORKSPACE"))
     try:
-        a.workspace = W.choose(a.ws_name, a.workspace)
+        # commands that do not work on the chosen workspace do not make "default"
+        about_others = (a.cmd == "workspace" and (a.action in ("new", "list", "delete") or a.name)) or \
+            (a.cmd == "pdk" and a.action == "list") or (a.cmd in ("doctor", "via-cells") and a.pdk)
+        a.workspace = W.choose(a.ws_name, a.workspace, make_default=not about_others)
         if a.cmd in ("workspace", "inputs", "snapshot"):
             return _workspace_command(a, W, show)
         if a.cmd == "pdk":
@@ -504,10 +507,11 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "assistants":
             from pathlib import Path as _P
             from . import assistants as _A
-            path = _P(a.assistants) if a.assistants else _P.cwd() / "assistants.toml"
+            from .userdata import assistants_file
+            path = _P(a.assistants) if a.assistants else assistants_file()
             found = _A.load(path)
             if not found:
-                print(f"no assistants in {path}: copy assistants.example.toml there")
+                print(f"no assistants in {path}: copy assistants.example.toml (in USER-DATA/agents/) there")
                 return 1
             srv = S.agent_server()
             url = f"{srv['address']}/mcp" if srv.get("attached") and srv.get("address") else None

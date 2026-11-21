@@ -9,7 +9,7 @@ from rhythmock import cli
 from rhythmock import kits as K
 from rhythmock import workspaces as W
 
-ROOT_KITS = K.PROJECT / "ProcessDesignKit"
+ROOT_KITS = K.PROJECT / "USER-DATA" / "ProcessDesignKit"
 
 
 def run(capsys, *args):
@@ -31,20 +31,28 @@ def kits(tmp_path, monkeypatch):
     return d
 
 
-def test_only_the_free_kit_is_kept_by_git_every_other_kit_folder_is_ignored():
-    # the line that keeps a confidential kit out of the repository
+def test_git_keeps_only_the_free_kit_and_the_readmes_of_user_data():
+    # the line that keeps the owner's data, and a confidential kit, out of the repository
     assert (ROOT_KITS / "freepdk45" / "pdk.toml").exists()
     if not (shutil.which("git") and (K.PROJECT / ".git").exists()):
         pytest.skip("not a git checkout")
 
     def ignored(path):
         return subprocess.run(["git", "check-ignore", "-q", path], cwd=K.PROJECT).returncode == 0
-    assert ignored("ProcessDesignKit/<confidential kit>/<confidential kit>.tf")
-    assert ignored("ProcessDesignKit/AnyOtherKit/deep/inside/rules.drc")
-    assert ignored("ProcessDesignKit/loose_file.gds")
-    assert ignored("rhythmock/pdks/private/<confidential kit>/pdk.toml")                  # the old place, still ignored
-    assert not ignored("ProcessDesignKit/freepdk45/pdk.toml")
-    assert not ignored("ProcessDesignKit/README.md")
+    for p in ["USER-DATA/ProcessDesignKit/realkit/realkit.tf",
+              "USER-DATA/ProcessDesignKit/AnyOtherKit/deep/inside/rules.drc",
+              "USER-DATA/ProcessDesignKit/loose_file.gds",
+              "USER-DATA/workspaces/default/workspace.json",
+              "USER-DATA/agents/assistants.toml",
+              "USER-DATA/kit_records/summary.txt",
+              "USER-DATA/anything_else.txt",
+              # places used before, still ignored for older checkouts
+              "ProcessDesignKit/realkit/x.tf", "workspace/x", "workspaces/x/y", "kit_data/x",
+              "rhythmock/pdks/private/realkit/pdk.toml", "rhythmock/ProcessDesignKit/realkit/x.tf"]:
+        assert ignored(p), p
+    for p in ["USER-DATA/ProcessDesignKit/freepdk45/pdk.toml", "USER-DATA/ProcessDesignKit/README.md",
+              "USER-DATA/README.md", "USER-DATA/agents/assistants.example.toml"]:
+        assert not ignored(p), p
 
 
 def test_the_kits_are_listed_and_named_by_their_folder(kits, capsys):

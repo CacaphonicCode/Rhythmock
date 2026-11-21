@@ -1,7 +1,7 @@
 """The kits (process design kits) rhythmock can work with, and which one a
 workspace uses.
 
-Every folder in `Rhythmock/ProcessDesignKit/` is one complete kit, named by its
+Every folder in `Rhythmock/USER-DATA/ProcessDesignKit/` is one complete kit, named by its
 folder: its `pdk.toml` (docs/PDK_GUIDE.md) and the files that names. Only
 `freepdk45/` is in git; every other folder there is git-ignored, so a
 confidential kit can live there safely. `$RHYTHMOCK_KITS` moves the folder.
@@ -20,8 +20,7 @@ import os
 import tomllib
 from pathlib import Path
 
-# The Rhythmock folder (rhythmock is installed from it in place, see pixi.toml).
-PROJECT = Path(__file__).resolve().parents[3]
+from .userdata import PROJECT, user_data  # noqa: E402,F401
 DEFAULT = "freepdk45"
 
 
@@ -33,8 +32,7 @@ def kits_dir() -> Path:
     r = os.environ.get("RHYTHMOCK_KITS")
     if r:
         return Path(r).expanduser().resolve()
-    base = PROJECT if (PROJECT / "pixi.toml").exists() else Path.cwd()
-    return (base / "ProcessDesignKit").resolve()
+    return user_data() / "ProcessDesignKit"
 
 
 def default_name() -> str:

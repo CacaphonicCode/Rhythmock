@@ -6,9 +6,9 @@ file, layer map, cell library, rule deck, models).
 
 * `freepdk45/` is the free FreePDK45 kit with the Nangate cell library, the
   default. It is the **only** folder here that git keeps.
-* **Every other folder here is ignored by git** (see `../.gitignore`), so a
+* **Every other folder here is ignored by git** (see `.gitignore` in the Rhythmock folder), so a
   confidential kit put here never reaches the repository. Put a kit in its own
-  folder, for example `ProcessDesignKit/mykit/`, then check it with
+  folder, for example `USER-DATA/ProcessDesignKit/mykit/`, then check it with
   `pixi run rhythmock --pdk mykit doctor`.
 
 See the kits and pick one for a workspace:

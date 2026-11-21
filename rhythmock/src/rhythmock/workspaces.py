@@ -2,7 +2,7 @@
 
 A workspace is one folder that holds everything about one piece of work:
 
-    Rhythmock/workspaces/<name>/        (in the project folder, ignored by git;
+    Rhythmock/USER-DATA/workspaces/<name>/   (ignored by git;
                                          RHYTHMOCK_WORKSPACES moves the root)
         workspace.json      its name, when it was made, the declared agent
         inputs/             files for the agent (Verilog, testbenches, netlists):
@@ -46,18 +46,29 @@ class WorkspaceError(Exception):
     pass
 
 
-from .kits import PROJECT  # noqa: E402  (the Rhythmock folder)
+from .userdata import PROJECT, user_data  # noqa: E402,F401
 
 INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", ".git")
 
 
 def root() -> Path:
-    """Where named workspaces live: Rhythmock/workspaces/, or $RHYTHMOCK_WORKSPACES."""
+    """Where named workspaces live: USER-DATA/workspaces/, or $RHYTHMOCK_WORKSPACES."""
     r = os.environ.get("RHYTHMOCK_WORKSPACES")
     if r:
         return Path(r).expanduser().resolve()
-    base = PROJECT if (PROJECT / "pixi.toml").exists() else Path.cwd()
-    return (base / "workspaces").resolve()
+    return user_data() / "workspaces"
+
+
+def default_workspace() -> str:
+    """The workspace of commands that choose none: the named workspace "default",
+    made the first time it is needed."""
+    p = root() / "default"
+    if not (p / META).exists():
+        if p.is_dir():                                   # a folder from before it was named
+            Workspace(p).update_meta(name="default", created=time.strftime("%Y-%m-%d %H:%M:%S"))
+        else:
+            create("default")
+    return str(p)
 
 
 def has_instructions_above(p: Path) -> bool:
@@ -100,9 +111,9 @@ def find(value: str, must_exist: bool = True) -> Path:
     return p
 
 
-def choose(name: str | None = None, path: str | None = None) -> str:
+def choose(name: str | None = None, path: str | None = None, make_default: bool = True) -> str:
     """The workspace folder a command works in: -w NAME, else --workspace PATH, else
-    $RHYTHMOCK_WORKSPACE (a name), else ./workspace."""
+    $RHYTHMOCK_WORKSPACE (a name), else the workspace "default"."""
     if name and path:
         raise WorkspaceError("give -w NAME or --workspace PATH, not both")
     if name:
@@ -110,7 +121,9 @@ def choose(name: str | None = None, path: str | None = None) -> str:
     if path:
         return path
     env = os.environ.get("RHYTHMOCK_WORKSPACE")
-    return str(find(env)) if env else "workspace"
+    if env:
+        return str(find(env))
+    return default_workspace() if make_default else str(root() / "default")
 
 
 def _copy_contents(src: Path, dst: Path, skip=frozenset()):

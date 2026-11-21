@@ -92,14 +92,16 @@ def _assistants_path(given: str | None, ws: W.Workspace | None = None) -> Path:
     remembered = ((ws.meta().get("agent") or {}).get("assistants")) if ws else None
     if remembered and Path(remembered).is_file():
         return Path(remembered)
-    return Path.cwd() / "assistants.toml"
+    from .userdata import assistants_file
+    return assistants_file()
 
 
 def pick_assistant(found: list[dict], name: str | None, workdir: Path) -> dict:
     """By name (exact, then a unique part of the name or program, any case);
     without a name: the first entry that is installed and not known to be unconnected."""
     if not found:
-        raise RunError("no assistants: copy assistants.example.toml to assistants.toml (see `rhythmock assistants`)")
+        raise RunError(f"no assistants in {apath}: copy assistants.example.toml (next to it, in USER-DATA/agents/) "
+                       "to assistants.toml (see `rhythmock assistants`)")
     if name:
         n = name.lower()
         exact = [a for a in found if a["name"].lower() == n]
@@ -152,7 +154,8 @@ def show(ws: W.Workspace, out=print) -> int:
     if not ag:
         out(f"{ws.name} has no agent yet: rhythmock -w {ws.name} agent init <assistant> [-m model]")
         return 1
-    apath = Path(ag.get("assistants") or Path.cwd() / "assistants.toml")
+    from .userdata import assistants_file
+    apath = Path(ag.get("assistants") or assistants_file())
     try:
         a = pick_assistant(A.load(apath), ag["assistant"], Path.home())
         h = A.health(a, None, Path.home())

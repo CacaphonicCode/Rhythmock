@@ -36,7 +36,7 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
     except Exception as e:      # the kit does not even load: say so and stop
         return {"pdk": str(pdk_path), "findings": [_f(
             "FAIL", "config", f"the kit does not load: {type(e).__name__}: {e}",
-            "fix pdk.toml (docs/PDK_GUIDE.md describes every key; ProcessDesignKit/freepdk45/pdk.toml is a working example). "
+            "fix pdk.toml (docs/PDK_GUIDE.md describes every key; USER-DATA/ProcessDesignKit/freepdk45/pdk.toml is a working example). "
             "A parse error of the tech file with a line number means a construct techfile.py does not know: "
             "add a failing case to tests/test_techfile.py first, then extend the parser.")], "n_fail": 1, "n_warn": 0}
     t = pdk.tech
@@ -148,7 +148,7 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
     need = ("active", "poly", "contact", "nplus", "pplus", "nmos", "pmos")
     if not dv:
         out.append(_f("WARN", "devices", "no [lvs.devices]: transistor-level LVS, full-custom tasks and layout simulation are off",
-                      "copy the block from ProcessDesignKit/freepdk45/pdk.toml and put in the kit's layer and model names"))
+                      "copy the block from USER-DATA/ProcessDesignKit/freepdk45/pdk.toml and put in the kit's layer and model names"))
     else:
         miss = [k for k in need if not dv.get(k)]
         lay_keys = [k for k in ("active", "poly", "contact", "nplus", "pplus", "nwell") if dv.get(k)]
@@ -174,7 +174,7 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
                 out.append(_f("WARN", "devices", f"the cell netlists contain {kinds[kind]} '{kind}' elements but there is no "
                                                  f"[[lvs.devices.{key}]]: they are left out of transistor LVS",
                               f"add a [[lvs.devices.{key}]] table (docs/PDK_GUIDE.md; example: the diode in "
-                              "ProcessDesignKit/freepdk45/pdk.toml is commented there) naming the layers that form the device"))
+                              "USER-DATA/ProcessDesignKit/freepdk45/pdk.toml is commented there) naming the layers that form the device"))
         if dv.get("bulk", "assume_supply") == "assume_supply":
             out.append(_f("OK", "devices", "bulk = \"assume_supply\": wells are taken as tied to the supplies, taps are not checked"))
 
@@ -191,7 +191,7 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
             out.append(_f("WARN", "simulation", f"device model files missing: {gone or 'none configured'}",
                           "simulation needs the kit's SPICE models ([spice] models / model_libs); they stay on your machine"))
     else:
-        out.append(_f("WARN", "simulation", "no [spice] section: the simulate tools are off", "see ProcessDesignKit/freepdk45/pdk.toml"))
+        out.append(_f("WARN", "simulation", "no [spice] section: the simulate tools are off", "see USER-DATA/ProcessDesignKit/freepdk45/pdk.toml"))
     decks = pdk.cfg.get("drc", {}).get("decks", [])
     if not decks:
         out.append(_f("WARN", "decks", "no rule deck configured: DRC is the tech-file rules only",
