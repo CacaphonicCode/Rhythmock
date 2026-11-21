@@ -19,6 +19,14 @@ def _run_from_the_package_folder(monkeypatch):
     monkeypatch.chdir(ROOT)
 
 
+@pytest.fixture(autouse=True)
+def _own_workspaces_root(monkeypatch, tmp_path_factory):
+    # Named workspaces of a test go to a temporary folder, never ~/rhythmock-workspaces,
+    # and a RHYTHMOCK_WORKSPACE set in the owner's shell does not leak into tests.
+    monkeypatch.setenv("RHYTHMOCK_WORKSPACES", str(tmp_path_factory.mktemp("workspaces")))
+    monkeypatch.delenv("RHYTHMOCK_WORKSPACE", raising=False)
+
+
 @pytest.fixture(scope="session")
 def pdk():
     return Pdk(ROOT / "pdks" / "freepdk45")

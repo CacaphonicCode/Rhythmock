@@ -34,7 +34,7 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
 9. Every schematic port, and each supply net, needs one
    `{"type":"label","layer":L,"x":X,"y":Y,"text":PORT}` on a shape of its net.
 10. `run_drc` (use `bbox` to look at one area), `run_lvs`, `design_status`;
-    `design_report` for the final summary (it reports your Verilog and SPICE
+    `design_summary` for the final summary (it reports your Verilog and SPICE
     simulations too, so give `simulate_logic` the `expected` values).
     `render` returns a PNG; `show_drc=true` marks violations. Blue lines are
     the x = 0 and y = 0 axes; the numbers along the edges are microns.

@@ -111,18 +111,37 @@ lists the agent calls made while it ran and warns when there were none: an
 agent program that is not connected, or was refused the tools, normally still
 exits 0 (seen with Claude Code 2.1.330).
 
-*Unattended runs* (`rhythmock agent "PROMPT" [-a NAME] [-m MODEL] [-f FILE]...`,
-`autorun.py`): a run folder under `~/rhythmock-runs/` (outside the
-repository, because agent programs read instruction files such as CLAUDE.md
-from their folder and the folders above; the Assistant tab uses
-`~/rhythmock-runs/assistant` for the same reason) with a fresh `workspace/`
-(or `--workspace DIR`), `inputs/` (`-f`), `agent.log`, `server.log`,
-`report.txt` and `report.json`. It starts `rhythmock.server` over HTTP on
-free ports (8765 / 8800 or the next free ones), starts the assistant with a
-preamble that tells it it is unattended and which stages to check, prints one
-line per MCP call from the activity log, and ends with `design_report`. Check
-results are kept in `<design>/checks.json` with a fingerprint of the
-schematic and layout, so the report marks results older than the last edit.
+*Workspaces* (`workspaces.py`): named workspaces in `~/rhythmock-workspaces/`
+(`RHYTHMOCK_WORKSPACES` moves it; outside the repository, because agent
+programs read instruction files such as CLAUDE.md from their folder and the
+folders above). `-w NAME` (= `workspace load NAME`, or `RHYTHMOCK_WORKSPACE`)
+chooses one for every command and for `rhythmock-mcp`; `--workspace PATH` is
+unchanged. A workspace holds `workspace.json` (name, declared agent),
+`inputs/`, one folder per design, `runs/`, `snapshots/`, `activity.jsonl`
+and `approvals/`; designs may not take those names. A snapshot copies the
+designs and inputs into `snapshots/<name>/files/`; restore snapshots the
+current state first, and is refused while an MCP server is attached
+(`agent_server.json`) unless `--force`. Diverge makes a new workspace from a
+snapshot, `workspace new X --from Y` from another workspace's current state.
+
+*Unattended runs* (`rhythmock [-w NAME] agent prompt "PROMPT" [-a NAME]
+[-m MODEL] [-f FILE]...`, `autorun.py`): `agent init` declares the
+workspace's agent after a health check; `prompt` uses it (or `-a`), makes a
+new workspace when none is chosen, snapshots a non-empty one ("before
+<run>"), and keeps `runs/<time>-<words>/` with `prompt.txt`, `report.txt`
+(the full log, written as it goes: header, the request sent, then
+`[mm:ss] call|agent|wait ...` lines with every MCP call's arguments and
+errors from the activity log, then the summary), `report.json`,
+`summary.txt` / `summary.json` and `server.log`. It starts `rhythmock.server`
+over HTTP on free ports (8765 / 8800 or the next free ones) and starts the
+assistant in the run folder, or in a temporary folder when the workspace has
+instruction files above it (this repository's `./workspace`); the Assistant
+tab uses `~/rhythmock-runs/assistant` for the same reason. The preamble says
+the run is unattended, covers partial tasks, and lists the stages for a whole
+design. Check results are kept in `<design>/checks.json` with a fingerprint
+of the schematic and layout, so `design_summary` marks results older than the
+last edit. SPICE runs keep their circuit, waveform data and log in
+`<design>/sim/spice/`, the Verilog simulation in `<design>/sim/`.
 
 *Approval* ("Ask me before agents change designs"): every agent call to a tool
 that is not in `approvals.READ_ONLY` waits until the owner presses Allow or
@@ -336,7 +355,7 @@ Tools (all coordinates in microns):
 | layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_move`, `layout_delete`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
 | history and saving | `undo`, `redo` (shared with the web UI; an agent undoes only its own changes), `design_history`, `design_save`, `design_revert`, `design_save_as` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
-| checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status`, `design_report` (one line per stage, from Verilog sim to saving; also `rhythmock report` and the Report button) |
+| checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status`, `design_summary` (one line per stage, from Verilog sim to saving; also `rhythmock summary` and the Summary button) |
 | simulation | `spice_netlist`, `simulate`, `simulate_logic` (SPICE, on the synthesized gates); `verilog_simulate` (the Verilog itself with a testbench, Icarus Verilog) |
 | monitoring | `activity`, `score` |
 | obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |

@@ -1,0 +1,311 @@
+"""Named workspaces, the files given to agents, and snapshots.
+
+A workspace is one folder that holds everything about one piece of work:
+
+    ~/rhythmock-workspaces/<name>/      (RHYTHMOCK_WORKSPACES moves the root)
+        workspace.json      its name, when it was made, the declared agent
+        inputs/             files for the agent (Verilog, testbenches, netlists):
+                            every file here is named in the agent's request
+        <design>/           one folder per design: schematic, layout, history,
+                            check results, simulations, exports
+        runs/<run>/         one folder per agent prompt: report.txt (the full
+                            log), summary.txt, server.log
+        snapshots/<name>/   copies of the workspace to go back to or branch off
+        activity.jsonl      every tool call, by the owner or an agent
+        approvals/          the owner's Allow/Deny answers (approvals.py)
+
+The root is outside the repository on purpose: agent programs read instruction
+files (CLAUDE.md, AGENTS.md) from their folder and every folder above it.
+
+A snapshot copies the designs and inputs. It leaves out what records what
+happened (runs, the activity log, approvals, other snapshots) and the
+workspace's own settings (workspace.json), so restoring a snapshot undoes
+design work without erasing the record of it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*")
+META = "workspace.json"
+# folders and files of a workspace that are not designs (a design may not take these names)
+RESERVED = frozenset({"inputs", "runs", "snapshots", "approvals", "_verilog_sim"})
+NOT_IN_SNAPSHOT = frozenset({"runs", "snapshots", "approvals", "activity.jsonl", "agent_server.json", META})
+
+
+class WorkspaceError(Exception):
+    pass
+
+
+def root() -> Path:
+    r = os.environ.get("RHYTHMOCK_WORKSPACES")
+    return (Path(r).expanduser() if r else Path.home() / "rhythmock-workspaces").resolve()
+
+
+def check_name(name: str, what: str = "workspace") -> str:
+    if not name or not NAME_RE.fullmatch(name) or ".." in name:
+        raise WorkspaceError(f'bad {what} name "{name}": use letters, digits, _ - . (no spaces), '
+                             'starting with a letter or digit')
+    return name
+
+
+def _slug(label: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+    return s[:60] or "snapshot"
+
+
+def find(value: str, must_exist: bool = True) -> Path:
+    """A workspace name (in the root) or a path (anything with a slash, or ~)."""
+    if "/" in value or os.sep in value or value.startswith(("~", ".")):
+        p = Path(value).expanduser().resolve()
+    else:
+        p = root() / check_name(value)
+    if must_exist and not p.is_dir():
+        known = ", ".join(w["name"] for w in list_all()) or "none yet"
+        raise WorkspaceError(f'no workspace "{value}" (in {root()}); make it with: rhythmock workspace new {value}'
+                             f'   (existing: {known})')
+    return p
+
+
+def choose(name: str | None = None, path: str | None = None) -> str:
+    """The workspace folder a command works in: -w NAME, else --workspace PATH, else
+    $RHYTHMOCK_WORKSPACE (a name), else ./workspace."""
+    if name and path:
+        raise WorkspaceError("give -w NAME or --workspace PATH, not both")
+    if name:
+        return str(find(name))
+    if path:
+        return path
+    env = os.environ.get("RHYTHMOCK_WORKSPACE")
+    return str(find(env)) if env else "workspace"
+
+
+def _copy_contents(src: Path, dst: Path, skip=frozenset()):
+    dst.mkdir(parents=True, exist_ok=True)
+    for item in src.iterdir():
+        if item.name in skip or item.name.endswith(".tmp") or ".tmp" in item.suffix:
+            continue
+        if item.is_dir():
+            shutil.copytree(item, dst / item.name, symlinks=True)
+        else:
+            shutil.copy2(item, dst / item.name)
+
+
+def list_all() -> list[dict]:
+    r = root()
+    if not r.is_dir():
+        return []
+    out = []
+    for d in sorted(r.iterdir()):
+        if d.is_dir() and (d / META).exists():
+            w = Workspace(d)
+            out.append({"name": d.name, "path": str(d), "designs": w.designs(),
+                        "created": w.meta().get("created"), "agent": w.meta().get("agent")})
+    return out
+
+
+def create(name: str, copy_from: Path | None = None) -> "Workspace":
+    """A new, empty workspace; or, with copy_from, a copy of another one's current
+    designs and inputs (the other one is not touched)."""
+    p = root() / check_name(name)
+    if p.exists():
+        raise WorkspaceError(f'workspace "{name}" already exists ({p})')
+    if copy_from is not None:
+        src = Workspace(copy_from)
+        return _create_from_files(name, src.path, src, {"workspace": src.name})
+    p.mkdir(parents=True)
+    (p / "inputs").mkdir(exist_ok=True)
+    w = Workspace(p)
+    w._put_meta({"name": name, "created": time.strftime("%Y-%m-%d %H:%M:%S")})
+    return w
+
+
+class Workspace:
+    def __init__(self, path: Path | str):
+        self.path = Path(path).resolve()
+
+    @property
+    def name(self) -> str:
+        return self.meta().get("name") or self.path.name
+
+    # ------------------------------------------------------------ settings
+    def meta(self) -> dict:
+        try:
+            return json.loads((self.path / META).read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _put_meta(self, meta: dict):
+        self.path.mkdir(parents=True, exist_ok=True)
+        tmp = self.path / f"{META}.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(meta, indent=1))
+        os.replace(tmp, self.path / META)
+
+    def update_meta(self, **kw) -> dict:
+        m = {**self.meta(), **kw}
+        m.setdefault("name", self.path.name)
+        self._put_meta(m)
+        return m
+
+    # ------------------------------------------------------------ contents
+    def designs(self) -> list[str]:
+        if not self.path.is_dir():
+            return []
+        return [d.name for d in sorted(self.path.iterdir()) if d.is_dir() and d.name not in RESERVED
+                and ((d / "schematic.json").exists() or (d / "layout.json").exists())]
+
+    @property
+    def inputs_dir(self) -> Path:
+        return self.path / "inputs"
+
+    def inputs(self) -> list[Path]:
+        d = self.inputs_dir
+        if not d.is_dir():
+            return []
+        return sorted(f for f in d.rglob("*") if f.is_file() and not f.name.startswith("."))
+
+    def add_inputs(self, files: list[str | Path]) -> list[Path]:
+        src = [Path(f).expanduser().resolve() for f in files]
+        missing = [str(f) for f in src if not f.is_file()]
+        if missing:
+            raise WorkspaceError(f"file(s) not found: {', '.join(missing)}")
+        self.inputs_dir.mkdir(parents=True, exist_ok=True)
+        out = []
+        for f in src:
+            dst = self.inputs_dir / f.name
+            if f != dst:
+                shutil.copy2(f, dst)
+            out.append(dst)
+        return out
+
+    @property
+    def runs_dir(self) -> Path:
+        return self.path / "runs"
+
+    def runs(self) -> list[Path]:
+        d = self.runs_dir
+        return sorted(p for p in d.iterdir() if p.is_dir()) if d.is_dir() else []
+
+    def find_run(self, which: str | None = None) -> Path:
+        runs = self.runs()
+        if not runs:
+            raise WorkspaceError(f"no agent runs in workspace {self.name} yet")
+        if not which:
+            return runs[-1]
+        hits = [r for r in runs if r.name == which] or [r for r in runs if which in r.name]
+        if len(hits) != 1:
+            raise WorkspaceError(f'"{which}" matches {len(hits)} runs; runs: {", ".join(r.name for r in runs)}')
+        return hits[0]
+
+    def show(self) -> dict:
+        m = self.meta()
+        return {"name": self.name, "path": str(self.path), "created": m.get("created"), "from": m.get("from"),
+                "agent": m.get("agent"), "designs": self.designs(),
+                "inputs": [str(f.relative_to(self.path)) for f in self.inputs()],
+                "snapshots": [{"name": s["name"], "created": s["created"]} for s in self.snapshots()],
+                "runs": [r.name for r in self.runs()]}
+
+    # ------------------------------------------------------------ snapshots
+    @property
+    def snapshots_dir(self) -> Path:
+        return self.path / "snapshots"
+
+    def snapshots(self) -> list[dict]:
+        d = self.snapshots_dir
+        out = []
+        if d.is_dir():
+            for s in d.iterdir():
+                try:
+                    out.append({**json.loads((s / "snapshot.json").read_text()), "folder": str(s)})
+                except (OSError, ValueError):
+                    continue
+        return sorted(out, key=lambda s: s.get("ts", 0))
+
+    def find_snapshot(self, name: str) -> dict:
+        snaps = self.snapshots()
+        hits = [s for s in snaps if s["name"] == name] or \
+               [s for s in snaps if s["name"].lower() == name.lower() or Path(s["folder"]).name == _slug(name)]
+        if not hits:
+            known = "; ".join(s["name"] for s in snaps) or "none"
+            raise WorkspaceError(f'no snapshot "{name}" in workspace {self.name} (snapshots: {known})')
+        return hits[-1]
+
+    def free_snapshot_name(self, base: str) -> str:
+        names, k, name = {s["name"] for s in self.snapshots()}, 2, base
+        while name in names:
+            name, k = f"{base} ({k})", k + 1
+        return name
+
+    def snapshot(self, name: str, note: str = "") -> dict:
+        if not name or not name.strip():
+            raise WorkspaceError("give the snapshot a name")
+        name = name.strip()
+        if any(s["name"] == name for s in self.snapshots()):
+            raise WorkspaceError(f'workspace {self.name} already has a snapshot "{name}"; '
+                                 'choose another name or delete that one first')
+        base = _slug(name)
+        folder, k = self.snapshots_dir / base, 2
+        while folder.exists():
+            folder, k = self.snapshots_dir / f"{base}-{k}", k + 1
+        _copy_contents(self.path, folder / "files", NOT_IN_SNAPSHOT)
+        rec = {"name": name, "created": time.strftime("%Y-%m-%d %H:%M:%S"), "ts": time.time(),
+               "designs": self.designs(), "inputs": [f.name for f in self.inputs()], "note": note}
+        (folder / "snapshot.json").write_text(json.dumps(rec, indent=1))
+        return {**rec, "folder": str(folder)}
+
+    def _clear_work(self):
+        for item in self.path.iterdir():
+            if item.name in NOT_IN_SNAPSHOT:
+                continue
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+
+    def restore(self, name: str) -> dict:
+        """Puts a snapshot's designs and inputs back. The current state is snapshotted
+        first, so a restore can itself be undone."""
+        snap = self.find_snapshot(name)
+        safety = self.snapshot(self.free_snapshot_name(f"before restoring {snap['name']}"),
+                               note="made automatically by snapshot restore")
+        self._clear_work()
+        _copy_contents(Path(snap["folder"]) / "files", self.path)
+        self.inputs_dir.mkdir(exist_ok=True)
+        return {"restored": snap["name"], "designs": self.designs(), "saved_current_as": safety["name"]}
+
+    def diverge(self, name: str, new_name: str) -> "Workspace":
+        """A new workspace that starts from a snapshot; this one is not touched."""
+        snap = self.find_snapshot(name)
+        return _create_from_files(new_name, Path(snap["folder"]) / "files", self,
+                                  {"workspace": self.name, "snapshot": snap["name"]})
+
+    def delete_snapshot(self, name: str) -> dict:
+        snap = self.find_snapshot(name)
+        shutil.rmtree(snap["folder"])
+        return {"deleted": snap["name"]}
+
+
+def _create_from_files(new_name: str, files: Path, origin: Workspace, note: dict) -> Workspace:
+    p = root() / check_name(new_name)
+    if p.exists():
+        raise WorkspaceError(f'workspace "{new_name}" already exists ({p})')
+    _copy_contents(files, p, NOT_IN_SNAPSHOT)
+    (p / "inputs").mkdir(exist_ok=True)
+    w = Workspace(p)
+    agent = origin.meta().get("agent")
+    w._put_meta({"name": new_name, "created": time.strftime("%Y-%m-%d %H:%M:%S"), "from": note,
+                 **({"agent": agent} if agent else {})})
+    return w
+
+
+def delete(name: str) -> dict:
+    p = find(name)
+    if not (p / META).exists():
+        raise WorkspaceError(f"{p} is not a named workspace (no {META}); delete it by hand if you mean it")
+    shutil.rmtree(p)
+    return {"deleted": name, "path": str(p)}

@@ -435,10 +435,10 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <h3>Run</h3>
  <div class="row"><button id="bdrc" class="primary" onclick="runDrc()">Run DRC</button><label><input type="checkbox" id="drclib"> also report errors inside library cells</label></div>
  <div class="row"><button id="blvs" class="primary" onclick="runLvs()">Run LVS</button><select id="lvslevel"><option value="cell">cell level</option><option value="transistor">transistor level</option></select></div>
- <div class="row"><button id="brep" onclick="runReport()">Report</button>
+ <div class="row"><button id="bsum" onclick="runSummary()">Summary</button>
   <span class="muted">where every design stands: Verilog sim, schematic sim, DRC, LVS, layout sim, saving</span></div>
  <div id="chkout" class="out" style="display:none"></div>
- <div id="repout"></div>
+ <div id="sumout"></div>
  <h3>DRC findings</h3><div class="muted">"show" zooms the picture to the finding.</div><div id="drcl"></div>
  <h3>LVS findings</h3><div id="lvsl"></div>
  </div>
@@ -748,10 +748,10 @@ async function loadActivity(){const one=$('actone').checked;if(one&&!D){$('actl'
   $('actl').innerHTML=`<div>${a.n_calls} calls, ${a.n_errors} errors${one?' on '+esc(D):' in this workspace'}</div><table>`+
     a.recent.slice().reverse().map(r=>`<tr><td>${esc(r.t.slice(11))}</td><td>${r.source=='mcp'?'agent':'page'}</td><td>${esc(r.design||'')}</td><td>${esc(r.tool)}</td>`+
       `<td>${r.ok?'':'<span class="pill bad">error</span> <span class="muted">'+esc((r.error||'').slice(0,140))+'</span>'}</td><td>${Math.round(r.ms)} ms</td></tr>`).join('')+'</table>'}catch(e){}}
-async function runReport(){$('repout').innerHTML='<div class="muted">checking every design...</div>';
-  const r=await call('design_report',{design:null});if(!r){$('repout').innerHTML='';return}
+async function runSummary(){$('sumout').innerHTML='<div class="muted">checking every design...</div>';
+  const r=await call('design_summary',{design:null});if(!r){$('sumout').innerHTML='';return}
   const cls={pass:'ok',fail:'bad',none:'na',info:''};
-  $('repout').innerHTML=(r.designs.length?'':'<div class="muted">no designs yet</div>')+r.designs.map(d=>`<div class="card"><b>${esc(d.design)}</b> `+
+  $('sumout').innerHTML=(r.designs.length?'':'<div class="muted">no designs yet</div>')+r.designs.map(d=>`<div class="card"><b>${esc(d.design)}</b> `+
     `<span class="pill ${d.done?'ok':'bad'}">${d.done?'done':'not done'}</span><table>`+
     d.items.filter(i=>i.stage!='Done').map(i=>`<tr><td style="white-space:nowrap">${esc(i.stage)}</td><td><span class="pill ${cls[i.status]}">${{pass:'pass',fail:'fail',none:'-',info:'info'}[i.status]}</span></td><td>${esc(i.text)}</td></tr>`).join('')+'</table></div>').join('')}
 function ndSrc(){const v=$('ndsrc').value;$('ndtext').style.display=v=='vtext'?'':'none';

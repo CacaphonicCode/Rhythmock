@@ -63,6 +63,10 @@ class Session:
     def _dir(self, design: str) -> Path:
         if not design or not re.fullmatch(r"[\w\-.\[\]]+", design) or ".." in design:
             raise ApiError(f"bad design name '{design}' (use letters, digits, _ - .)")
+        from .workspaces import RESERVED
+        if design in RESERVED:
+            raise ApiError(f"'{design}' is the name of a workspace folder ({', '.join(sorted(RESERVED))}); "
+                           "choose another design name")
         d = self.ws / design
         d.mkdir(parents=True, exist_ok=True)
         return d
@@ -868,7 +872,7 @@ class Session:
 
     # ------------------------------------------------------------ check results
     # The last result of each kind of check is kept in <design>/checks.json, with
-    # the design's revision at the time, so design_report can say what passed and
+    # the design's revision at the time, so design_summary can say what passed and
     # whether the design changed since. Writing it is not a design change.
     def _content(self, design: str) -> str:
         """Fingerprint of the schematic and layout contents (saving or undo history
@@ -898,7 +902,7 @@ class Session:
         except (OSError, ValueError):
             return {}
 
-    def design_report(self, design: str | None = None) -> dict:
+    def design_summary(self, design: str | None = None) -> dict:
         """Where each design stands, one line per stage: Verilog and its simulation,
         synthesis, schematic and layout simulations, placement, DRC, LVS, saving.
         DRC and LVS are run now; simulations are reported from their last run, marked
@@ -908,13 +912,13 @@ class Session:
             raise ApiError(f"no design '{design}'")
         out = []
         for d in names:
-            out.append(self._report_one(d))
+            out.append(self._summary_one(d))
         text = "\n\n".join(r["text"] for r in out) if out else "no designs in this workspace"
         failed = [f"{r['design']}: {i['stage']}" for r in out for i in r["items"] if i["status"] == "fail"]
         return {"workspace": str(self.ws), "designs": out, "all_done": bool(out) and all(r["done"] for r in out),
                 "failed": failed, "text": text}
 
-    def _report_one(self, d: str) -> dict:
+    def _summary_one(self, d: str) -> dict:
         ck, rev = self._checks(d), self._content(d)
         items: list[tuple[str, str, str]] = []          # (stage, status, text); status: pass fail none info
 
@@ -1062,8 +1066,8 @@ class Session:
             brief = json.dumps(args, default=str)
             rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "ts": round(time.time(), 3), "source": source,
                    "tool": tool, "design": args.get("design") if isinstance(args, dict) else None,
-                   "ok": ok, "ms": round(ms, 1), "args": brief if len(brief) <= 400 else brief[:400] + "...",
-                   **({"error": str(error)[:300]} if error else {})}
+                   "ok": ok, "ms": round(ms, 1), "args": brief if len(brief) <= 2000 else brief[:2000] + "...",
+                   **({"error": str(error)[:1000]} if error else {})}
             with open(self.ws / "activity.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec) + "\n")
         except OSError:
@@ -1146,6 +1150,12 @@ class Session:
         nets = {sch.ports[p]["net"] for p in inputs if p in sch.ports}
         return [p for p, d in sch.ports.items() if d["net"] not in nets]
 
+    def _sim_file(self, design: str, name: str) -> Path:
+        """Where a SPICE run keeps its circuit, waveform data and log: <design>/sim/spice/."""
+        d = self._dir(design) / "sim" / "spice"
+        d.mkdir(parents=True, exist_ok=True)
+        return d / name
+
     def simulate(self, design: str, inputs: dict, tstop_ns: float, source: str = "schematic",
                  outputs: list[str] | None = None, tstep_ns: float | None = None,
                  measures: dict | None = None, load_ff: float = 1.0, max_points: int = 100,
@@ -1156,7 +1166,7 @@ class Session:
         record = list(inputs) + [p for p in (outputs or self._driven(sch, inputs)) if p not in inputs]
         try:
             r = b.run(inputs, record, float(tstop_ns), tstep_ns, load_ff, measures,
-                      keep=self._dir(design) / f"{design}.{source}.deck.cir")
+                      keep=self._sim_file(design, f"{source}.deck.cir"))
         except spice.SpiceError as e:
             raise ApiError(str(e)) from e
         t = r["time_ns"]
@@ -1170,7 +1180,7 @@ class Session:
                               **{p: [round(x, 4) for x in spice.decimate(v, max_points)]
                                  for p, v in r["signals"].items()}},
                 "measures": r["measures"], "avg_supply_power_w": avg_i * b.vdd,
-                "deck": str(self._dir(design) / f"{design}.{source}.deck.cir"),
+                "deck": str(self._sim_file(design, f"{source}.deck.cir")),
                 "wire_capacitance_ff": self._cap_summary(b),
                 "note": ("layout source: each net carries its wiring capacitance to ground (area and edge); "
                          "no wire resistance or coupling" if source == "layout" and b.wire_caps_ff else
@@ -1203,7 +1213,7 @@ class Session:
                 b = self._bench(design, src)
                 stim = spice.logic_stimuli(b.vdd, ins, vecs, clock, period_ns)
                 r = b.run(stim, outs, len(vecs) * period_ns, period_ns / 100.0, 1.0, None,
-                          keep=self._dir(design) / f"{design}.{src}.logic.cir")
+                          keep=self._sim_file(design, f"{src}.logic.cir"))
                 t = r["time_ns"]
                 runs[src] = {"unlabelled_ports": b.unlabelled,
                              "steps": [{p: spice.logic_at(b.vdd, t, r["signals"][p], (k + 0.98) * period_ns)

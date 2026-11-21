@@ -43,7 +43,7 @@ Units are microns. Typical flow:
  6. layout_add_shapes                        draw rects / paths / vias / labels
  7. run_drc, run_lvs, design_status          iterate until clean and matching
     simulate, simulate_logic                 SPICE check of schematic and of the extracted layout
- 8. export_gds, render; design_report        final summary, one line per stage
+ 8. export_gds, render; design_summary        final summary, one line per stage
 
 Calling conventions:
  * Every tool that works on a design takes `design`, the design name
@@ -220,7 +220,9 @@ def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None
 def main(argv: list[str] | None = None):
     ap = argparse.ArgumentParser(description="rhythmock MCP server")
     ap.add_argument("--pdk", help="PDK directory or pdk.toml (default: $RHYTHMOCK_PDK or bundled FreePDK45)")
-    ap.add_argument("--workspace", default="workspace", help="directory for designs (default ./workspace)")
+    ap.add_argument("-w", "--name", dest="ws_name", help="a named workspace (see `rhythmock workspace list`); "
+                                                          "default: $RHYTHMOCK_WORKSPACE, else --workspace")
+    ap.add_argument("--workspace", help="directory for designs (default ./workspace)")
     ap.add_argument("--transport", default="stdio", choices=["stdio", "sse", "streamable-http"])
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
@@ -235,6 +237,11 @@ def main(argv: list[str] | None = None):
     ap.add_argument("--no-auto", action="store_true",
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
+    from .workspaces import WorkspaceError, choose
+    try:
+        a.workspace = choose(a.ws_name, a.workspace)
+    except WorkspaceError as e:
+        ap.error(str(e))
     ui_port = _start_ui(a.ui_port, a.workspace, a.pdk, a.assistants)
     preset = load_constraint_file(a.constraints) if a.constraints else None
     session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto,

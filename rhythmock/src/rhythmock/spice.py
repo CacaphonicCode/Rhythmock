@@ -337,6 +337,10 @@ class Bench:
                 raise SpiceError("simulation timed out; shorten it or raise [spice].timeout_s") from None
             log = p.stdout + p.stderr
             data = tdp / "out.txt"
+            if keep is not None:            # kept with the design: the simulator's log and the waveforms
+                keep.with_name(keep.stem + ".log").write_text(log)
+                if data.exists():
+                    shutil.copy2(data, keep.with_name(keep.stem + ".data.txt"))
             if not data.exists():
                 tail = "\n".join(l for l in log.splitlines() if l.strip())[-1500:]
                 raise SpiceError(f"simulation failed:\n{tail}")
