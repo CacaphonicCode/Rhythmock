@@ -248,9 +248,27 @@ sentences, what is missing and how to fix it.
 **Assistant** tab, pick an assistant, type your request and press Ask; its
 answer appears below, and any change it makes shows up in the picture (Undo
 takes it back). Which AI programs appear there is up to you: copy
-`assistants.example.toml` to `assistants.toml` in the Rhythmock folder and
-remove the `#` in front of the one(s) you use. Any provider works; each
-program must be connected to rhythmock once (the file says how).
+`assistants.example.toml` to `assistants.toml` in the Rhythmock folder. It
+lists five common ones (Claude Code, Codex, Gemini CLI, OpenCode, Copilot);
+press **Check** to see which are installed on this computer and whether each
+is connected to rhythmock, with the one command to run if it is not. **Test**
+asks the chosen one a tiny question to prove it can really use rhythmock (it
+uses a little of that AI's allowance). Any other provider works too: add an
+entry for it.
+
+**Can the AI ask me before it changes something?** Yes: tick **Ask me before
+agents change designs** in the Assistant tab. Every change an AI agent wants
+to make (from the Assistant tab or from any other program) then waits in a
+yellow box at the bottom left of the page until you press Allow or Deny.
+Looking and checking never wait. If you do not answer within 10 minutes the
+change is refused. The AI programs' own permission questions cannot appear in
+the page, so `assistants.toml` lets each one use rhythmock's tools without
+asking it, and rhythmock asks you instead.
+
+**What if an AI is not allowed to do something, or is not connected?** The
+AI program usually does not report that as an error. rhythmock watches what
+actually reached it instead: under the answer it lists the calls the AI made,
+and if there were none it says so and suggests Check and Test.
 
 **I changed a design in the web UI by accident. How do I get back?** The
 header at the top of the page always says whether the design has unsaved

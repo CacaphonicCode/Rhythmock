@@ -76,6 +76,76 @@ def test_one_run_at_a_time_stop_and_timeout(tmp_path):
     assert any("stopped after 1 s" in l for l in wait(r)["lines"])
 
 
+def test_health_check_installed_starts_connected(tmp_path):
+    """The free check: on PATH? starts (--version)? connected to rhythmock (check command)?"""
+    yes = [sys.executable, "-c", "print('rhythmock  http://127.0.0.1:8765/mcp  connected')"]
+    no = [sys.executable, "-c", "print('No MCP servers configured')"]
+    f = tmp_path / "a.toml"
+    f.write_text(f'''
+[[assistant]]
+name = "Connected"
+command = {toml_list(ECHO + ["{prompt}"])}
+check = {toml_list(yes)}
+[[assistant]]
+name = "Unconnected"
+command = {toml_list(ECHO + ["{prompt}"])}
+check = {toml_list(no)}
+setup = "my-agent mcp add rhythmock {{mcp_url}}"
+[[assistant]]
+name = "Self-connecting"
+command = {toml_list(ECHO + ["--mcp", "{mcp_url}", "{prompt}"])}
+[[assistant]]
+name = "Unknown"
+command = {toml_list(ECHO + ["{prompt}"])}
+[[assistant]]
+name = "Missing"
+command = ["no-such-agent-program", "{{prompt}}"]
+install = "https://example.com/get-it"
+''')
+    h = {x["name"]: x for x in A.health_all(A.load(f), "http://127.0.0.1:9999/mcp", tmp_path)}
+    assert h["Connected"]["ready"] and h["Connected"]["connected"] and h["Connected"]["version"].startswith("Python")
+    u = h["Unconnected"]
+    assert not u["ready"] and u["connected"] is False and "my-agent mcp add rhythmock http://127.0.0.1:9999/mcp" in u["hint"]
+    assert h["Self-connecting"]["connected"] and h["Self-connecting"]["ready"]
+    assert h["Unknown"]["connected"] is None and h["Unknown"]["ready"] and "Test" in h["Unknown"]["connection"]
+    m = h["Missing"]
+    assert m["installed"] is False and not m["ready"] and "https://example.com/get-it" in m["hint"]
+    (tmp_path / "bad.toml").write_text('[[assistant]]\nname = "x"\ncommand = ["a"]\ncheck = "a string"\n')
+    with pytest.raises(A.AssistantError, match="check must be a list"):
+        A.load(tmp_path / "bad.toml")
+
+
+def _logs_a_call(tool):
+    """A stand-in agent that 'calls rhythmock': it appends what the MCP server would log."""
+    return [sys.executable, "-c", "import json, sys, os; open(os.environ['WS'] + '/activity.jsonl', 'a').write("
+            f"json.dumps({{'source': 'mcp', 'tool': '{tool}', 'ok': True, 't': 'now'}}) + '\\n'); print('done')"]
+
+
+def test_runs_report_agent_calls_and_warn_when_there_were_none(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "activity.jsonl").write_text('{"source": "mcp", "tool": "old_call", "ok": true}\n')   # before the run
+    monkeypatch.setenv("WS", str(ws))
+    f = write(tmp_path / "a.toml", ("Works", _logs_a_call("list_designs"), ""), ("Silent", ECHO + ["{prompt}"], ""),
+              ("Fails", [sys.executable, "-c", "import sys; print('no permission'); sys.exit(3)"], ""),
+              ("NeedsUrl", ECHO + ["{mcp_url}", "{prompt}"], ""))
+    got = {a["name"]: a for a in A.load(f)}
+    r = A.Runner(tmp_path, ws)
+    r.start(got["Works"], "", None, None, None, test=True)
+    st = wait(r)
+    assert st["calls"]["n"] == 1 and st["calls"]["recent"][0]["tool"] == "list_designs"     # not the old one
+    assert st["test_result"]["passed"] and st["warnings"] == []
+    # an agent that is not connected, or was refused the tools, still exits 0: say so
+    r.start(got["Silent"], "", None, None, None, test=True)
+    st = wait(r)
+    assert st["run"]["exit_code"] == 0 and st["calls"]["n"] == 0 and not st["test_result"]["passed"]
+    assert any("made no rhythmock calls" in w for w in st["warnings"]) and "never called rhythmock" in st["test_result"]["verdict"]
+    r.start(got["Fails"], "do it", None, None, None)
+    assert any("exit code 3" in w for w in wait(r)["warnings"])
+    with pytest.raises(A.AssistantError, match="pixi run ui"):           # no MCP server to point it at
+        r.start(got["NeedsUrl"], "do it", None, None, None)
+
+
 def _req(port, method, path, body=None, headers=None):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     c.request(method, path, body=json.dumps(body) if body is not None else None, headers=headers or {})
@@ -108,6 +178,20 @@ def test_the_web_server_runs_assistants_only_for_its_own_page(pdk, tmp_path):
             assert time.time() - t0 < 20
             time.sleep(0.05)
         assert "got: hi" in j["lines"] and j["run"]["exit_code"] == 0
+        st, j = _req(port, "GET", "/api/assistants/check")
+        assert st == 200 and j["results"][0]["name"] == "Echo" and j["results"][0]["installed"]
+        # approvals: answered only by the page (no MCP tool), and not by another site
+        from rhythmock.approvals import Approvals
+        assert _req(port, "POST", "/api/approvals/settings", {"ask": True}, {"Origin": "https://evil.example"})[0] == 403
+        assert _req(port, "POST", "/api/approvals/settings", {"ask": True})[0] == 200
+        ap = Approvals(tmp_path / "ws")
+        rid = ap.request("layout_clear", {"design": "d"})
+        st, j = _req(port, "GET", "/api/approvals")
+        assert j["ask"] and j["pending"][0]["id"] == rid and j["pending"][0]["tool"] == "layout_clear"
+        assert _req(port, "POST", "/api/approvals/answer", {"id": rid, "allow": False}, {"Origin": "https://evil.example"})[0] == 403
+        assert _req(port, "POST", "/api/approvals/answer", {"id": rid, "allow": False})[1]["result"]["answered"]
+        assert ap.wait(rid)["allow"] is False
+        _req(port, "POST", "/api/approvals/settings", {"ask": False})
     finally:
         httpd.shutdown()
 
@@ -140,6 +224,23 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
             page.keyboard.press("Control+Enter")
             page.wait_for_function("document.getElementById('astat').innerText.includes('finished')")
             assert "got: Please check the metal1 rectangle." in page.inner_text("#aout")
+            assert "made no rhythmock calls" in page.inner_text("#awarn")           # the stand-in never calls rhythmock
+            page.wait_for_function("document.getElementById('ahealth').innerText.includes('Echo')")
+            # an agent's change waits for the owner: the box shows on any tab
+            from rhythmock.approvals import Approvals
+            ap = Approvals(tmp_path / "ws")
+            page.check("#apask")
+            t0 = time.time()
+            while not ap.asking():
+                assert time.time() - t0 < 10
+                time.sleep(0.05)
+            page.click("#tabs [data-tab=layout]")
+            rid = ap.request("layout_delete", {"design": "d", "ids": ["S1"]})
+            page.wait_for_selector("#apbar >> text=An agent wants to run layout_delete")
+            page.click("#apallow")
+            assert ap.wait(rid)["allow"]
+            page.wait_for_selector("#apbar", state="hidden")
+            ap.set_asking(False)
             assert errors == [], errors
             browser.close()
     finally:

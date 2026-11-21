@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.15.0, 142
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.16.0, 148
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -144,10 +144,13 @@ starts an AI agent program of your choice with your request, and shows its
 answer as it comes; it works on the design through the same tools as any
 agent, so you see its changes and can undo them. rhythmock is not tied to a
 provider: copy `assistants.example.toml` to `assistants.toml` and list the
-program(s) you use (Claude Code, Codex, Gemini CLI, OpenCode, or your own),
-each connected to http://127.0.0.1:8765/mcp in its own settings. The MCP
-server has no matching tool: starting an agent is not a design operation,
-the one deliberate difference between the two.
+program(s) you use. Entries for Claude Code, Codex, Gemini CLI, OpenCode and
+Copilot CLI are filled in; the **Check** button (or `rhythmock assistants`)
+shows which are installed and connected here, and **Test** runs one to make
+sure it really reaches rhythmock. Tick **Ask me before agents change designs**
+to approve each change an agent makes (any provider) in a box on the page.
+The MCP server has no matching tools for these: starting an agent is not a
+design operation, and an agent must not answer its own approval request.
 
 **Undo and saving.** Edits (yours and the agent's) are written to the design
 at once and can be undone one by one in the UI (Ctrl+Z), whoever made them;

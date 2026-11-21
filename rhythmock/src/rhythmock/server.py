@@ -23,6 +23,7 @@ except ImportError:                    # mcp 1.x
     from mcp.server.fastmcp.exceptions import ToolError
 
 from .api import ApiError, Session, load_constraint_file
+from .approvals import Approvals
 from .pdk import find_default_pdk
 from .jsonfmt import compact
 from .tools import build_tools, check_arguments, usage
@@ -72,15 +73,20 @@ Rules of the canvas:
    layers inside the region must not be changed.
  * Library cells may be placed in any orientation; standard-cell rows normally
    alternate R0 and MX so that supply rails abut.
+ * The owner may choose to approve changes: then a call that changes something
+   waits until they answer in the web UI. If they refuse, the call says so and
+   nothing was changed; do not repeat it, explain or try another way.
 """
 
 
 # Set by the code below around each call so that a call the SDK rejects before it reaches
 # our wrapper (wrong argument types) is still written to the activity log.
 _ENTERED: contextvars.ContextVar = contextvars.ContextVar("rhythmock_entered", default=None)
+# set once the owner approved this call (see approvals.py), so it is not asked twice
+_APPROVED: contextvars.ContextVar = contextvars.ContextVar("rhythmock_approved", default=False)
 
 
-def _guard_arguments(mcp: Any, fn, S: Session) -> bool:
+def _guard_arguments(mcp: Any, fn, S: Session, approvals: Approvals | None = None) -> bool:
     """Check argument names before the SDK validates the call, and log rejected calls.
 
     The SDK reports a missing argument in the words of its validation library and
@@ -103,6 +109,15 @@ def _guard_arguments(mcp: Any, fn, S: Session) -> bool:
         if msg:
             S.log_call("mcp", name, dict(arguments), False, msg, 0.0)
             raise ToolError(f"Error executing tool {name}: {msg}")
+        approved = None
+        if approvals is not None and approvals.needs(name) and approvals.asking():
+            # waits here, without blocking the server, until the owner answers in the web UI
+            ans = await approvals.wait_async(approvals.request(name, dict(arguments)))
+            if not ans.get("allow"):
+                why = approvals.refusal(name, ans)
+                S.log_call("mcp", name, dict(arguments), False, why, 0.0)
+                raise ToolError(why)
+            approved = _APPROVED.set(True)
         entered = [False]
         token = _ENTERED.set(entered)
         try:
@@ -115,6 +130,8 @@ def _guard_arguments(mcp: Any, fn, S: Session) -> bool:
             raise
         finally:
             _ENTERED.reset(token)
+            if approved is not None:
+                _APPROVED.reset(approved)
 
     try:
         object.__setattr__(tool, "run", run)
@@ -132,6 +149,7 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
         mcp = _Server("rhythmock", instructions=INSTRUCTIONS)
         mcp._rhythmock_addr_in_run = True
     S = session
+    approvals = Approvals(S.ws)
 
     def register(fn):
         image = getattr(fn, "returns_image", False)
@@ -144,6 +162,13 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
             if entered is not None:
                 entered[0] = True
             args = {**dict(zip(names, a)), **kw}
+            if not _APPROVED.get() and approvals.needs(name) and approvals.asking():
+                # only when the check in front (_guard_arguments) could not be installed
+                ans = approvals.wait(approvals.request(name, args))
+                if not ans.get("allow"):
+                    why = approvals.refusal(name, ans)
+                    S.log_call("mcp", name, args, False, why, 0.0)
+                    raise ToolError(why)
             t0 = time.perf_counter()
             try:
                 res = fn(*a, **kw)
@@ -166,7 +191,7 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
             mcp.tool(structured_output=False)(wrapper)
         except TypeError:               # older SDK without that option
             mcp.tool()(wrapper)
-        _guard_arguments(mcp, fn, S)
+        _guard_arguments(mcp, fn, S, approvals)
 
     for fn in build_tools(S, S.allow_auto, not S.freeze):
         register(fn)

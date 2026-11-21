@@ -13,12 +13,24 @@ any agent: its edits appear live, count as an agent's, and can be undone.
     # cwd = "/some/folder"      working folder (default: where rhythmock runs)
     # timeout_s = 1800          stopped after this long
     # context = true            prepend what the owner has open (design, selection, MCP URL)
+    # check = ["my-agent", "mcp", "list"]   health check: is it connected to rhythmock?
+    # setup = "my-agent mcp add rhythmock {mcp_url}"   shown when that check fails
+    # install = "https://example.com/my-agent"         shown when the program is missing
 
-Placeholders in `command`: {prompt}, {design}, {mcp_url}. The same values are in the
-environment as RHYTHMOCK_PROMPT, RHYTHMOCK_DESIGN, RHYTHMOCK_MCP_URL.
+Placeholders in `command` (and `check`, `setup`): {prompt}, {design}, {mcp_url}. The same
+values are in the environment as RHYTHMOCK_PROMPT, RHYTHMOCK_DESIGN, RHYTHMOCK_MCP_URL.
+
+Health check (`health`): is the program on PATH, does it start (`--version`), and is it
+connected to rhythmock (the `check` command exits 0 and mentions "rhythmock"; a command
+that contains {mcp_url} passes the connection itself). Only a test run shows whether the
+agent may really use the tools, so `Runner.start(..., test=True)` asks it to call
+`list_designs` once, and the run's `calls` (from the activity log) give the answer. Every
+run reports the agent calls made while it ran, and warns when there were none: an agent
+program that is not connected, or not allowed to use the tools, usually still exits 0.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import signal
@@ -33,6 +45,14 @@ except ModuleNotFoundError:                     # Python 3.10
     import tomli as tomllib
 
 MAX_LINES = 5000
+CHECK_TIMEOUT_S = 20
+
+TEST_REQUEST = ("This is a connection test from rhythmock's Assistant tab. Call the rhythmock tool "
+                "list_designs exactly once, change nothing, and reply with one line: the number of designs.")
+
+NO_CALLS = ("The assistant made no rhythmock calls. If you expected it to look at or change a design: "
+            "it may not be connected to rhythmock, or its program may have refused it the rhythmock tools "
+            "(permission). Such refusals usually do not show as an error; press Check and Test.")
 
 
 class AssistantError(Exception):
@@ -58,10 +78,85 @@ def load(path: Path) -> list[dict]:
         if name in names:
             raise AssistantError(f'{path}: two assistants are called "{name}"')
         names.add(name)
+        check = a.get("check")
+        if check is not None and not (isinstance(check, list) and check and all(isinstance(c, str) for c in check)):
+            raise AssistantError(f'{path}: assistant "{name}": check must be a list of strings, '
+                                 'e.g. ["my-agent", "mcp", "list"]')
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
-                    "context": bool(a.get("context", True)),
+                    "context": bool(a.get("context", True)), "check": check,
+                    "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
     return out
+
+
+def _fill(text: str, values: dict) -> str:
+    for k, v in values.items():
+        text = text.replace("{" + k + "}", v)
+    return text
+
+
+def _run_quietly(argv: list[str], cwd) -> tuple[int | None, str]:
+    try:
+        r = subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           timeout=CHECK_TIMEOUT_S, errors="replace")
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return None, f"no answer within {CHECK_TIMEOUT_S} s"
+    except OSError as e:
+        return None, str(e)
+
+
+def health(a: dict, mcp_url: str | None, workdir: Path) -> dict:
+    """What can be known about an assistant without asking its AI anything (free, a few
+    seconds): installed? starts? connected to rhythmock? `ready` is the overall verdict."""
+    values = {"mcp_url": mcp_url or "http://127.0.0.1:8765/mcp", "design": "", "prompt": ""}
+    cwd = a.get("cwd") or workdir
+    out = {"name": a["name"], "program": a["command"][0], "installed": False, "path": None,
+           "version": None, "starts": None, "connected": None, "connection": "", "hint": "", "ready": False}
+    path = shutil.which(a["command"][0]) or (a["command"][0] if Path(a["command"][0]).is_file() else None)
+    if not path:
+        out["hint"] = (f'"{a["command"][0]}" is not installed (not on PATH)'
+                       + (f". Install: {a['install']}" if a.get("install") else ""))
+        return out
+    out.update(installed=True, path=path)
+    code, text = _run_quietly([path, "--version"], cwd)
+    out["starts"] = code == 0
+    out["version"] = (text.splitlines() or [""])[0][:120] if code == 0 else None
+    if code != 0:
+        out["hint"] = f"it is installed but `{a['command'][0]} --version` failed: {text.splitlines()[-1][:200] if text else code}"
+        return out
+    if any("{mcp_url}" in c for c in a["command"]):
+        out.update(connected=True, connection="the command passes rhythmock's address itself")
+    elif a.get("check"):
+        argv = [_fill(c, values) for c in a["check"]]
+        code, text = _run_quietly(argv, cwd)
+        ok = code == 0 and "rhythmock" in text.lower()
+        out.update(connected=ok, connection=f"`{' '.join(argv)}`: " + ("mentions rhythmock" if ok else
+                   (f"no rhythmock in its answer" if code == 0 else f"failed ({text.splitlines()[-1][:160] if text else code})")))
+        if not ok:
+            out["hint"] = "not connected to rhythmock yet" + (f": {_fill(a['setup'], values)}" if a.get("setup") else "")
+    else:
+        out["connection"] = "no check command in assistants.toml; press Test to find out"
+    out["ready"] = out["connected"] is not False
+    return out
+
+
+def health_all(assistants: list[dict], mcp_url: str | None, workdir: Path) -> list[dict]:
+    """Checks every assistant at once (each can take a few seconds)."""
+    res: list = [None] * len(assistants)
+
+    def one(i, a):
+        try:
+            res[i] = health(a, mcp_url, workdir)
+        except Exception as e:                      # a check must never break the page
+            res[i] = {"name": a["name"], "program": a["command"][0], "installed": None, "ready": False,
+                      "hint": f"the check itself failed: {e}"}
+    ts = [threading.Thread(target=one, args=(i, a), daemon=True) for i, a in enumerate(assistants)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(CHECK_TIMEOUT_S * 2 + 5)
+    return [r or {"name": a["name"], "ready": False, "hint": "the check did not finish"} for r, a in zip(res, assistants)]
 
 
 def build_prompt(request: str, design: str | None, selected: dict | None, mcp_url: str | None,
@@ -86,16 +181,23 @@ def build_prompt(request: str, design: str | None, selected: dict | None, mcp_ur
 class Runner:
     """At most one assistant run at a time, per web server."""
 
-    def __init__(self, workdir: Path):
+    def __init__(self, workdir: Path, workspace: Path | None = None):
         self.workdir = workdir
+        self.activity = Path(workspace) / "activity.jsonl" if workspace else None
         self.lock = threading.Lock()
         self.run: dict | None = None
         self.proc: subprocess.Popen | None = None
         self.n = 0
 
-    def start(self, a: dict, request: str, design: str | None, selected: dict | None, mcp_url: str | None) -> dict:
+    def start(self, a: dict, request: str, design: str | None, selected: dict | None, mcp_url: str | None,
+              test: bool = False) -> dict:
+        if test:
+            request, design, selected, a = TEST_REQUEST, None, None, {**a, "context": True}
         if not request.strip():
             raise AssistantError("the request is empty")
+        if not mcp_url and any("{mcp_url}" in c for c in a["command"]):
+            raise AssistantError("rhythmock's MCP server is not running, and this assistant's command needs its "
+                                 "address: start rhythmock with `pixi run ui`")
         with self.lock:
             if self.proc is not None and self.proc.poll() is None:
                 raise AssistantError(f'"{self.run["name"]}" is still working; stop it first')
@@ -116,8 +218,9 @@ class Runner:
                 raise AssistantError(f'could not start "{a["name"]}" ({argv[0]}): {e}') from e
             self.n += 1
             self.proc = proc
-            self.run = {"id": self.n, "name": a["name"], "design": design, "request": request,
-                        "started": time.time(), "lines": [], "running": True, "exit_code": None, "stopped": False}
+            self.run = {"id": self.n, "name": a["name"], "design": design, "request": request, "test": test,
+                        "started": time.time(), "lines": [], "running": True, "exit_code": None, "stopped": False,
+                        "log_from": self._log_size(), "calls": []}
             run = self.run
         if not uses_prompt:
             try:
@@ -164,11 +267,63 @@ class Runner:
             self._kill(self.proc)
         return {"stopped": True}
 
+    # ---------------------------------------------- what the agent did in rhythmock
+    def _log_size(self) -> int:
+        try:
+            return self.activity.stat().st_size if self.activity else 0
+        except OSError:
+            return 0
+
+    def _calls(self, r: dict) -> list[dict]:
+        """Agent (MCP) calls logged since the run started, read from where the log
+        ended then. Calls by other agents working at the same time are included."""
+        if not self.activity:
+            return list(r["calls"])
+        with self.lock:                 # the page may ask from two threads at once
+            try:
+                with open(self.activity, "rb") as f:
+                    f.seek(r["log_from"])
+                    data = f.read()
+            except OSError:
+                return list(r["calls"])
+            end = data.rfind(b"\n") + 1
+            r["log_from"] += end
+            for line in data[:end].decode("utf-8", "replace").splitlines():
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if rec.get("source") == "mcp":
+                    r["calls"].append({k: rec.get(k) for k in ("t", "tool", "design", "ok", "error")
+                                       if rec.get(k) is not None})
+            return list(r["calls"])
+
     def status(self, since: int = 0) -> dict:
         r = self.run
         if r is None:
             return {"run": None}
         lines = r["lines"]
-        return {"run": {k: r[k] for k in ("id", "name", "design", "request", "running", "exit_code", "stopped")},
-                "seconds": round(time.time() - r["started"], 1), "n_lines": len(lines),
-                "lines": lines[since:] if since < len(lines) else []}
+        calls = self._calls(r)
+        out = {"run": {k: r[k] for k in ("id", "name", "design", "request", "running", "exit_code", "stopped", "test")},
+               "seconds": round(time.time() - r["started"], 1), "n_lines": len(lines),
+               "lines": lines[since:] if since < len(lines) else [],
+               "calls": {"n": len(calls), "failed": sum(not c.get("ok") for c in calls), "recent": calls[-8:]}}
+        if not r["running"]:
+            warn = []
+            if r["exit_code"] not in (0, None) and not r["stopped"]:
+                warn.append(f"The program ended with exit code {r['exit_code']} (an error); see its output above.")
+            if not calls and not r["stopped"] and self.activity:
+                warn.append(NO_CALLS)
+            refused = [c for c in calls if "did not approve" in (c.get("error") or "")]
+            if refused:
+                warn.append(f"{len(refused)} change(s) were not approved by you, so they were not made.")
+            out["warnings"] = warn
+            if r["test"]:
+                reached = any(c.get("tool") == "list_designs" and c.get("ok") for c in calls)
+                out["test_result"] = {"passed": reached, "verdict": (
+                    "works: the assistant started, reached rhythmock and was allowed to use its tools" if reached else
+                    "failed: " + ("the program did not finish normally" if r["exit_code"] not in (0,) else
+                                  "it ran, but never called rhythmock. Either it is not connected to rhythmock, or "
+                                  "its program does not let it use the rhythmock tools without asking (see the "
+                                  "comments in assistants.toml)"))}
+        return out
