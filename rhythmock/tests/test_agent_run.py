@@ -62,26 +62,51 @@ import os, re, sys, json
 from rhythmock import client
 url, prompt = os.environ["RHYTHMOCK_MCP_URL"], os.environ["RHYTHMOCK_PROMPT"]
 path = re.search(r"Provided file: (\S+)", prompt).group(1)
+JSON = os.environ.get("STAND_IN_JSON") == "1"      # write what Claude Code writes with --output-format stream-json
+def emit(d):
+    print(json.dumps(d), flush=True)
+n = [0]
+if JSON:
+    emit({"type": "system", "subtype": "init", "model": "stand-in-model", "session_id": "s"})
 def call(tool, **args):
+    n[0] += 1
+    if JSON:
+        emit({"type": "assistant", "message": {"id": f"m{n[0]}", "content": [
+            {"type": "thinking", "thinking": f"Step {n[0]}: now {tool}."},
+            {"type": "tool_use", "id": f"t{n[0]}", "name": f"mcp__rhythmock__{tool}", "input": args}],
+            "usage": {"input_tokens": 100, "cache_read_input_tokens": 900, "output_tokens": 20}}})
     r = client.call_tool(url, tool, args)
-    print(tool, "error: " + r["text"] if r["error"] else "ok", flush=True)
+    if JSON:
+        emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{n[0]}",
+                                                       "content": r["text"], "is_error": r["error"]}]}})
+    else:
+        print(tool, "error: " + r["text"] if r["error"] else "ok", flush=True)
     return r
 call("synthesize", design="add2", top="add", verilog_path=path)
 call("verilog_simulate", design="add2", testbench_source=os.environ["TB"])
 call("auto_place", design="add2"); call("add_power_straps", design="add2"); call("auto_route", design="add2")
 call("simulate_logic", design="add2", source="both", vectors=json.loads(os.environ["VEC"]), expected=json.loads(os.environ["EXP"]))
 call("design_save", design="add2", label="finished")
-print("All done: add2 is placed, routed and checked.")
+if JSON:
+    emit({"type": "assistant", "message": {"id": "last", "content": [
+        {"type": "text", "text": "All done: add2 is placed, routed and checked."}]}})
+    emit({"type": "result", "subtype": "success", "is_error": False, "num_turns": n[0] + 1, "total_cost_usd": 0.5,
+          "result": "All done.", "usage": {"input_tokens": 1000, "cache_read_input_tokens": 9000,
+                                           "cache_creation_input_tokens": 500, "output_tokens": 250}})
+else:
+    print("All done: add2 is placed, routed and checked.")
 '''
 
 
-def _stand_in(tmp_path, monkeypatch):
+def _stand_in(tmp_path, monkeypatch, output=None):
     import json
     agent = tmp_path / "stand_in_agent.py"
     agent.write_text(STAND_IN)
     conf = tmp_path / "assistants.toml"
     conf.write_text(f'[[assistant]]\nname = "Stand-in"\ncommand = {json.dumps([sys.executable, str(agent)])}\n'
-                    'model_args = ["--model", "{model}"]\n')
+                    'model_args = ["--model", "{model}"]\n' + (f'output = "{output}"\n' if output else ""))
+    if output == "claude-stream-json":
+        monkeypatch.setenv("STAND_IN_JSON", "1")
     monkeypatch.setenv("TB", TB)
     monkeypatch.setenv("VEC", json.dumps(VECTORS))
     monkeypatch.setenv("EXP", json.dumps(EXPECTED))
@@ -121,6 +146,8 @@ def test_a_scripted_agent_run_in_a_named_workspace(tmp_path, monkeypatch, capsys
     assert "Provided file: " + str(ws.inputs_dir / "Adder.v") in report and "module add" in report
     assert "call   synthesize  add2" in report and '"verilog_path"' in report    # calls, with their arguments
     assert "agent  All done: add2" in report and "----- summary -----" in report and "Done                  : yes" in report
+    assert "tokens: unknown" in summary                               # a plain-text program reports none
+    assert "Output format: text" in (run / "verbose-log.txt").read_text()
     j = json.loads((run / "report.json").read_text())
     assert j["success"] and any(e["kind"] == "call" and e["call"]["tool"] == "auto_route" for e in j["events"])
     assert json.loads((run / "summary.json").read_text())["summary"]["all_done"]
@@ -216,3 +243,52 @@ def test_summary_and_workspace_activity_in_the_browser(pdk, tmp_path, monkeypatc
             browser.close()
     finally:
         httpd.shutdown()
+
+
+@needs_sims
+def test_tokens_and_the_verbose_log_of_a_program_that_reports_them(tmp_path, monkeypatch, capsys):
+    """An agent program writing Claude Code's stream-json: its reasoning and every step go
+    to verbose-log.txt/.jsonl, its token use to the summary and the run table."""
+    import json
+    from rhythmock import cli
+    from rhythmock import workspaces as W
+    conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json")
+    ref = tmp_path / "Adder.v"
+    ref.write_text(ADDER)
+    assert cli.main(["workspace", "new", "Tok"]) == 0
+    assert cli.main(["-w", "Tok", "inputs", "add", str(ref)]) == 0
+    assert cli.main(["-w", "Tok", "agent", "init", "stand", "--assistants", str(conf)]) == 0
+    capsys.readouterr()
+    code = cli.main(["-w", "Tok", "agent", "prompt", "Implement the provided adder.",
+                     "--ui-port", "0", "--mcp-port", "18766"])
+    out = capsys.readouterr().out
+    run = W.Workspace(W.root() / "Tok").runs()[0]
+    assert code == 0, out + (run / "server.log").read_text()
+    assert "reasoning : tail -f" in out and "verbose-log.txt" in out
+    v = (run / "verbose-log.txt").read_text()
+    assert "Output format: claude-stream-json" in v and "● started (model stand-in-model, session s)" in v
+    assert "✻ Thinking: Step 1: now synthesize." in v
+    assert "⏺ rhythmock.synthesize(design=add2, top=add, verilog_path=" in v and "  ⎿ " in v
+    assert "● All done: add2 is placed" in v and "■ finished, 8 turns: All done." in v
+    assert "tokens: 10,750 total, 10,500 in (9,000 read from cache), 250 out, $0.5000 as reported" in v
+    ev = [json.loads(l) for l in (run / "verbose-log.jsonl").read_text().splitlines()]
+    assert {"start", "thinking", "tool_call", "tool_result", "text", "result"} <= {e["kind"] for e in ev}
+    assert all("raw" in e and "ts" in e for e in ev)
+    summary = (run / "summary.txt").read_text()
+    assert "tokens: 10,750 total" in summary
+    last = summary.split("The agent's last words:")[1]
+    assert "All done: add2 is placed" in last and "⎿" not in last and "⏺" not in last   # what it said only
+    s = json.loads((run / "summary.json").read_text())
+    assert s["tokens"]["reported"] and s["tokens"]["input"] == 10500 and s["tokens"]["output"] == 250
+    assert s["output_format"] == "claude-stream-json"
+    report = (run / "report.txt").read_text()
+    assert "agent  ⏺ rhythmock.synthesize(" in report and '{"type": "assistant"' not in report   # readable
+    assert json.loads((run / "report.json").read_text())["tokens"]["total"] == 10750
+    # the run table, for comparing agents and runs
+    assert cli.main(["-w", "Tok", "report", "--all"]) == 0
+    table = capsys.readouterr().out
+    assert "Stand-in" in table and "10,750" in table and table.rstrip().endswith("yes")
+    assert cli.main(["-w", "Tok", "report", "--all", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["tokens"] == 10750
+    assert cli.main(["-w", "Tok", "report", "--verbose"]) == 0
+    assert "✻ Thinking" in capsys.readouterr().out

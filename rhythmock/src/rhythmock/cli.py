@@ -14,6 +14,7 @@
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
     rhythmock tool --list                                   # every tool an agent has; run one with:
     rhythmock -w NAME tool run_drc design=inv               # tool NAME key=value ... (results as JSON)
+    rhythmock -w NAME report [--summary | --verbose | --all]  # a run's full log, summary, the agent's reasoning; all runs
     rhythmock pdk list                                      # the kits: folders in USER-DATA/ProcessDesignKit/
     rhythmock pdk new NAME                                  # a new kit: its labeled folders (the kit is stored in them)
     rhythmock -w NAME pdk show | pdk use KIT                # a workspace's kit (use: only while it has no designs)
@@ -268,8 +269,38 @@ def _workspace_command(a, W, show):
 
 def _report(a, W):
     w = W.Workspace(a.workspace)
+    if a.all:
+        rows = []
+        for r in w.runs():
+            try:
+                s = json.loads((r / "summary.json").read_text())
+            except (OSError, ValueError):
+                s = {"run": r.name, "unfinished": True}
+            t = s.get("tokens") or {}
+            rows.append({"run": r.name, "assistant": s.get("assistant"), "model": s.get("model"),
+                         "minutes": s.get("minutes"), "calls": (s.get("calls") or {}).get("n"),
+                         "failed_calls": (s.get("calls") or {}).get("failed"), "tokens": t.get("total"),
+                         "tokens_in": t.get("input"), "tokens_out": t.get("output"), "cost_usd": t.get("cost_usd"),
+                         "success": s.get("success")})
+        if a.json:
+            print(json.dumps(rows, indent=1))
+            return 0
+        if not rows:
+            print(f"no runs yet in {w.name}")
+            return 0
+        print(f"{'run':<44} {'agent':<22} {'min':>5} {'calls':>6} {'tokens':>11} {'in':>11} {'out':>8}  done")
+        for x in rows:
+            agent = (x["assistant"] or "?") + (f" ({x['model']})" if x["model"] else "")
+            num = (lambda v, w_: f"{v:>{w_},}" if isinstance(v, (int, float)) else f"{'-':>{w_}}")
+            print(f"{x['run'][:44]:<44} {agent[:22]:<22} {x['minutes'] if x['minutes'] is not None else '-':>5} "
+                  f"{x['calls'] if x['calls'] is not None else '-':>6} {num(x['tokens'], 11)} {num(x['tokens_in'], 11)} "
+                  f"{num(x['tokens_out'], 8)}  {'yes' if x['success'] else 'no'}")
+        return 0
     run = w.find_run(a.run)
-    name = ("summary" if a.summary else "report") + (".json" if a.json else ".txt")
+    if a.verbose:
+        name = "verbose-log.jsonl" if a.json else "verbose-log.txt"
+    else:
+        name = ("summary" if a.summary else "report") + (".json" if a.json else ".txt")
     f = run / name
     if not f.exists():
         raise W.WorkspaceError(f"{f} does not exist (the run may still be going, or was cut off)"
@@ -360,6 +391,8 @@ def main(argv: list[str] | None = None):
     rl.add_argument("run", nargs="?", help="the run's folder name, or a part of it")
     rl.add_argument("--json", action="store_true")
     rl.add_argument("--summary", action="store_true", help="only the run's summary")
+    rl.add_argument("--verbose", action="store_true", help="the agent's own step-by-step log (verbose-log.txt)")
+    rl.add_argument("--all", action="store_true", help="one line per run: agent, minutes, calls, tokens, success")
     rp = sub.add_parser("summary", help="where each design stands: Verilog sim, schematic sim, DRC, LVS, ...")
     rp.add_argument("design", nargs="?")
     rp.add_argument("--json", action="store_true")
