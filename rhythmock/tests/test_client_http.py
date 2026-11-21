@@ -4,6 +4,7 @@ Also guards a bug found on the first try of the bridge: with mcp 2.x the
 server ignored --host/--port and listened on the SDK default port 8000.
 """
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -25,9 +26,11 @@ def _free_port() -> int:
 def server(tmp_path_factory):
     ws = tmp_path_factory.mktemp("ws")
     port = _free_port()
-    proc = subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(ws), "--no-auto",
+    proc = subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(ws), "--no-auto", "--ui-port", "0",
                              "--transport", "streamable-http", "--port", str(port)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            # this file tests the HTTP bridge, not the rule deck (rhythmock/deck.py)
+                            env={**os.environ, "RHYTHMOCK_DECK_MODE": "off"})
     url = f"http://127.0.0.1:{port}/mcp"
     try:
         for _ in range(100):                     # wait until the requested port answers
