@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.16.0, 148
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.17.0, 152
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -105,10 +105,11 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (142, about a minute). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (152, about a minute). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
+| `pixi run rhythmock agent "design a 4-bit adder"` | **Lets an AI do a whole design by itself**, unattended, in a new empty workspace (see "Letting an AI work alone" below). Prints one line per design step and, at the end, a report of what passes and what does not. |
 | `pixi run rhythmock task list` | Lists the graded layout tasks that agents are tested on. |
 | `pixi run rhythmock --help` | Lists every rhythmock command. |
 
@@ -151,6 +152,39 @@ sure it really reaches rhythmock. Tick **Ask me before agents change designs**
 to approve each change an agent makes (any provider) in a box on the page.
 The MCP server has no matching tools for these: starting an agent is not a
 design operation, and an agent must not answer its own approval request.
+
+**Letting an AI work alone.** One command starts rhythmock, gives an AI
+agent from `assistants.toml` your request, and reports at the end:
+
+    pixi run rhythmock agent -a claude -m opus "Design a fully combinational, fully parametric AxB=R multiplier; implement it as 4-bit x 8-bit to 9-bit"
+    pixi run rhythmock agent -a claude -f ./Multiplier.v "Implement and validate the provided Verilog with A=4, B=8, R=9"
+
+Each run gets a new, empty workspace in its own folder under
+`~/rhythmock-runs/` (`--workspace DIR` works in an existing one instead;
+`-f` copies a file in for the agent). The terminal shows the web UI's
+address (open it to watch) and one line per design step; the agent's own
+words go to `agent.log` (`-v` prints them too). At the end it prints a report
+and saves it as `report.txt` / `report.json` in the run folder:
+
+    Design mult
+      Verilog               : kept with the design; top mult; parameters A=4, B=8, R=9
+      Verilog sim (Icarus)  : passes: testbench ran to $finish at t=4096, no FAIL/ERROR lines
+      Schematic sim (SPICE) : passes: matches the expected values on 64 steps
+      DRC                   : passes (clean)
+      LVS                   : fails (40 of 42 nets right); first problem: ...
+      ...
+
+(an illustration; the same report is the Check tab's **Report** button,
+`rhythmock report`, and the agents' `design_report` tool). Tried with
+Claude Code on a small adder (Haiku: about a minute, every stage passed).
+The Claude Code entry starts it without your personal Claude settings and
+`CLAUDE.md`, so each run is a clean slate. Nothing asks for
+permission during the run: the assistants' entries allow the rhythmock tools,
+and rhythmock's own approval is off unless you switched it on. Ctrl+C stops
+the agent and still reports. `-m` picks the model (the entry's `model_args`
+say how); `--timeout` (default 3600 s), `--keep-open` (keep the web UI after
+the report), `rhythmock agent --help` for the rest. The exit code is 0 only
+when every design is done and no stage failed.
 
 **Undo and saving.** Edits (yours and the agent's) are written to the design
 at once and can be undone one by one in the UI (Ctrl+Z), whoever made them;

@@ -502,6 +502,8 @@ class Session:
                "next": "inspect with schematic_get, then place cells (layout_place / auto_place)"}
         if parameters:
             out["parameters"] = dict(parameters)
+        self._record_check(design, "synthesis", {"top": top, "parameters": dict(parameters or {}),
+                                                 "verilog": str(verilog_path) if verilog_path else None})
         return out
 
     def verilog_simulate(self, design: str | None = None, testbench_source: str | None = None,
@@ -529,9 +531,18 @@ class Session:
         if not files:
             raise ApiError("nothing to simulate: give testbench_source, testbench_path or a design with Verilog")
         try:
-            return simulate(files, work, top, parameters, float(timeout_s))
+            r = simulate(files, work, top, parameters, float(timeout_s))
         except VerilogSimError as e:
             raise ApiError(str(e)) from e
+        if design and include_design:
+            self._record_check(design, "verilog_sim", {
+                "ok": r["ok"], "stage": r.get("stage"), "finished": r.get("finished"),
+                "finish_time": r.get("finish_time"), "n_flagged": len(r.get("flagged_lines") or []),
+                "first_flagged": (r.get("flagged_lines") or [None])[0], "error": r.get("error"),
+                "first_log": next((l for l in r.get("log") or [] if "error" in l.lower()), (r.get("log") or [None])[0]),
+                "testbench": "testbench.v" if testbench_source else testbench_path,
+                "parameters": dict(parameters or {})})
+        return r
 
     def _adopt_schematic(self, design: str, sch: Schematic, reset_layout: bool):
         sch.name = design
@@ -855,6 +866,157 @@ class Session:
         return {"level": "cell", "match": v["match"], "summary": v["summary"], "nets_ok": v["nets_ok"],
                 "nets_total": v["nets_total"], "errors": v["errors"][:n_errors]}
 
+    # ------------------------------------------------------------ check results
+    # The last result of each kind of check is kept in <design>/checks.json, with
+    # the design's revision at the time, so design_report can say what passed and
+    # whether the design changed since. Writing it is not a design change.
+    def _content(self, design: str) -> str:
+        """Fingerprint of the schematic and layout contents (saving or undo history
+        do not change it; any edit does)."""
+        import hashlib
+        h = hashlib.sha1()
+        for n in ("schematic.json", "layout.json"):
+            try:
+                h.update((self.ws / design / n).read_bytes())
+            except OSError:
+                h.update(b"-")
+        return h.hexdigest()[:16]
+
+    def _record_check(self, design: str, kind: str, rec: dict):
+        try:
+            f = self._dir(design) / "checks.json"
+            data = json.loads(f.read_text()) if f.exists() else {}
+            data[kind] = {**rec, "t": time.strftime("%Y-%m-%d %H:%M:%S"), "ts": time.time(),
+                          "rev": self._content(design)}
+            f.write_text(json.dumps(data, indent=1))
+        except (OSError, ValueError):
+            pass                        # a record must never break the check itself
+
+    def _checks(self, design: str) -> dict:
+        try:
+            return json.loads((self.ws / design / "checks.json").read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def design_report(self, design: str | None = None) -> dict:
+        """Where each design stands, one line per stage: Verilog and its simulation,
+        synthesis, schematic and layout simulations, placement, DRC, LVS, saving.
+        DRC and LVS are run now; simulations are reported from their last run, marked
+        when the design (or its Verilog) changed after that."""
+        names = [design] if design else self.list_designs()["designs"]
+        if design and design not in self.list_designs()["designs"]:
+            raise ApiError(f"no design '{design}'")
+        out = []
+        for d in names:
+            out.append(self._report_one(d))
+        text = "\n\n".join(r["text"] for r in out) if out else "no designs in this workspace"
+        failed = [f"{r['design']}: {i['stage']}" for r in out for i in r["items"] if i["status"] == "fail"]
+        return {"workspace": str(self.ws), "designs": out, "all_done": bool(out) and all(r["done"] for r in out),
+                "failed": failed, "text": text}
+
+    def _report_one(self, d: str) -> dict:
+        ck, rev = self._checks(d), self._content(d)
+        items: list[tuple[str, str, str]] = []          # (stage, status, text); status: pass fail none info
+
+        def stale(rec):
+            return " (before later changes to the design)" if rec.get("rev") != rev else ""
+        src = self.ws / d / "source.v"
+        syn = ck.get("synthesis")
+        if src.exists():
+            params = ", ".join(f"{k}={v}" for k, v in (syn or {}).get("parameters", {}).items())
+            items.append(("Verilog", "info", f"kept with the design" + (f"; top {syn['top']}" if syn else "")
+                          + (f"; parameters {params}" if params else "")))
+            vs = ck.get("verilog_sim")
+            if not vs:
+                items.append(("Verilog sim (Icarus)", "none", "not run"))
+            else:
+                old = " (the Verilog changed after it)" if src.stat().st_mtime > vs["ts"] else ""
+                if vs["ok"] and vs.get("finished") and not vs["n_flagged"]:
+                    items.append(("Verilog sim (Icarus)", "pass", f"passes: testbench ran to $finish at "
+                                  f"t={vs['finish_time']}, no FAIL/ERROR lines{old}"))
+                elif vs["ok"] and vs["n_flagged"]:
+                    items.append(("Verilog sim (Icarus)", "fail", f"fails: {vs['n_flagged']} FAIL/ERROR line(s), "
+                                  f"first: {vs['first_flagged']}{old}"))
+                elif vs["ok"]:
+                    items.append(("Verilog sim (Icarus)", "info", f"ran, but the testbench did not reach $finish{old}"))
+                else:
+                    items.append(("Verilog sim (Icarus)", "fail", f"fails at {vs.get('stage')}: {vs.get('error')}"
+                                  + (f" ({vs['first_log']})" if vs.get("first_log") else "") + old))
+        else:
+            items.append(("Verilog", "info", "none kept (schematic imported or drawn)"))
+        has_sch = self.has_schematic(d)
+        st = self.design_status(d)
+        if has_sch:
+            sm = st["schematic"]
+            items.append(("Schematic", "info", f"{sm['n_instances']} cells" +
+                          (f", {sm['n_primitive_devices']} devices" if sm["n_primitive_devices"] else "") +
+                          f", {len(sm['ports'])} ports"))
+            sch_sims = [ck[k] for k in ("logic_sim:schematic", "logic_sim:both") if k in ck]
+            ls = max(sch_sims, key=lambda r: r["ts"]) if sch_sims else None
+            if not ls:
+                items.append(("Schematic sim (SPICE)", "none", "not run"))
+            elif ls.get("matches_expected") is True:
+                items.append(("Schematic sim (SPICE)", "pass", f"passes: matches the expected values on "
+                              f"{ls['n_steps']} steps{stale(ls)}"))
+            elif ls.get("matches_expected") is False:
+                items.append(("Schematic sim (SPICE)", "fail", f"fails: {ls['n_expected_mismatches']} value(s) differ "
+                              f"from the expected ones{stale(ls)}"))
+            else:
+                items.append(("Schematic sim (SPICE)", "info", f"ran on {ls['n_steps']} steps, without expected "
+                              f"values to compare with{stale(ls)}"))
+        else:
+            items.append(("Schematic", "none", "none"))
+        l = self.lay(d)
+        unplaced = st.get("unplaced_instances", [])
+        if not l.objects:
+            items.append(("Layout", "none", "empty"))
+        else:
+            n = st["schematic"]["n_instances"] if has_sch else None
+            items.append(("Layout", "fail" if unplaced else "info", (f"{len(unplaced)} of {n} cells not placed"
+                          if unplaced else (f"all {n} cells placed" if n else "drawn")) + f"; {len(l.objects)} objects"))
+            drc = st["drc"]
+            items.append(("DRC", "pass" if drc["clean"] else "fail", "passes (clean)" if drc["clean"] else
+                          f"fails: {drc['n_violations']} violation(s)" +
+                          (f", {drc['n_constraint_violations']} in your keep-out/locked areas"
+                           if drc["n_constraint_violations"] else "")))
+        lvs = st.get("lvs")
+        if lvs and l.objects:
+            if lvs.get("match"):
+                items.append(("LVS", "pass", f"passes ({lvs.get('level', 'cell')} level)"))
+            else:
+                first = (lvs.get("first_errors") or [{}])[0]
+                why = lvs.get("note") or ", ".join(f"{k} {v}" for k, v in first.items())
+                items.append(("LVS", "fail", f"fails ({lvs.get('nets_ok', '?')} of {lvs.get('nets_total', '?')} nets "
+                              f"right)" + (f"; first problem: {why}" if why else "")))
+        if l.objects and has_sch:
+            both = ck.get("logic_sim:both")
+            lay = ck.get("logic_sim:layout")
+            if both:
+                items.append(("Layout sim (SPICE)", "pass" if both["layout_matches_schematic"] else "fail",
+                              (f"matches the schematic on {both['n_steps']} steps" if both["layout_matches_schematic"]
+                               else f"differs from the schematic in {both['n_mismatches']} value(s)") + stale(both)))
+            elif lay and lay.get("matches_expected") is not None:
+                items.append(("Layout sim (SPICE)", "pass" if lay["matches_expected"] else "fail",
+                              ("matches" if lay["matches_expected"] else "differs from") +
+                              f" the expected values on {lay['n_steps']} steps{stale(lay)}"))
+            elif lay:
+                items.append(("Layout sim (SPICE)", "info", f"ran on {lay['n_steps']} steps{stale(lay)}"))
+            else:
+                items.append(("Layout sim (SPICE)", "none", "not run"))
+        h = self._history_brief(History(self.ws / d))
+        last = h.get("last_saved")
+        items.append(("Saved", "info" if last and not h["unsaved_changes"] else "none",
+                      (f"version {last['version']}" + (f" (\"{last['label']}\")" if last.get("label") else "") +
+                       (f", {h['changes_since_save']} unsaved change(s) since" if h["unsaved_changes"] else
+                        ", no unsaved changes")) if last else "never saved"))
+        done = bool(st["done"])
+        items.append(("Done", "pass" if done else "fail", "yes: DRC clean and LVS match" if done else
+                      "no: needs a clean DRC and a matching LVS"))
+        w = max(len(k) for k, _, _ in items)
+        text = f"Design {d}\n" + "\n".join(f"  {k:<{w}} : {t}" for k, _, t in items)
+        return {"design": d, "done": done, "items": [{"stage": k, "status": s_, "text": t} for k, s_, t in items],
+                "text": text}
+
     def design_status(self, design: str) -> dict:
         l = self.lay(design)
         out: dict = {"design": design, "layout_bbox": l.bbox(), "n_objects": len(l.objects),
@@ -1000,6 +1162,7 @@ class Session:
         t = r["time_ns"]
         n = len(t)
         avg_i = sum(r["supply_current_a"]) / max(n, 1)
+        self._record_check(design, f"spice_sim:{source}", {"tstop_ns": tstop_ns, "n_signals": len(r["signals"])})
         return {"design": design, "source": source, "vdd": b.vdd, "tstop_ns": tstop_ns, "n_devices": len(b.devices),
                 "unlabelled_ports": b.unlabelled,
                 "signals": {p: spice.summarise(b.vdd, t, v) for p, v in r["signals"].items()},
@@ -1075,6 +1238,10 @@ class Session:
                             bad_exp.append({"step": k, "port": p, "source": src, "expected": want, "got": got})
             res["matches_expected"] = not bad_exp
             res["expected_mismatches"] = bad_exp[:100]
+        self._record_check(design, f"logic_sim:{source}", {
+            "n_steps": len(vecs), "layout_matches_schematic": res.get("layout_matches_schematic"),
+            "n_mismatches": len(res.get("mismatches", [])), "matches_expected": res.get("matches_expected"),
+            "n_expected_mismatches": len(res.get("expected_mismatches", []))})
         return res
 
     # -------------------------------------------------------- constraints

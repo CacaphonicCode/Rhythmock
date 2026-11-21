@@ -85,7 +85,9 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     from . import assistants as _assist
     tools = tool_table(S)
     apath = Path(assistants_path) if assistants_path else Path.cwd() / "assistants.toml"
-    runner = _assist.Runner(Path.cwd(), S.ws)
+    # agents run in a folder of their own, not where rhythmock runs: agent programs read
+    # instruction files (CLAUDE.md, AGENTS.md, ...) from their folder and the ones above
+    runner = _assist.Runner(Path.home() / "rhythmock-runs" / "assistant", S.ws)
     approvals = Approvals(S.ws)
 
     def mcp_url():
@@ -433,7 +435,10 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <h3>Run</h3>
  <div class="row"><button id="bdrc" class="primary" onclick="runDrc()">Run DRC</button><label><input type="checkbox" id="drclib"> also report errors inside library cells</label></div>
  <div class="row"><button id="blvs" class="primary" onclick="runLvs()">Run LVS</button><select id="lvslevel"><option value="cell">cell level</option><option value="transistor">transistor level</option></select></div>
+ <div class="row"><button id="brep" onclick="runReport()">Report</button>
+  <span class="muted">where every design stands: Verilog sim, schematic sim, DRC, LVS, layout sim, saving</span></div>
  <div id="chkout" class="out" style="display:none"></div>
+ <div id="repout"></div>
  <h3>DRC findings</h3><div class="muted">"show" zooms the picture to the finding.</div><div id="drcl"></div>
  <h3>LVS findings</h3><div id="lvsl"></div>
  </div>
@@ -469,7 +474,10 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="muted">An AI agent works on this workspace through the MCP server; this page shows its edits as they happen.
   Areas you mark (Keep-out, Locked) belong to you: the agent sees them, but cannot remove them.</div>
  <div class="muted">Your keep-out and locked areas are listed in the Layout tab.</div>
- <h3>Activity (tool calls by agents and from this page)</h3><div id="actl" class="muted">-</div>
+ <h3>Activity (tool calls by agents and from this page)</h3>
+ <div class="row"><label><input type="checkbox" id="actone" onchange="loadActivity()"> only the open design</label>
+  <span class="muted">newest first; the whole log is activity.jsonl in the workspace</span></div>
+ <div id="actl" class="muted">-</div>
  </div>
 
  <div class="pane" id="pane-assist">
@@ -735,8 +743,17 @@ async function runTool(){const t=TOOLS.find(x=>x.name==$('tname').value);const a
     else $('tout').textContent=JSON.stringify(j.result,null,1);
     await init();if(args.design&&args.design!=D){const o=[...$('design').options].map(o=>o.value);if(o.includes(args.design)){$('design').value=args.design;D=args.design;cur=null}}
     refresh()}catch(e){$('tout').textContent='error: '+e.message}}
-async function loadActivity(){if(!D)return;try{const a=await get('/api/activity?limit=12&design='+encodeURIComponent(D));
-  $('actl').innerHTML=`<div>${a.n_calls} calls, ${a.n_errors} errors</div><table>`+a.recent.slice().reverse().map(r=>`<tr><td>${esc(r.t.slice(11))}</td><td>${esc(r.source)}</td><td>${esc(r.tool)}</td><td>${r.ok?'':'<span class="pill bad" title="'+esc(r.error||'')+'">error</span>'}</td><td>${Math.round(r.ms)} ms</td></tr>`).join('')+'</table>'}catch(e){}}
+async function loadActivity(){const one=$('actone').checked;if(one&&!D){$('actl').textContent='-';return}
+  try{const a=await get('/api/activity?limit=30'+(one?'&design='+encodeURIComponent(D):''));
+  $('actl').innerHTML=`<div>${a.n_calls} calls, ${a.n_errors} errors${one?' on '+esc(D):' in this workspace'}</div><table>`+
+    a.recent.slice().reverse().map(r=>`<tr><td>${esc(r.t.slice(11))}</td><td>${r.source=='mcp'?'agent':'page'}</td><td>${esc(r.design||'')}</td><td>${esc(r.tool)}</td>`+
+      `<td>${r.ok?'':'<span class="pill bad">error</span> <span class="muted">'+esc((r.error||'').slice(0,140))+'</span>'}</td><td>${Math.round(r.ms)} ms</td></tr>`).join('')+'</table>'}catch(e){}}
+async function runReport(){$('repout').innerHTML='<div class="muted">checking every design...</div>';
+  const r=await call('design_report',{design:null});if(!r){$('repout').innerHTML='';return}
+  const cls={pass:'ok',fail:'bad',none:'na',info:''};
+  $('repout').innerHTML=(r.designs.length?'':'<div class="muted">no designs yet</div>')+r.designs.map(d=>`<div class="card"><b>${esc(d.design)}</b> `+
+    `<span class="pill ${d.done?'ok':'bad'}">${d.done?'done':'not done'}</span><table>`+
+    d.items.filter(i=>i.stage!='Done').map(i=>`<tr><td style="white-space:nowrap">${esc(i.stage)}</td><td><span class="pill ${cls[i.status]}">${{pass:'pass',fail:'fail',none:'-',info:'info'}[i.status]}</span></td><td>${esc(i.text)}</td></tr>`).join('')+'</table></div>').join('')}
 function ndSrc(){const v=$('ndsrc').value;$('ndtext').style.display=v=='vtext'?'':'none';
   $('ndfilerow').style.display=(v=='vtext'||v=='empty')?'none':'';$('ndtoprow').style.display=v=='empty'?'none':'';
   $('ndparamrow').style.display=(v=='vtext'||v=='vfile')?'':'none'}
@@ -893,8 +910,8 @@ function panels(){const s=st;
   $('drcl').innerHTML=vs.length?'<table>'+vs.map(v=>`<tr><td>${esc(v.rule)}</td><td>${v.measured!=null?v.measured+' / '+v.required:''}</td><td class="lnk" onclick="zoomTo([${v.bbox}])">show</td></tr>`).join('')+'</table>':'<span class="muted">no violations</span>';
   saveBar();
   $('lvsl').innerHTML=s.lvs&&s.lvs.errors.length?'<table>'+s.lvs.errors.map(e=>`<tr><td>${e.type}</td><td>${esc(e.net||(e.nets||[]).join(' + ')||e.port||e.instance||(e.instances||[]).join(', ')||e.label||[e.layout,e.schematic].filter(x=>x).join(' / ')||e.detail||'')}</td><td>${e.pieces?esc(e.pieces.map(p=>p.join(' ')).join('  |  ')):''}${e.bbox?`<span class="lnk" onclick="zoomTo([${e.bbox}])">show</span>`:''}</td></tr>`).join('')+'</table>':'<span class="muted">'+(s.lvs?'no errors':'-')+'</span>'}
-setInterval(async()=>{try{await init();if(!D)return;const r=await get('/api/rev?design='+encodeURIComponent(D));
-  $('live').textContent='live';loadActivity();if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);
+setInterval(async()=>{try{await init();loadActivity();if(!D)return;const r=await get('/api/rev?design='+encodeURIComponent(D));
+  $('live').textContent='live';if(r.rev!==rev)refresh()}catch(e){$('live').textContent='server not reachable'}},1500);
 ndSrc();tab((()=>{try{return localStorage.getItem('rhythmock-tab')}catch(e){return null}})()||'layout');init();loadTools();
 </script></body></html>
 """

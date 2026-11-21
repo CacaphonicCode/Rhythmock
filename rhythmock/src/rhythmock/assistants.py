@@ -82,8 +82,12 @@ def load(path: Path) -> list[dict]:
         if check is not None and not (isinstance(check, list) and check and all(isinstance(c, str) for c in check)):
             raise AssistantError(f'{path}: assistant "{name}": check must be a list of strings, '
                                  'e.g. ["my-agent", "mcp", "list"]')
+        margs = a.get("model_args")
+        if margs is not None and not (isinstance(margs, list) and all(isinstance(c, str) for c in margs)):
+            raise AssistantError(f'{path}: assistant "{name}": model_args must be a list of strings, '
+                                 'e.g. ["--model", "{model}"]')
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
-                    "context": bool(a.get("context", True)), "check": check,
+                    "context": bool(a.get("context", True)), "check": check, "model_args": margs,
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
     return out
@@ -210,6 +214,8 @@ class Runner:
                    "RHYTHMOCK_MCP_URL": values["mcp_url"]}
             kw = {"start_new_session": True} if os.name != "nt" else \
                 {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+            if not a.get("cwd"):
+                Path(self.workdir).mkdir(parents=True, exist_ok=True)
             try:
                 proc = subprocess.Popen(argv, cwd=a.get("cwd") or self.workdir, env=env,
                                         stdin=subprocess.PIPE if not uses_prompt else subprocess.DEVNULL,

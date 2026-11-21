@@ -12,6 +12,8 @@
     rhythmock score d                                       # result and number of tool calls of an agent run
     rhythmock ui [--port 8800]                              # web UI to watch / edit the workspace
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
+    rhythmock agent "design a 4-bit adder" [-a claude] [-m opus] [-f ref.v]   # unattended AI run, report at the end
+    rhythmock report [d]                                    # where each design stands (Verilog sim, DRC, LVS, ...)
     rhythmock mcp [server options]                          # same as rhythmock-mcp
     rhythmock --pdk KIT doctor                              # is the kit complete? what to fix (doctor.py)
     rhythmock --pdk KIT compare --gds ref.gds --calibre ref.drc.results   # agreement with the real tool (compare.py)
@@ -86,6 +88,26 @@ def main(argv: list[str] | None = None):
     u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: ./assistants.toml)")
     asg = sub.add_parser("assistants", help="health check of the AI agent programs in assistants.toml")
     asg.add_argument("--assistants", help="default: ./assistants.toml")
+    ag = sub.add_parser("agent", help="unattended run: an AI agent from assistants.toml works on a fresh workspace "
+                                      "with your request; prints a report at the end")
+    ag.add_argument("prompt", help="the request, in quotes")
+    ag.add_argument("-a", "--assistant", help="which entry of assistants.toml (a part of its name is enough, "
+                                              "e.g. claude); default: the first one installed and connected")
+    ag.add_argument("-m", "--model", help="model for the agent program, e.g. opus (needs model_args in the entry)")
+    ag.add_argument("-f", "--file", action="append", default=[], help="a file to give the agent, e.g. a Verilog "
+                                                                      "reference (copied into the run folder); repeatable")
+    ag.add_argument("--workspace", dest="agent_workspace", help="work in this existing workspace instead of a "
+                                                                "new empty one")
+    ag.add_argument("--runs", help="where run folders go (default ~/rhythmock-runs)")
+    ag.add_argument("--ui-port", type=int, default=8800, help="web UI port, or the next free one (0 = no UI)")
+    ag.add_argument("--mcp-port", type=int, default=8765, help="MCP port, or the next free one")
+    ag.add_argument("--timeout", type=float, default=3600, help="stop the agent after this many seconds (default 3600)")
+    ag.add_argument("-v", "--verbose", action="store_true", help="also print the agent's own output")
+    ag.add_argument("--keep-open", action="store_true", help="keep the web UI running after the report, until Ctrl+C")
+    ag.add_argument("--assistants", help="default: ./assistants.toml")
+    rp = sub.add_parser("report", help="where each design stands: Verilog sim, schematic sim, DRC, LVS, ...")
+    rp.add_argument("design", nargs="?")
+    rp.add_argument("--json", action="store_true")
     im = sub.add_parser("import", help="use a SPICE/CDL, gate-level Verilog or JSON netlist as the schematic")
     im.add_argument("netlist")
     im.add_argument("--design", required=True)
@@ -156,6 +178,17 @@ def main(argv: list[str] | None = None):
     def show(x):
         print(json.dumps(x, indent=1))
 
+    if a.cmd == "agent":
+        from . import autorun
+        try:
+            return autorun.run(a.prompt, assistant=a.assistant, model=a.model, files=a.file,
+                               workspace=a.agent_workspace, runs_dir=a.runs, pdk=a.pdk,
+                               assistants_path=a.assistants, ui_port=a.ui_port, mcp_port=a.mcp_port,
+                               timeout_s=a.timeout, verbose=a.verbose, keep_open=a.keep_open)
+        except (autorun.RunError, autorun.A.AssistantError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
+
     if a.cmd in ("doctor", "via-cells"):                 # look at the kit only; must work when it does not load
         from . import doctor
         kit = a.pdk or find_default_pdk()
@@ -223,6 +256,10 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "ui":
             from .ui import serve
             serve(S, a.host, a.port, assistants_path=a.assistants)
+        elif a.cmd == "report":
+            r = S.design_report(a.design)
+            print(json.dumps(r, indent=1) if a.json else r["text"])
+            return 0 if r["all_done"] and not r["failed"] else 1
         elif a.cmd == "assistants":
             from pathlib import Path as _P
             from . import assistants as _A

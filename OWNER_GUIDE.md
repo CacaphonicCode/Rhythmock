@@ -265,6 +265,27 @@ change is refused. The AI programs' own permission questions cannot appear in
 the page, so `assistants.toml` lets each one use rhythmock's tools without
 asking it, and rhythmock asks you instead.
 
+**How do I let an AI do a whole design by itself?** In a terminal in the
+Rhythmock folder:
+
+    pixi run rhythmock agent -a claude -m opus "your request"
+
+It starts rhythmock on a new, empty workspace, gives your request to the AI
+(here Claude Code with the Opus model), and works without asking you
+anything. The terminal shows the web address to watch it in, and one short
+line per step. At the end it prints a report, one line per stage (Verilog
+simulation, schematic simulation, DRC, LVS, layout simulation, saved), and
+keeps it as `report.txt` in the run's folder under `rhythmock-runs` in your
+home folder. To give it a file to work from, add `-f ./MyFile.v`. Ctrl+C stops
+the AI early and still gives the report.
+
+**Can I let the AI run to the end without permission questions?** That is
+how it is set up: the entries in `assistants.toml` let each AI program use
+rhythmock's tools without asking, and rhythmock itself only asks if you tick
+"Ask me before agents change designs". The AI programs also have switches
+that allow *everything* (running any command on your computer); rhythmock
+does not use them, because a design task needs only rhythmock's tools.
+
 **What if an AI is not allowed to do something, or is not connected?** The
 AI program usually does not report that as an error. rhythmock watches what
 actually reached it instead: under the answer it lists the calls the AI made,

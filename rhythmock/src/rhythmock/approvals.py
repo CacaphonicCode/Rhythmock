@@ -27,7 +27,7 @@ from pathlib import Path
 READ_ONLY = frozenset({
     "pdk_info", "pdk_rules", "pdk_via_defs", "pdk_list_cells", "pdk_cell_info",
     "list_designs", "schematic_get", "layout_query", "layout_instance_pins", "layout_net",
-    "run_drc", "run_lvs", "design_status", "constraint_list", "design_history",
+    "run_drc", "run_lvs", "design_status", "design_report", "constraint_list", "design_history",
     "spice_netlist", "simulate", "simulate_logic", "verilog_simulate",
     "activity", "score", "render",
 })
