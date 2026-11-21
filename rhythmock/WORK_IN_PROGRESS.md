@@ -6,21 +6,38 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-20, v0.11.0)
+## Goal (2026-11-20): a facelift for the web UI (v0.12.0, branch `ui/facelift`)
 
-The last goal (undo/redo, clickable shapes, explicit saving; branch
-`feature/editing`) is done; what it changed is in `HANDOFF.md` ("v0.11.0")
-and its commits.
+**Why.** The owner called the page "pretty obtuse" and asked for a new coat
+of paint (lowest priority, after the editing work, which is merged). Today
+everything sits in one long right-hand column, drawing needs two steps (drag
+a region, then press a button far away), there is no wheel zoom or panning,
+and the layout picture changes colour with the zoom level.
 
-**Next, asked by the owner (lowest priority):** a facelift for the web UI, as
-its own pull request. Known items for it: the layout picture's colours change
-with zoom; the header is full at 1500 px; the right-hand column is one long
-list.
+**Plan** (tick when committed; each step is its own commit):
 
-Otherwise, what to do next is in `docs/BACKLOG.md`. Pick an item, write its
-goal and plan at the top of this file (copy the template below), commit that,
-then start. The rules for working on this project are in
-`../FOR_FUTURE_MODELS.md`.
+1. [ ] Stable picture: layer styles without blending dot patterns (solid or
+       outline fills, fixed order), so colours no longer change with zoom; a
+       layer legend from the same styles. Check: renders at several widths
+       look the same.
+2. [ ] Canvas: tool strip over the picture (Select, Rectangle, Via, Label,
+       Keep-out, Locked, Region) that draws directly with the mouse; wheel
+       zoom around the pointer; pan with the middle button or Space+drag.
+3. [ ] Panels: the right-hand column becomes tabs (Design, Layout, Check,
+       Simulate, History, Agent, All tools); header tidied; consistent
+       spacing and type. Every control keeps calling the same tools
+       (test_parity).
+4. [ ] Browser tests updated and extended (drawing with the tools, zoom),
+       screenshot, docs (README, OWNER_GUIDE), HANDOFF v0.12.0; PR, merge.
+
+**If you pick this up half-way:** `git log` shows which steps are
+committed. A step that is not ticked here and has no commit has not been
+started, whatever files you find; run `git status` and `pixi run test`
+first.
+
+## Log
+
+(newest first; one line per step with the commit that contains it)
 
 ## Template
 
