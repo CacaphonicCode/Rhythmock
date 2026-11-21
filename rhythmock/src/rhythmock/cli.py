@@ -211,6 +211,8 @@ def main(argv: list[str] | None = None):
             print(f"LVS       : {'match' if lvs['match'] else 'MISMATCH'} {lvs['summary']}")
             print("GDS       :", S.export_gds(d)["path"])
             print("picture   :", S.render(d))
+            v = S.design_save(d, "result of rhythmock flow")["saved"]["version"]
+            print(f"saved     : version {v} (Revert in the web UI returns to it)")
             return 0 if drc["clean"] and lvs["match"] else 1
         elif a.cmd == "ui":
             from .ui import serve

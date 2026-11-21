@@ -16,6 +16,45 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.11.0 (2026-11-20): undo/redo, clickable shapes, explicit saving
+
+The owner edited the example counter in the web UI without knowing every edit
+was being written, and could neither see nor reverse it. They asked for
+undo/redo (UI and MCP), clicking on and working with drawn shapes, and a clear
+saved-versus-unsaved model, leaving its design to us.
+
+* **History** (`history.py`): every change through `Session._save` is
+  recorded as a step in `<design>/history/` (both JSON files, who made it,
+  which tool; `MAX_STEPS` = 100; content-hashed, so a no-op adds nothing).
+  On disk, so the UI, the MCP server and the CLI share it and it survives
+  restarts; a lock file serialises writers. A change made to the files
+  without rhythmock is recorded as such before the next edit, and undo
+  refuses to overwrite it silently. Permissions as for constraints: the
+  owner undoes anything, an agent only its own steps. Replaces the
+  in-memory `Layout._undo` / `layout_undo`, whose history was lost when
+  another process wrote the file.
+* **Saving**: the JSON files stay the live working copy (the UI and an
+  agent share them); `design_save` records a numbered, labelled version,
+  `design_revert` brings one back as an undoable step, `design_save_as`
+  copies under a new name. "Unsaved changes" = differs from the last saved
+  version. `rhythmock flow` and `task setup` save version 1.
+* **Tools** (45 now): `undo`, `redo`, `design_history`, `design_save`,
+  `design_revert`, `design_save_as`, `layout_move` (any objects, one step,
+  all or none at locked regions); `layout_undo` is gone.
+* **Web UI**: header with Undo/Redo (tooltips name the step and author),
+  the save state, Save / Save as / Revert; a "History and saved versions"
+  panel; click to select (again: next object underneath), outline and
+  editable fields, drag to move, corner handles to resize rectangles,
+  arrows / Delete / Esc, Ctrl+Z / Ctrl+Y / Ctrl+S. Test:
+  `tests/test_ui_editing_browser.py`; `test_parity.py` requires the new
+  tools as page controls.
+* **Tests no longer write into the repository**: deck recordings are only
+  written with `RHYTHMOCK_DECK_MODE=record`; `off` skips decks, used by the
+  web-UI tests (they test the page, not the deck).
+* Known: the layout picture's colours change with zoom (KLayout's fill
+  patterns blend differently at each scale); for the UI facelift.
+* Checked: `pixi run test` 131 passed.
+
 ## v0.10.0 (2026-11-20): pixi manages every dependency
 
 The owner asked for one way to install everything outside the Python
@@ -62,7 +101,7 @@ to do anything the other can't. Now:
   typed or from a file, netlist, GDS/OASIS, empty), schematic, layout, DRC,
   LVS (cell or transistor level), SPICE netlist, logic check, transient run
   with a waveform plot. Every control calls an MCP tool.
-* **Parity is enforced** by `tests/test_parity.py`: same 39 tools on both
+* **Parity is enforced** by `tests/test_parity.py`: same 39 tools (45 since v0.11.0) on both
   sides; every page control calls an existing tool; every UI URL has a named
   MCP equivalent. Differences are permissions only: an agent cannot remove
   the owner's region constraints (`"by": "owner"`; constraints in older files
@@ -270,8 +309,8 @@ Added in v0.2.0 on the user's request:
 * Sessions re-read `schematic.json` / `layout.json` when another process has
   written them (`Session._stale`), and write them atomically. This is what
   lets the MCP server, the UI and the CLI share one workspace. There is no
-  locking: two writers within the same instant can lose one edit, and undo
-  history is per process.
+  locking for the design files: two writers within the same instant can lose
+  one edit. The undo history (`history.py`) is shared and locked.
 * `docs/FILES_NEEDED.md`: what to collect from a real Cadence installation.
 * Virtuoso exchange (`interop.py`): GDSII/OASIS import (`layout_import`) and
   export with instance names in property 1, instance-name matching against the
@@ -323,7 +362,8 @@ Not done / not verified:
 | `pdk.py` | `Pdk`: loads `pdk.toml`, owns tech + library data, layer map, cell layouts |
 | `schematic.py` | `Schematic`: instances, ports, primitive devices; SPICE / Verilog / SVG export |
 | `synth.py` | Yosys script generation and JSON netlist import |
-| `layout.py` | `Layout`: objects, editing with constraint guards, undo, KLayout build, per-layer regions, pin geometry, JSON and GDS |
+| `layout.py` | `Layout`: objects, editing (add, modify, move, delete) with constraint guards, KLayout build, per-layer regions, pin geometry, JSON and GDS |
+| `history.py` | undo/redo steps and saved versions of a design, on disk in `<design>/history/`, shared by every process |
 | `drc.py` | rule interpretation (`_check_rule`), library-internal separation, off-grid, report |
 | `lvs.py` | cell-level LVS on the metal/via stack |
 | `deck.py` | runs KLayout rule decks and turns their reports into violations |

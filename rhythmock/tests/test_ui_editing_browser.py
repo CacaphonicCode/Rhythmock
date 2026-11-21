@@ -42,7 +42,7 @@ def test_select_move_resize_undo_and_save_in_the_browser(pdk, tmp_path, monkeypa
             page.goto(f"http://127.0.0.1:{httpd.server_address[1]}")
             state = lambda: page.inner_text("#savestate")
             page.wait_for_function("document.getElementById('savestate').innerText.includes('saved · version 1')")
-            page.wait_for_function("view && document.getElementById('img').complete")
+            page.wait_for_function("view && document.getElementById('img').complete && document.getElementById('img').naturalWidth > 0")
             px = lambda x, y: page.evaluate(TO_PX, [x, y])
 
             # click selects the shape under the pointer; the panel shows its fields

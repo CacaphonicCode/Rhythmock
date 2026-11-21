@@ -82,7 +82,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 119 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 131 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -200,7 +200,7 @@ agent, `pixi run ui` serves it.
 | `pdks/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State (v0.10.0)
+## 6. State (v0.11.0)
 
 What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
 whole flow (Verilog or netlist in, placed and routed layout out, DRC against
@@ -232,7 +232,7 @@ Not verified, in rough order of risk:
 Details are in the module map in `HANDOFF.md`. The short version:
 
 * `Pdk` (`pdk.py`) holds everything read from the kit. `Session` (`api.py`) holds designs and is the only layer the MCP server, CLI and UI call.
-* A design is two JSON files in `workspace/<design>/`: `schematic.json` and `layout.json`. Sessions reload them when another process changes them.
+* A design is two JSON files in `workspace/<design>/`: `schematic.json` and `layout.json`, the live working copy. Sessions reload them when another process changes them. Every change through `Session._save` is also recorded as an undo step in `workspace/<design>/history/` (`history.py`), which also holds the explicitly saved versions.
 * `Layout.objects` is the source of truth; `Layout.build()` and `Layout.regions()` compile it to KLayout geometry, cached until the next edit.
 * To add a user-facing operation: method on `Session` (`api.py`), wrapper in `tools.py` (which feeds both the MCP server and the web UI), optionally a CLI subcommand, and a test.
 

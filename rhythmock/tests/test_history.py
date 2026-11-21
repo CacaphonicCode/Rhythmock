@@ -162,3 +162,14 @@ def test_a_task_starts_saved_and_its_setup_is_not_the_agents_to_undo(pdk, tmp_pa
     agent = Session(pdk, tmp_path, role="agent")
     with pytest.raises(ApiError, match="an agent can only undo its own"):
         agent.undo("t")
+
+
+def test_the_flow_command_saves_its_result_as_version_1(pdk, tmp_path, capsys):
+    from rhythmock import cli
+    v = tmp_path / "mux2.v"
+    v.write_text("module mux2(input a, input b, input s, output y); assign y = s ? b : a; endmodule\n")
+    ws = tmp_path / "ws"
+    assert cli.main(["--pdk", str(pdk.dir), "--workspace", str(ws), "flow", str(v), "--top", "mux2"]) in (0, None)
+    assert "saved     : version 1" in capsys.readouterr().out
+    h = Session(pdk, ws).design_history("mux2")
+    assert h["last_saved"]["label"] == "result of rhythmock flow" and not h["unsaved_changes"]
