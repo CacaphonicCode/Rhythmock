@@ -177,6 +177,7 @@ Each fact has **one home**. Change it there, and nowhere else:
 | which rule kinds are checked and how exactly | `rhythmock/docs/LIMITATIONS.md` (and the text at the top of `drc.py`) |
 | keys of `pdk.toml` | `rhythmock/docs/PDK_GUIDE.md` |
 | the owner's open items | `REMINDERS.md` |
+| testing an agent program rhythmock has not been tested with (Codex, Gemini CLI, OpenCode, Copilot) | `rhythmock/docs/TESTING_AGENTS.md` (`rhythmock agent verify`) |
 | plain-language explanations and glossary | `OWNER_GUIDE.md` |
 | files to fetch from the university machine | `FILES_TO_COLLECT.md` (owner version), `rhythmock/docs/FILES_NEEDED.md` (generic) |
 | the real kit: paths, counts, structure | `VM-PDK-Exporter.md`; the owner's records in `USER-DATA/kit_records/` (on their PC only) |

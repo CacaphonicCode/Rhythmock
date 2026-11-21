@@ -6,28 +6,14 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Goal (2026-11-21): warn about untested agent programs; a way to test them
+## Status: nothing is half-finished (2026-11-21, v0.23.0)
 
-**Why.** The owner wants a WARNING in the logs, results and summary (or on
-screen) whenever an agent program that is still untested is used, and a note
-for future models on how to test the other programs in a new context on the
-computers where they are installed. (This plan was written after the work had
-started on master by mistake; the work was moved to this branch before any
-commit.)
+The last goal (warnings for untested agent programs, `agent verify`) is
+done; see `HANDOFF.md` ("v0.23.0"). Testing the other agent programs is
+BACKLOG B10 (`docs/TESTING_AGENTS.md`).
 
-**Plan:**
-
-1. [x] `assistants.trust()` + `verified` per entry, `agentlog.VERIFIED_FORMATS`;
-   warnings in agent init, run header, summary/report/verbose files and JSON,
-   `report --all`, `rhythmock assistants`, the web UI; `agent verify -a NAME
-   [--record]`; tests.
-2. [ ] `docs/TESTING_AGENTS.md`, BACKLOG B10, pointers in FOR_FUTURE_MODELS,
-   README, OWNER_GUIDE; HANDOFF; v0.23.0.
-
-**If you pick this up half-way:** `git log` shows which steps are
-committed. A step that is not ticked here and has no commit has not been
-started, whatever files you find; run `git status` and
-`pixi run test` first.
+**What to do next is in `docs/BACKLOG.md`.** Write the goal and plan here
+(template below) and commit before starting.
 
 ## Template
 

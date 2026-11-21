@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.22.0, 177
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.23.0, 180
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -104,7 +104,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (177, about a minute and a half). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (180, about a minute and a half). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
@@ -201,6 +201,15 @@ most of them read from cache, $0.01 with Haiku); the others follow their
 documentation, so check their first summary once. Claude Code gives its
 reasoning as summaries (`--thinking-display summarized`); without that flag
 it leaves the text out.
+
+**Untested programs carry a WARNING.** Only Claude Code has been tested with
+rhythmock so far. Every run of another program says, at the start and at the
+top of its summary and logs (and the web UI shows it next to the program's
+name), that it is untested: its results, token counts and reasoning log are
+not confirmed. To test one on a computer where it is installed:
+`pixi run rhythmock agent verify -a NAME --record` (a small design; it checks
+the run and marks the program as tested). The full procedure, for a model
+starting fresh on that computer, is `rhythmock/docs/TESTING_AGENTS.md`.
 Tried with Claude Code on a small adder (Haiku: about a minute, every stage
 passed). The Claude Code entry starts it without your personal Claude
 settings and `CLAUDE.md`, so each run is a clean slate. Nothing asks for

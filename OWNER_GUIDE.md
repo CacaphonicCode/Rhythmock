@@ -300,6 +300,14 @@ a run's tokens are usually "read from cache": the AI re-reading the same
 instructions and earlier steps, which costs much less. Claude Code shows its
 thinking as short summaries, not word for word.
 
+**What does "untested" mean next to an AI program?** That it has not been
+tried with rhythmock yet: so far only Claude Code has. You can still use the
+others, but each of their runs carries a WARNING, because their results and
+token counts are not confirmed. To test one, on a computer where it is
+installed and signed in, ask a model to follow
+`rhythmock/docs/TESTING_AGENTS.md`, or run `pixi run rhythmock agent verify -a
+NAME --record` yourself (it uses a little of that program's allowance).
+
 **How do I set up several AI tasks with a script, and undo an AI's work?**
 Give each task its own named workspace, then use `-w NAME` in front of any
 command:

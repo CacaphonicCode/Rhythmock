@@ -1,0 +1,130 @@
+# Testing an AI agent program with rhythmock
+
+For a model (or person) starting fresh on a computer where an agent program
+that rhythmock has not been tested with is installed. Read
+`../../FOR_FUTURE_MODELS.md` first (rules: confidential kit, git, tests).
+
+## Why this exists
+
+rhythmock starts any agent program listed in
+`USER-DATA/agents/assistants.toml` and reads its output in the format the entry
+names (`output = ...`, see `src/rhythmock/agentlog.py`). Two things can be
+untested, and every run of such a program says so with a **WARNING** (at the
+start of the run, at the top of `summary.txt`, `report.txt` and
+`verbose-log.txt`, in `summary.json`/`report.json` as `"untested"`, as `!` in
+`rhythmock report --all`, in `rhythmock assistants` and in the web UI's
+Assistant tab):
+
+1. **The program's entry**: its command, flags, permissions and connection
+   have never been run with rhythmock. An entry is tested when it has
+   `verified = "<version>, <date>"`. A different installed version gets a
+   softer "Note".
+2. **The reader for its output format**: written from the program's
+   documentation, not checked against real output, so token counts and the
+   reasoning log may be wrong or missing. A reader is checked when its format
+   is in `VERIFIED_FORMATS` in `agentlog.py`.
+
+State on 2026-11-21: **Claude Code** (entry and reader) is verified, version
+2.1.330. **Codex, Gemini CLI, OpenCode and Copilot CLI** are untested: entries
+and readers follow their documentation only. OpenCode 2.1.4 was installed on
+the owner's development PC but never run (its provider costs money); the
+others were not installed there.
+
+## Before you start
+
+* **Ask the owner** before each test run: it uses the program's AI allowance
+  (a small design: about a minute and roughly 0.3-0.5 million tokens with
+  Claude Haiku, mostly cached; other programs may differ).
+* The program must be installed and signed in **by the owner** (never ask for
+  passwords or keys, never put them in files or commands).
+* `pixi run rhythmock assistants` must call it `ready`. If not, its entry's
+  `install` and `setup` lines say what to do (for most programs, connecting it
+  to rhythmock once: `<program> mcp add ...`; the address is
+  `http://127.0.0.1:8765/mcp` while rhythmock's server runs).
+
+## Steps
+
+1. **Run the test** (from the Rhythmock folder):
+
+        pixi run rhythmock agent verify -a "Codex" --record
+
+   It makes a workspace `verify-<program>-<time>` in `USER-DATA/workspaces/`,
+   asks the program for a small whole design (a 2-input AND gate), prints the
+   `tail -f` commands for the run's logs, and then checks:
+   * the program exited normally;
+   * it reached rhythmock and used its tools (at least 3 calls);
+   * it finished the design (every stage passes);
+   * its output was read in the declared format;
+   * its rhythmock tool calls appear in its output (the reader sees its actions);
+   * it reported its token use;
+   * (not required) its reasoning appears.
+
+   With `--record`, a passing program gets `verified = "..."` in the owner's
+   `USER-DATA/agents/assistants.toml`. Exit code 0 = verified, 1 = not.
+
+2. **If a check fails**, look in the run folder it printed:
+   * *exited with an error / no rhythmock calls*: the command or its flags are
+     wrong for this version, the program asks permission for MCP tools in
+     non-interactive mode (find its flag that allows the rhythmock tools
+     only, as the other entries do), or it is not connected. `report.txt`
+     shows what it printed; `verbose-log.txt` lines without a symbol are
+     output that was not in the expected format (often error messages).
+   * *output not read in the format*: the JSON flag is missing from the
+     command, or the program prints something else. `verbose-log.jsonl` keeps
+     every line; lines that are not JSON are `"kind": "note"` events.
+   * *tool calls not seen / no token use*: the reader in `agentlog.py`
+     (`_codex_json`, `_gemini_stream_json`, `_opencode_json`, or the
+     best-effort `_json_lines`) does not match this version's JSON. Read the
+     `"raw"` field of the events in `verbose-log.jsonl`, find the program's
+     event names, tool-call fields and usage fields, and change the reader.
+     Keep accepting the old names too (versions differ); never guess a field
+     you have not seen.
+   * *design not finished*: that is about the model, not the integration.
+     Try a stronger model (`-m ...`); the integration checks can still pass.
+
+3. **Make the reader verified** (only after it worked on real output):
+   * add a test to `tests/test_agentlog.py` with hand-written lines in the
+     *shape* you saw. Do not paste real output into the repository: it holds
+     session IDs, local paths, account details (Claude Code's records name
+     MCP servers and credential expiry), and the owner's design work. Copy
+     only the field names and made-up values;
+   * add the format to `VERIFIED_FORMATS` in `agentlog.py`
+     (`"codex-json": "Codex <version>, <date>"`).
+
+4. **Make the entry verified in the repository**: `--record` wrote only the
+   owner's own `assistants.toml` (git ignores it). Copy the `verified` line,
+   and any fixed command or flags, into
+   `USER-DATA/agents/assistants.example.toml` (tracked), and update the
+   "What was tried" comment at its top.
+
+5. **Tests and docs**: `pixi run pytest -q tests/test_agentlog.py
+   tests/test_agent_run.py`, then the full suite. Update `README.md`
+   ("Tokens and reasoning, for any AI program"), this file's "State",
+   `HANDOFF.md` (a short entry with what was verified) and tick the program in
+   `docs/BACKLOG.md` item B10.
+
+6. **Git**: a branch, the plan in `WORK_IN_PROGRESS.md` first, commits that
+   state the goal, a PR (see `FOR_FUTURE_MODELS.md`).
+
+## Program notes (from their documentation; unconfirmed)
+
+* **Codex**: `codex exec --json "{prompt}"`; events `thread.started`,
+  `item.completed` (`agent_message`, `reasoning`, `mcp_tool_call`,
+  `command_execution`), `turn.completed` with `usage`. Connect once:
+  `codex mcp add rhythmock --url <address>`. Unknown: whether exec mode asks
+  before MCP tools.
+* **Gemini CLI**: `gemini -p "{prompt}" --output-format stream-json`; events
+  `init`, `message` (assistant text in `delta` pieces), `tool_use`,
+  `tool_result`, `result` with `stats`. Token field names differ between
+  sources (snake_case or camelCase); the reader accepts both.
+* **OpenCode**: `opencode run --format json "{prompt}"`; events `text`,
+  `reasoning`, `tool_use` (with `state`), `step_finish` with `tokens` and
+  `cost`. Whether its `tokens.input` includes cached tokens is not confirmed
+  (the reader assumes it does not).
+* **Copilot CLI**: `copilot -p "{prompt}" --output-format json` (JSONL, no
+  published schema): read with the best-effort `json-lines` reader. Once real
+  output is seen, it may deserve a reader of its own.
+* **Claude Code** (verified): headless mode leaves reasoning text out unless
+  `--thinking-display summarized` is given (then summaries, as on its
+  screen). The final `result` record holds the token totals; the
+  per-message numbers in the stream are partial.
