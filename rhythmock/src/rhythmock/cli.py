@@ -12,6 +12,8 @@
     rhythmock score d                                       # result and number of tool calls of an agent run
     rhythmock ui [--port 8800]                              # web UI to watch / edit the workspace
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
+    rhythmock tool --list                                   # every tool an agent has; run one with:
+    rhythmock -w NAME tool run_drc design=inv               # tool NAME key=value ... (results as JSON)
     rhythmock pdk list                                      # the kits: folders in USER-DATA/ProcessDesignKit/
     rhythmock pdk new NAME  |  pdk scan NAME                # a new kit with labeled folders; fill pdk.toml from them
     rhythmock -w NAME pdk show | pdk use KIT                # a workspace's kit (use: only while it has no designs)
@@ -103,6 +105,34 @@ def _attached(path) -> str | None:
     if time.time() - float(info.get("heartbeat", 0)) > 15:
         return None
     return f"an MCP server (process {info.get('pid')}, started {info.get('started')})"
+
+
+def _tool_command(a, S, show):
+    from . import clitool as T
+    from .ui import tool_table
+    tools = tool_table(S)
+    try:
+        if a.list or not a.name:
+            items = T.listing(tools)
+            if a.json:
+                show(items)
+            else:
+                print(f"{len(items)} tools (rhythmock tool NAME --doc for one in full):")
+                for t in items:
+                    print(f"  {t['usage']}\n      {t['summary']}")
+            return 0
+        if a.doc:
+            if a.name not in tools:
+                raise T.ToolUsageError(f'no tool "{a.name}" (rhythmock tool --list shows all)')
+            print(T.describe(tools, a.name))
+            return 0
+        res = T.call(S, tools, a.name, T.parse_arguments(tools[a.name], a.arguments, a.args_json)
+                     if a.name in tools else {})
+    except T.ToolUsageError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    show(res)
+    return 0
 
 
 def _pdk_command(a, W, show, chosen):
@@ -396,6 +426,17 @@ def main(argv: list[str] | None = None):
     c.add_argument("--layers", nargs="*", default=["all"])
     c.add_argument("--mode", choices=["notify", "enforce"], default="notify")
     c.add_argument("--note", default="")
+    tl = sub.add_parser("tool", help="run any tool an agent has (the same ones, same checks): "
+                                     "tool NAME key=value ... | tool --list | tool NAME --doc",
+                        description="Every tool of the MCP server, from the command line, as the owner. "
+                                    "Values are JSON when valid (numbers, true, [lists], {objects}), else text; "
+                                    "key=@file.json reads a value from a file. Prints the result as JSON.")
+    tl.add_argument("name", nargs="?", help="the tool, e.g. synthesize, auto_place, run_drc (tool --list)")
+    tl.add_argument("arguments", nargs="*", metavar="key=value")
+    tl.add_argument("--list", action="store_true", help="every tool with its arguments")
+    tl.add_argument("--doc", action="store_true", help="the tool's arguments and full description")
+    tl.add_argument("--args", dest="args_json", help="all arguments as one JSON object (or @file.json)")
+    tl.add_argument("--json", action="store_true", help="with --list: as JSON")
     cp = sub.add_parser("compare", help="compare rhythmock DRC/LVS with Calibre's results for a reference layout")
     cp.add_argument("--gds", required=True, help="the reference layout (Stream Out)")
     cp.add_argument("--calibre", required=True, help="Calibre's ASCII DRC results database of that layout")
@@ -468,6 +509,8 @@ def main(argv: list[str] | None = None):
     try:
         preset = load_constraint_file(a.constraints) if getattr(a, "constraints", None) else None
         S = Session(K.for_workspace(a.pdk, a.workspace), a.workspace, preset)
+        if a.cmd == "tool":
+            return _tool_command(a, S, show)
         if a.cmd == "info":
             show(S.pdk_info())
         elif a.cmd == "compare":

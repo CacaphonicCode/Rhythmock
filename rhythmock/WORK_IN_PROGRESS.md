@@ -31,7 +31,7 @@ messages, and its section here is removed.
    allowed exceptions point to the new places.
 3. [x] `rhythmock pdk new NAME`: labeled subfolders with a README each and a
    commented pdk.toml; `pdk scan NAME` fills in the file paths found there.
-4. [ ] `rhythmock tool NAME key=value ...` runs any of the agents' tools (same
+4. [x] `rhythmock tool NAME key=value ...` runs any of the agents' tools (same
    table and checks as MCP); `tool --list`, `tool NAME --help`; a test that
    every tool is reachable and one whole design done only with CLI commands.
 5. [ ] Docs, v0.20.0.
