@@ -30,10 +30,11 @@ simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
 agents (Claude Sonnet and Haiku) have finished three small layout tasks with
 it. Details and how each part was verified: `rhythmock/HANDOFF.md`.
 
-**The goal now is to match a real kit:** an <confidential kit> kit used on the owner's
+**The goal now is to match a real kit:** the confidential kit on the owner's
 university Cadence machine, covered by a confidentiality agreement (NDA).
-Every needed kit file has been located there, and its structure (no values)
-is summarised in `kit_data/`. What is open:
+Every needed kit file has been located there; what is known about it is only
+in `VM-PDK-Exporter.md` and `FILES_TO_COLLECT.md`, and the owner's own records
+stay in `USER-DATA/kit_records/`, which git ignores. What is open:
 
 * the owner's five items in `REMINDERS.md` (rule-deck path, NDA clearance and
   export, reference results from Calibre, custom via cells, a fresh kit
@@ -47,18 +48,15 @@ is summarised in `kit_data/`. What is open:
 |---|---|
 | `README.md` | this file |
 | `pixi.toml`, `pixi.lock` | every dependency and its exact version, for every platform (see What you need) |
-| `assistants.example.toml` | template for `assistants.toml`: the AI agent programs the web UI's Assistant tab can start (see Getting started) |
 | `FOR_FUTURE_MODELS.md` | **instructions for models**: rules, reading order, checklists, supervision, pitfalls |
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
 | `REMINDERS.md` | the owner's open items, and the `--nda-ok` deck fix to make before the export |
-| `ProcessDesignKit/` | the kits, one folder each. Only `freepdk45/` (the free kit) is in git; **git ignores every other folder there**, so the real kit goes in its own folder there |
+| `USER-DATA/` | **everything that is yours, ignored by git**: workspaces, kits (`ProcessDesignKit/`, one folder each; only the free `freepdk45/` is in git, so the real kit goes in its own folder there), your AI-program list (`agents/`), your kit records (`kit_records/`). See `USER-DATA/README.md` |
 | `rhythmock/` | the mock environment. Start with `rhythmock/docs/BACKLOG.md` (what is left), `HANDOFF.md` (state, module map), `RESTART_GUIDE.md` (installation) |
 | `VM-PDK-Exporter.py` | runs on the university machine. Summarises the real kit without revealing NDA data, or (`--nda-ok`) exports it after clearance |
 | `test_VM-PDK-Exporter.sh` | regression test for `VM-PDK-Exporter.py` (`bash test_VM-PDK-Exporter.sh`, expect 43 passed) |
 | `VM-PDK-Exporter.md` | guide to `VM-PDK-Exporter.py`, and everything known about the real kit |
-| `kit_data/kit_summary_v10.txt` | latest summary of the real kit, produced on the university machine by v10 |
-| `kit_data/<confidential kit>_pdk.toml.template` | the real kit's configuration, ready to copy into `ProcessDesignKit/<confidential kit>/` after clearance; lines marked TODO need values from the real files |
 
 Files travel to and from the university machine with the file-transfer helper, which lives
 in its own repository (cloned next to this one).

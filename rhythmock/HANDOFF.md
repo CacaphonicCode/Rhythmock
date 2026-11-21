@@ -506,7 +506,7 @@ Added in v0.4.0 (answering "can you verify it, and can you fix vias and LVS"):
 
 Added in v0.3.0 (second session, working from the user's restart kit):
 
-* DRC for more constraint kinds that rhythmock lacked:
+* DRC for constraint kinds rhythmock lacked:
   `minExtensionDistance`, `minOppExtension`, two-layer `minSameNetSpacing`,
   `minStubInfluenceSpacing` tables, `viaSpacing` with `numCuts`/`distance`,
   `antennaModels` (`antenna.py`). Rules on `("layer" "purpose")` pairs are

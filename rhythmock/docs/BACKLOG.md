@@ -49,14 +49,14 @@ Who can do an item:
 ### A1. Bring the kit up — KIT
 
 **State.** Never done; no private file has been seen by the developers. The
-loader handles the constructs of FreePDK45 and of the kit's *summary* (which
-constraint kinds and sections it has). `rhythmock doctor` checks a kit and
+loader handles the constructs of FreePDK45 and those described in Cadence's
+tech file documentation. `rhythmock doctor` checks a kit and
 names the fix for each problem.
 
 **Steps.**
 1. `mkdir -p ../ProcessDesignKit/<kit>` (the top folder's `ProcessDesignKit/`,
    which git ignores; not one inside `rhythmock/`); start from the `pdk.toml`
-   template in the top folder's `kit_data/` (or copy
+   template in `USER-DATA/kit_records/` (or copy
    `../ProcessDesignKit/freepdk45/pdk.toml`); set
    every path and name. `docs/PDK_GUIDE.md` explains each key,
    `docs/FILES_NEEDED.md` says which files are needed and where they usually are.
@@ -159,8 +159,8 @@ these are the first thing to explain (tried 2026-11-15; LVS agreed).
 ### A4. Rule kinds that are not checked — ANY (which kinds: KIT)
 
 **State.** Checked kinds: the table in `docs/LIMITATIONS.md` (`drc.SUPPORTED`).
-The `'side` form of antenna rules is not covered yet; doctor on the real
-files is the proof. `viaSpacing` with `numCuts`, `minStubInfluenceSpacing` and two-layer
+Which kinds a given kit uses that are not covered is what doctor prints for
+it. `viaSpacing` with `numCuts`, `minStubInfluenceSpacing` and two-layer
 `minSameNetSpacing` are implemented from the Cadence description only, with
 synthetic tests (no open deck uses them): A3 is their first real check.
 Doctor prints the kinds that are not checked for a kit.

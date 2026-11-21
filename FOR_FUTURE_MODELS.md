@@ -52,22 +52,26 @@ Each rule has its reason. If you think a rule does not apply, it applies.
 
 ### Confidential kit (NDA)
 
-1. **The real kit is confidential.** It is an <confidential kit> kit (technology
-   `<confidential kit>`, cells `<cell library>`, sites `<site library>`) on a
-   university machine. Until the owner says they have clearance, nothing from
+1. **The real kit is confidential.** It is on a university machine; its
+   names are written only in the allowed files listed under 2. Until the owner says they have clearance, nothing from
    it leaves that machine except the normal output of `VM-PDK-Exporter.py`
    (structure only: no values, no names).
-2. **After clearance, kit files exist only in `ProcessDesignKit/` (every folder there but `freepdk45/`)** on
-   the owner's PC. That folder is git-ignored. Nothing from the kit goes
+2. **After clearance, kit files exist only in `USER-DATA/ProcessDesignKit/<kit>/`**
+   on the owner's PC. Git ignores every folder there except `freepdk45/`. Nothing from the kit goes
    into: git commits, commit messages, tests, documents inside `rhythmock/`,
    your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
-   * Inside `rhythmock/` do not even write the kit's name. The top folder's
-     documents (`README.md`, `VM-PDK-Exporter.md`, `REMINDERS.md`,
-     `FILES_TO_COLLECT.md`, `kit_data/`) may name the kit and its file paths,
-     because the owner already shared those; they may not contain values.
-   * Notes about the real kit that need names or values go into a file
-     inside `ProcessDesignKit/<kit>/` (for example `NOTES.md`).
+   * **The project's files hold no data about any kit except FreePDK45, not
+     even its name or file names** (the owner's rule, 2026-11-21). The only
+     exceptions are the university-machine tools and the guides for fetching
+     files: `VM-PDK-Exporter.py`, `test_VM-PDK-Exporter.sh`,
+     `VM-PDK-Exporter.md` and `FILES_TO_COLLECT.md`. They may name the kit and
+     its file paths, never values. Everything else (`README.md`,
+     `REMINDERS.md`, `OWNER_GUIDE.md`, this file, all of `rhythmock/`) says
+     "the real kit" and points to them.
+   * Notes and records about the real kit go into `USER-DATA/kit_records/`
+     or `USER-DATA/ProcessDesignKit/<kit>/` (for example `NOTES.md`), which
+     git ignores.
 3. **Never ask the owner to upload or paste kit files into a chat.** If you
    are running as an online chat and the task needs the real files, say that
    this part has to be done by a model running on the owner's PC, and
@@ -175,7 +179,7 @@ Each fact has **one home**. Change it there, and nowhere else:
 | the owner's open items | `REMINDERS.md` |
 | plain-language explanations and glossary | `OWNER_GUIDE.md` |
 | files to fetch from the university machine | `FILES_TO_COLLECT.md` (owner version), `rhythmock/docs/FILES_NEEDED.md` (generic) |
-| the real kit: paths, counts, structure | `VM-PDK-Exporter.md`, `kit_data/` |
+| the real kit: paths, counts, structure | `VM-PDK-Exporter.md`; the owner's records in `USER-DATA/kit_records/` (on their PC only) |
 | these rules | this file; `CLAUDE.md` and `AGENTS.md` only point here |
 
 When you finish something, update its home and remove statements elsewhere

@@ -26,7 +26,7 @@ messages, and its section here is removed.
    workspace `default`), `agents/assistants.toml` (+ the tracked example),
    `kit_records/` (the real kit's records, from `kit_data/`, now ignored);
    code defaults, tests, ignore rules.
-2. [ ] Remove the real kit's names and data from every core file (README,
+2. [x] Remove the real kit's names and data from every core file (README,
    OWNER_GUIDE, FOR_FUTURE_MODELS, REMINDERS, tests, rhythmock/ docs); the
    allowed exceptions point to the new places.
 3. [ ] `rhythmock pdk new NAME`: labeled subfolders with a README each and a

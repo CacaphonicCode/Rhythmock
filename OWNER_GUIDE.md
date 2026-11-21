@@ -131,8 +131,9 @@ Warning signs. If you see one, paste the quoted sentence back to it:
 ## 6. What the words mean
 
 **Kit / PDK (process design kit).** The bundle of files a chip factory gives
-to designers: what layers exist, the rules, ready-made parts. Yours is from
-<confidential kit> and confidential. The free practice kit is called FreePDK45.
+to designers: what layers exist, the rules, ready-made parts. Yours is
+confidential (what is known about it is in `VM-PDK-Exporter.md`). The free
+practice kit is called FreePDK45.
 
 **Layer.** A chip is made of stacked patterned sheets: several metals for
 wiring, and layers that form the transistors. A layout is a set of shapes,
@@ -223,7 +224,8 @@ They are run before every commit. The count should only go up.
 
 **`pdk.toml`.** The settings file that tells rhythmock where a kit's files are
 and what its layers are called. One exists for the practice kit; a
-half-filled one for your kit is in `kit_data/`.
+half-filled one for your kit is in `USER-DATA/kit_records/` on your PC (git
+never uploads that folder).
 
 **`rhythmock doctor`.** A command that examines a kit's settings and says, in
 sentences, what is missing and how to fix it.
