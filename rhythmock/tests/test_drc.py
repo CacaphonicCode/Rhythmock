@@ -122,13 +122,11 @@ def test_rule_swap_changes_result(pdk, tmp_path):
     """Swapping the tech file (here: an edited copy) changes what DRC enforces."""
     import shutil
     from rhythmock.pdk import Pdk
-    src = pdk.dir
-    for f in src.iterdir():
-        if f.is_file() and f.suffix in (".tf", ".map", ".toml"):
-            shutil.copy(f, tmp_path / f.name)
-    tf = (tmp_path / "FreePDK45.tf").read_text().replace('( minWidth                   "metal2"\t0.070 )',
+    shutil.copytree(pdk.dir / "technology", tmp_path / "technology")   # the tech file only: no cells
+    shutil.copy(pdk.dir / "pdk.toml", tmp_path / "pdk.toml")
+    tf = (tmp_path / "technology" / "FreePDK45.tf").read_text().replace('( minWidth                   "metal2"\t0.070 )',
                                                          '( minWidth                   "metal2"\t0.200 )')
-    (tmp_path / "FreePDK45.tf").write_text(tf)
+    (tmp_path / "technology" / "FreePDK45.tf").write_text(tf)
     toml = (tmp_path / "pdk.toml").read_text()
     for key in ("liberty", "lef", "gds", "cdl", "display"):
         toml = "\n".join(l for l in toml.splitlines() if not l.startswith(key))

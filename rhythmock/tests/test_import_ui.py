@@ -210,9 +210,7 @@ def test_liberty_with_scan_test_cells(pdk, tmp_path):
     """A library whose scan flops carry test_cell groups still synthesizes."""
     import shutil
     from rhythmock.pdk import Pdk
-    for f in pdk.dir.iterdir():
-        if f.is_file() and f.suffix != ".lib":
-            shutil.copy(f, tmp_path / f.name)
+    shutil.copytree(pdk.dir, tmp_path, dirs_exist_ok=True)       # the whole kit, in its folders
     lib = pdk.liberty.read_text()
     k = lib.index("cell (SDFF_X1)")
     brace = lib.index("{", k)
@@ -227,8 +225,7 @@ def test_liberty_with_scan_test_cells(pdk, tmp_path):
             pin (QN) { direction : output; function : "IQN"; }
         }
 """
-    (tmp_path / pdk.liberty.name).write_text(lib[:brace + 1] + test_cell + lib[brace + 1:])
-    shutil.copytree(pdk.dir / "models", tmp_path / "models")
+    (tmp_path / "cell_library" / pdk.liberty.name).write_text(lib[:brace + 1] + test_cell + lib[brace + 1:])
     from rhythmock.synth import synthesize
     sch = synthesize(Pdk(tmp_path), ROOT / "examples" / "counter4.v", "counter4")
     counts = sch.summary()["cell_counts"]

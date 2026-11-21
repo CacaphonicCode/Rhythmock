@@ -96,11 +96,8 @@ def dpdk(pdk, tmp_path_factory):
     import shutil
     from rhythmock.pdk import Pdk
     d = tmp_path_factory.mktemp("dpdk")
-    for f in pdk.dir.iterdir():
-        if f.is_file():
-            shutil.copy(f, d / f.name)
-    shutil.copytree(pdk.dir / "models", d / "models")
-    with open(d / "layers.map", "a") as f:
+    shutil.copytree(pdk.dir, d, dirs_exist_ok=True)              # the whole kit, in its folders
+    with open(d / "technology" / "layers.map", "a") as f:
         f.write("\nresmark drawing 90 0\n")
     toml = (d / "pdk.toml").read_text()
     k = toml.index("[spice]")

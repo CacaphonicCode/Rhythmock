@@ -144,10 +144,9 @@ def test_custom_via(pdk, tmp_path):
     import klayout.db as kdb
     from rhythmock.lvs import Extracted
     from rhythmock.pdk import Pdk
-    for f in pdk.dir.iterdir():
-        if f.is_file() and f.suffix in (".tf", ".map", ".toml"):
-            shutil.copy(f, tmp_path / f.name)
-    tf = (tmp_path / "FreePDK45.tf").read_text()
+    shutil.copytree(pdk.dir / "technology", tmp_path / "technology")   # the tech file only: no cells
+    shutil.copy(pdk.dir / "pdk.toml", tmp_path / "pdk.toml")
+    tf = (tmp_path / "technology" / "FreePDK45.tf").read_text()
     k = tf.index("viaDefs(") + len("viaDefs(")
     tf = tf[:k] + '''
  customViaDefs(
@@ -155,7 +154,7 @@ def test_custom_via(pdk, tmp_path):
   ( TAB23  "techlib" "tab23_cell" "layout" "metal2" "metal3" 1.0 )
   ( GHOST  "techlib" "ghost_cell" "layout" "metal3" "metal4" 1.0 )
  )''' + tf[k:]
-    (tmp_path / "FreePDK45.tf").write_text(tf)
+    (tmp_path / "technology" / "FreePDK45.tf").write_text(tf)
     lay = kdb.Layout()
     lay.dbu = 0.0005
     c = lay.create_cell("big12_cell")                    # 2 x 1 cuts with generous metal (units of 0.5 nm)
@@ -165,7 +164,7 @@ def test_custom_via(pdk, tmp_path):
     lay.write(str(tmp_path / "vias.gds"))
     toml = "\n".join(l for l in (tmp_path / "pdk.toml").read_text().splitlines()
                      if not l.startswith(("liberty", "lef", "cdl", "display", "gds")))
-    toml = toml.replace("[tech]", 'gds = ["vias.gds"]\n\n[tech]', 1)
+    toml = toml.replace("[tech]", '[files]\ngds = ["vias.gds"]\n\n[tech]', 1)
     toml = toml.split("[spice]")[0].split("[[drc.decks]]")[0]
     toml += '''
 [custom_vias.TAB23]

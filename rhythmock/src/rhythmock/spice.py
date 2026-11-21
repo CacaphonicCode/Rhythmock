@@ -15,7 +15,7 @@ pdk.toml:
 
     [spice]
     simulator   = "ngspice"
-    models      = ["models/NMOS_VTL.inc", "models/PMOS_VTL.inc"]   # .include
+    models      = ["device_models/NMOS_VTL.inc"]   # .include (default: every model file in device_models/)
     model_libs  = [["corners.lib", "tt"]]                          # .lib file section
     vdd         = 1.1
     temperature = 27

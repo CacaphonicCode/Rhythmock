@@ -22,7 +22,7 @@ found by looking (supply pins, routing layers, device layers, ...).
    explicit `[files]`, `[spice].models` and `[[drc.decks]]` still win (the
    test mini-kit and the owner's template use them); pdk.toml becomes
    optional. `pdk scan` removed; `pdk new` writes a settings-only pdk.toml.
-2. [ ] The free kit in the same layout (git mv into technology/,
+2. [x] The free kit in the same layout (git mv into technology/,
    design_rules/, cell_library/, device_models/, reference/), its pdk.toml
    without file paths; tests, exporter test and docs follow.
 3. [ ] Docs, v0.21.0.

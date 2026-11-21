@@ -17,4 +17,4 @@ Some files in this repository were written by others and remain under their
 own licences, which take precedence over the notice above for those files:
 
 * rhythmock/pdks/freepdk45/ - FreePDK45 and the Nangate Open Cell Library.
-  See rhythmock/pdks/freepdk45/licenses/ and rhythmock/THIRD_PARTY.md.
+  See USER-DATA/ProcessDesignKit/freepdk45/reference/licenses/ and rhythmock/THIRD_PARTY.md.

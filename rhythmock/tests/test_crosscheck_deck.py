@@ -1,6 +1,6 @@
 """Cross-check against an independent rule deck.
 
-ProcessDesignKit/freepdk45/FreePDK45.lydrc was written by other people from the FreePDK45
+USER-DATA/ProcessDesignKit/freepdk45/design_rules/FreePDK45.lydrc was written by other people from the FreePDK45
 design-rule manual and runs in the KLayout application.  Where it has a rule
 that corresponds to a tech-file constraint kind, the same shapes are given to
 both checkers and the verdicts are compared case by case.  The tech-file
@@ -57,13 +57,10 @@ PITCH = 5.0          # each case is drawn in its own 5 um column
 @pytest.fixture(scope="module")
 def xpdk(pdk, tmp_path_factory):
     d = tmp_path_factory.mktemp("xpdk")
-    for f in pdk.dir.iterdir():
-        if f.is_file():
-            shutil.copy(f, d / f.name)
-    shutil.copytree(pdk.dir / "models", d / "models")
-    tf = (d / "FreePDK45.tf").read_text()
+    shutil.copytree(pdk.dir, d, dirs_exist_ok=True)              # the whole kit, in its folders
+    tf = (d / "technology" / "FreePDK45.tf").read_text()
     k = tf.index("constraintGroups(") + len("constraintGroups(")
-    (d / "FreePDK45.tf").write_text(tf[:k] + EQUIV_GROUP + tf[k:])
+    (d / "technology" / "FreePDK45.tf").write_text(tf[:k] + EQUIV_GROUP + tf[k:])
     toml = (d / "pdk.toml").read_text().replace('drc_groups = ["foundry"]', 'drc_groups = ["deck_equiv"]')
     (d / "pdk.toml").write_text(toml)
     return Pdk(d)
