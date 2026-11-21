@@ -208,7 +208,7 @@ started by `pixi run ui` (HTTP) or by an agent's program (stdio).
 | `USER-DATA/ProcessDesignKit/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State (v0.21.0)
+## 6. State (v0.22.0)
 
 What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
 whole flow (Verilog or netlist in, placed and routed layout out, DRC against

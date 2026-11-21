@@ -362,17 +362,14 @@ the two agents apart (rhythmock sees only "an agent"); not started.
 
 **State (v0.19.0).** Named workspaces, snapshots and agent runs are command
 line only (`workspaces.py`, `autorun.py`); the web UI shows one workspace and
-does not list its snapshots or runs. A run's full log (`report.txt`) holds
-what rhythmock sees: the request, the agent program's printed output and
-every MCP call; the program's own reasoning and its non-rhythmock steps are
-not in it. Kits (v0.19.0) are picked per workspace on the command line
+does not list its snapshots or runs. (Since v0.22.0 a run's reasoning,
+steps and tokens are logged, `verbose-log.txt`, for programs whose
+`output` format is set.) Kits (v0.19.0) are picked per workspace on the command line
 (`pdk list | show | use`); the web UI only shows the kit's name. **Steps.**
 (1) A Workspace tab: snapshots (make, restore, diverge), runs (summary, full
 log) and the kit (a choice while the workspace has no designs), reading the
-same files. (2) Per
-assistant entry, an optional `log_args` (Claude Code: `--output-format
-stream-json --verbose`) whose JSON lines the run turns into readable lines.
-**Done when** a test drives both through the browser / a stand-in agent.
+same files, with each run's tokens. **Done when** a test drives it through
+the browser.
 **Traps.** Restoring under a running agent (the CLI refuses; the page
 should too). Several runs at once on one workspace are not prevented.
 

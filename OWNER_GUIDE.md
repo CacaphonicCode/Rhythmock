@@ -283,10 +283,22 @@ summary.
 **Where is everything from a run?** In the run's workspace, a folder in
 `USER-DATA/workspaces/` inside the Rhythmock folder (git ignores it): the designs (each with its
 simulations), `inputs/` (the files the AI was given), and `runs/`, one folder
-per request with `summary.txt` (the short version) and `report.txt` (the full
-log: what the AI was told, everything it said, and every step it took, with
-the details and any error messages). `pixi run rhythmock -w NAME report`
-prints the full log of the latest run.
+per request with `summary.txt` (the short version, with how many tokens the
+AI used), `report.txt` (the full log: what the AI was told, everything it
+did, and every step it took, with the details and any error messages) and
+`verbose-log.txt` (the AI's own account: its reasoning between steps, what it
+said, and every action with its result in full). `pixi run rhythmock -w NAME
+report` prints the full log of the latest run, `report --verbose` the AI's
+account, and `report --all` one line per run with its tokens, to compare AIs.
+
+**How many tokens did a run use, and can I see what the AI was thinking?**
+Both are in every run's files (see above), for whole designs and for small
+tasks alike, as long as the AI program reports them: the entries in
+`USER-DATA/agents/assistants.toml` are set up for that. A "token" is the unit
+AI companies count and charge by (roughly three quarters of a word). Most of
+a run's tokens are usually "read from cache": the AI re-reading the same
+instructions and earlier steps, which costs much less. Claude Code shows its
+thinking as short summaries, not word for word.
 
 **How do I set up several AI tasks with a script, and undo an AI's work?**
 Give each task its own named workspace, then use `-w NAME` in front of any

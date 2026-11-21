@@ -163,10 +163,18 @@ new workspace when none is chosen, snapshots a non-empty one ("before
 <run>"), and keeps `runs/<time>-<words>/` with `prompt.txt`, `report.txt`
 (the full log, written as it goes: header, the request sent, then
 `[mm:ss] call|agent|wait ...` lines with every MCP call's arguments and
-errors from the activity log, then the summary), `report.json`,
-`summary.txt` / `summary.json` and `server.log`. It starts `rhythmock.server`
+errors from the activity log, the agent's output rendered readably, then the
+summary), `report.json`, `verbose-log.txt` / `.jsonl` (the agent's own events
+in full: reasoning, text, tool calls and results, with its raw lines),
+`summary.txt` / `summary.json` (with `tokens`) and `server.log`.
+*Agent output* (`agentlog.py`): an assistants.toml entry's `output` names the
+format its command writes (claude-stream-json, codex-json,
+gemini-stream-json, opencode-json, json-lines, text); `Runner` feeds every
+line through `AgentStream`, which yields events and normalized token totals
+(input incl. cache, cache read/write, output, reasoning, cost; raw numbers
+kept). `report --all` tabulates a workspace's runs. It starts `rhythmock.server`
 over HTTP on free ports (8765 / 8800 or the next free ones) and starts the
-assistant in the run folder, or in a temporary folder when the workspace has
+assistant in an empty `agent-workdir/` of the run, or in a temporary folder when the workspace has
 instruction files above it (any workspace inside this repository); the
 Assistant tab starts in `<workspace>/runs/web/` under the same rule. The preamble says
 the run is unattended, covers partial tasks, and lists the stages for a whole

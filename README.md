@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.21.0, 169
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.22.0, 177
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -104,7 +104,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (169, about a minute and a half). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (177, about a minute and a half). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
@@ -176,12 +176,31 @@ per stage:
       ...
 
 (an illustration). Everything about the run stays in the workspace, in
-`runs/<run>/`: `summary.txt`, `report.txt` (the **full log**: the request
-the agent got, everything it printed and every design-tool call with its
-arguments and errors, in order; `tail -f` it while the run goes), both as
-`.json`, and `server.log`. `rhythmock -w NAME report` prints the latest full
-log, `rhythmock -w NAME summary` where each design stands now (the same as the
+`runs/<run>/`: `summary.txt` (with the run's **token use**), `report.txt`
+(the **full log**: the request the agent got, everything it did and every
+design-tool call with its arguments and errors, in order; `tail -f` it while
+the run goes), `verbose-log.txt` (the **agent's own account**, step by step:
+its reasoning, what it said, every tool call and result in full, the way
+Claude Code shows it on screen), each also as `.json` / `.jsonl`, and
+`server.log`. `rhythmock -w NAME report` prints the latest full log
+(`--summary`, `--verbose` for the others), `rhythmock -w NAME report --all`
+one line per run (agent, minutes, calls, tokens, success) to compare agents,
+and `rhythmock -w NAME summary` where each design stands now (the same as the
 Check tab's **Summary** button and the agents' `design_summary` tool).
+
+**Tokens and reasoning, for any AI program.** Each entry of `assistants.toml`
+names the output format of its program (`output = ...`, with the program's
+JSON flag in its command; the example has them for Claude Code, Codex,
+Gemini CLI, OpenCode and Copilot). rhythmock reads the reasoning, the steps
+and the token counts from it; a program set to plain text is still logged
+line by line, with tokens "unknown". Token counts are those the program
+reports, made comparable: input (including what was read from a cache),
+output (including reasoning), the cost when the program states it. Claude
+Code's format was checked in real runs (a small gate: about 340,000 tokens,
+most of them read from cache, $0.01 with Haiku); the others follow their
+documentation, so check their first summary once. Claude Code gives its
+reasoning as summaries (`--thinking-display summarized`); without that flag
+it leaves the text out.
 Tried with Claude Code on a small adder (Haiku: about a minute, every stage
 passed). The Claude Code entry starts it without your personal Claude
 settings and `CLAUDE.md`, so each run is a clean slate. Nothing asks for

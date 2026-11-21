@@ -16,6 +16,31 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.22.0 (2026-11-21): token counts and verbose reasoning logs
+
+The owner wants to compare agents: tokens per run (whole designs and partial
+tasks) in the summary and result files, and a verbose log with the agent's
+reasoning between its actions, for every AI program.
+* `agentlog.py`: `output` per assistants.toml entry; `AgentStream` turns
+  lines into events (start, thinking, text, tool_call, tool_result, result,
+  note) and normalized tokens. Formats: claude-stream-json (checked in real
+  runs of Claude Code 2.1.330), codex-json, gemini-stream-json,
+  opencode-json (from their documentation and third-party parsers, not run
+  here: their field names may differ by version, and the readers are lenient),
+  json-lines (best effort), text.
+* `Runner` renders readable lines for the web UI and report.txt; `agent
+  prompt` writes `verbose-log.txt/.jsonl` live, tokens in every summary and
+  report file, last words = the agent's last text; `report --all|--verbose`.
+* Claude Code headless leaves reasoning text out unless
+  `--thinking-display summarized` (summaries, as on its screen); the example
+  entry has it. The agent now starts in `runs/<run>/agent-workdir/` (a real
+  run showed it reading rhythmock's logs in the run folder).
+* Verified: 177 tests passed (full suite); two real Haiku runs (AND gate:
+  18 turns, 339,411 tokens, $0.0114; OR gate: 535,271 tokens, readable
+  reasoning summaries). Seen in those runs: the agent's Claude Code also
+  offers the owner's claude.ai connectors (it mentioned docs tools); harmless
+  here, but runs are not fully isolated from the account's connectors.
+
 ## v0.21.0 (2026-11-21): a kit is its folders
 
 The owner: the labeled folders should be how a kit is stored, not a drop-off
