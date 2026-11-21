@@ -1,9 +1,10 @@
-"""`rhythmock agent`: an unattended run on a fresh workspace with a report at the end,
-and the report itself (design_report). A stand-in "agent" (a Python script, no AI)
+"""`rhythmock agent init | show | prompt`: unattended runs in a workspace, with the full
+log and a summary at the end, and the summary itself (design_summary). A stand-in "agent" (a Python script, no AI)
 drives rhythmock's real MCP server through the whole flow."""
 import os
 import shutil
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -30,28 +31,28 @@ needs_sims = pytest.mark.skipif(not (shutil.which("iverilog") and shutil.which("
 
 
 @needs_sims
-def test_the_report_says_what_passed_and_what_is_out_of_date(pdk, tmp_path):
+def test_the_summary_says_what_passed_and_what_is_out_of_date(pdk, tmp_path):
     S = Session(pdk, tmp_path)
     S.synthesize("add2", "add", verilog_source=ADDER, parameters={"S_WIDTH": 3})
-    t = S.design_report()["text"]
+    t = S.design_summary()["text"]
     assert "Verilog sim (Icarus)  : not run" in t and "Layout                : empty" in t and "never saved" in t
     S.verilog_simulate("add2", testbench_source=TB)
     S.auto_place("add2"), S.add_power_straps("add2"), S.auto_route("add2")
     S.simulate_logic("add2", "both", VECTORS, expected=EXPECTED)
     S.design_save("add2", "done")
-    r = S.design_report("add2")
+    r = S.design_summary("add2")
     st = {i["stage"]: i for i in r["designs"][0]["items"]}
     assert r["all_done"] and "parameters S_WIDTH=3" in st["Verilog"]["text"]
     assert {st[k]["status"] for k in ("Verilog sim (Icarus)", "Schematic sim (SPICE)", "DRC", "LVS",
                                       "Layout sim (SPICE)", "Done")} == {"pass"}
     assert "before later changes" not in r["text"]                  # saving is not a change
     S.layout_move("add2", [S.lay("add2").instances()[0]["id"]], 0.0, 50.0)   # now it is out of date
-    st = {i["stage"]: i for i in S.design_report("add2")["designs"][0]["items"]}
+    st = {i["stage"]: i for i in S.design_summary("add2")["designs"][0]["items"]}
     assert "before later changes" in st["Layout sim (SPICE)"]["text"] and "unsaved" in st["Saved"]["text"]
     # a failing testbench is reported as a failure
     S.synthesize("bad", "add", verilog_source=ADDER.replace("a + b", "a - b"))
     S.verilog_simulate("bad", testbench_source=TB)
-    st = {i["stage"]: i for i in S.design_report("bad")["designs"][0]["items"]}
+    st = {i["stage"]: i for i in S.design_summary("bad")["designs"][0]["items"]}
     assert st["Verilog sim (Icarus)"]["status"] == "fail" and "FAIL" in st["Verilog sim (Icarus)"]["text"]
 
 
@@ -74,39 +75,89 @@ print("All done: add2 is placed, routed and checked.")
 '''
 
 
-@needs_sims
-def test_an_unattended_run_from_prompt_to_report(tmp_path, monkeypatch):
+def _stand_in(tmp_path, monkeypatch):
     import json
     agent = tmp_path / "stand_in_agent.py"
     agent.write_text(STAND_IN)
     conf = tmp_path / "assistants.toml"
     conf.write_text(f'[[assistant]]\nname = "Stand-in"\ncommand = {json.dumps([sys.executable, str(agent)])}\n'
                     'model_args = ["--model", "{model}"]\n')
-    ref = tmp_path / "Adder.v"
-    ref.write_text(ADDER)
     monkeypatch.setenv("TB", TB)
     monkeypatch.setenv("VEC", json.dumps(VECTORS))
     monkeypatch.setenv("EXP", json.dumps(EXPECTED))
     monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")
-    printed = []
-    code = autorun.run("Implement the provided adder.", assistant="stand", files=[str(ref)], runs_dir=str(tmp_path / "runs"),
-                       assistants_path=str(conf), ui_port=0, mcp_port=18765, timeout_s=300, out=printed.append)
-    out = "\n".join(printed)
-    folder = next((tmp_path / "runs").iterdir())
-    assert code == 0, out + (folder / "server.log").read_text()
-    assert "assistant : Stand-in" in out and "] synthesize  add2" in out and "] auto_route  add2" in out
-    report = (folder / "report.txt").read_text()
-    assert "Design add2" in out                                                    # printed, not only saved
+    return conf
+
+
+@needs_sims
+def test_a_scripted_agent_run_in_a_named_workspace(tmp_path, monkeypatch, capsys):
+    """The owner's script: new workspace, a Verilog file, declare the agent, prompt it,
+    read the summary and the full log, undo the run with the snapshot taken first."""
+    import json
+    from rhythmock import cli
+    from rhythmock import workspaces as W
+    conf = _stand_in(tmp_path, monkeypatch)
+    ref = tmp_path / "Adder.v"
+    ref.write_text(ADDER)
+    ports = ["--ui-port", "0", "--mcp-port", "18765"]
+    assert cli.main(["workspace", "new", "AddRun"]) == 0
+    assert cli.main(["-w", "AddRun", "inputs", "add", str(ref)]) == 0
+    assert cli.main(["-w", "AddRun", "agent", "init", "stand", "--assistants", str(conf)]) == 0
+    assert cli.main(["-w", "AddRun", "agent", "show"]) == 0                     # remembered, and ready
+    capsys.readouterr()
+    code = cli.main(["-w", "AddRun", "agent", "prompt", "Implement the provided adder.", *ports])
+    out = capsys.readouterr().out
+    ws = W.Workspace(W.root() / "AddRun")
+    run = ws.runs()[0]
+    assert code == 0, out + (run / "server.log").read_text()
+    assert "assistant : Stand-in" in out and "] synthesize  add2" in out and "Design add2" in out
+    assert "snapshot  :" not in out                                  # nothing to snapshot in an empty workspace
+    summary = (run / "summary.txt").read_text()
     for line in ("Verilog sim (Icarus)  : passes", "Schematic sim (SPICE) : passes", "DRC                   : passes",
                  "LVS                   : passes", "Layout sim (SPICE)    : matches", "Done                  : yes"):
-        assert line in report, report
-    assert "All done: add2" in report and "All done: add2" in (folder / "agent.log").read_text()
-    j = json.loads((folder / "report.json").read_text())
-    assert j["report"]["all_done"] and j["calls"]["n"] >= 7 and j["files"][0].endswith("inputs/Adder.v")
-    assert (folder / "workspace" / "add2" / "layout.json").exists()            # a fresh workspace in the run folder
+        assert line in summary, summary
+    report = (run / "report.txt").read_text()                         # the full log
+    assert "----- the request sent to the agent -----" in report and "Implement the provided adder." in report
+    assert "Provided file: " + str(ws.inputs_dir / "Adder.v") in report and "module add" in report
+    assert "call   synthesize  add2" in report and '"verilog_path"' in report    # calls, with their arguments
+    assert "agent  All done: add2" in report and "----- summary -----" in report and "Done                  : yes" in report
+    j = json.loads((run / "report.json").read_text())
+    assert j["success"] and any(e["kind"] == "call" and e["call"]["tool"] == "auto_route" for e in j["events"])
+    assert json.loads((run / "summary.json").read_text())["summary"]["all_done"]
+    assert (ws.path / "add2" / "layout.json").exists() and (ws.path / "add2" / "sim" / "spice").is_dir()
+    assert any(f.name.endswith(".data.txt") for f in (ws.path / "add2" / "sim" / "spice").iterdir())
+    # `report` prints the full log of the latest run; --summary only the summary
+    assert cli.main(["-w", "AddRun", "report"]) == 0 and "the request sent" in capsys.readouterr().out
+    assert cli.main(["-w", "AddRun", "report", "--summary"]) == 0
+    assert capsys.readouterr().out.startswith("Run ")
+    # a second prompt snapshots first, so the run can be undone
+    code = cli.main(["-w", "AddRun", "agent", "prompt", "Do it again.", *ports])
+    out = capsys.readouterr().out
+    assert code == 0 and 'snapshot  : "before ' in out
+    snap = ws.snapshots()[-1]["name"]
+    assert snap.startswith("before ") and len(ws.runs()) == 2
+    assert cli.main(["-w", "AddRun", "snapshot", "restore", snap]) == 0
+
+
+@needs_sims
+def test_a_prompt_without_a_workspace_makes_one(tmp_path, monkeypatch, capsys):
+    from rhythmock import workspaces as W
+    conf = _stand_in(tmp_path, monkeypatch)
+    ref = tmp_path / "Adder.v"
+    ref.write_text(ADDER)
+    printed = []
+    code = autorun.prompt("Implement the provided adder.", assistant="stand", files=[str(ref)],
+                          assistants_path=str(conf), ui_port=0, mcp_port=18765, timeout_s=300, out=printed.append)
+    out = "\n".join(printed)
+    [w] = W.list_all()
+    assert code == 0, out
+    assert w["name"].endswith("-implement-the-provided-adder") and w["agent"]["assistant"] == "Stand-in"
+    assert "[new]" in out and f"rhythmock -w {w['name']} ui" in out
+    assert (W.root() / w["name"] / "inputs" / "Adder.v").exists()
 
 
 def test_choosing_the_assistant_model_and_files(tmp_path):
+    from rhythmock import workspaces as W
     conf = tmp_path / "a.toml"
     conf.write_text('[[assistant]]\nname = "Claude Code"\ncommand = ["claude-x", "{prompt}"]\n'
                     '[[assistant]]\nname = "Other"\ncommand = ["other-x", "{prompt}"]\n')
@@ -114,20 +165,28 @@ def test_choosing_the_assistant_model_and_files(tmp_path):
     assert autorun.pick_assistant(found, "claude", tmp_path)["name"] == "Claude Code"
     assert autorun.pick_assistant(found, "OTHER-X", tmp_path)["name"] == "Other"        # by program name too
     with pytest.raises(autorun.RunError, match="there are: Claude Code, Other"):
-        autorun.pick_assistant(found, "nope", tmp_path)
+        autorun.pick_assistant(found, "Opus5.5", tmp_path)
     with pytest.raises(autorun.RunError, match="none of the assistants"):           # neither program exists
         autorun.pick_assistant(found, None, tmp_path)
+    ws = W.create("Pick")
+    with pytest.raises(autorun.RunError, match="not ready: .*not installed"):        # init checks the program
+        autorun.init(ws, "claude", assistants_path=str(conf))
+    assert "agent" not in ws.meta()
     with pytest.raises(autorun.RunError, match="model_args"):
-        autorun.run("x", assistant="other", model="big", assistants_path=str(conf), runs_dir=str(tmp_path / "r"))
+        autorun.prompt("x", workspace=ws.path, assistant="other", model="big", assistants_path=str(conf))
     with pytest.raises(autorun.RunError, match="not found"):
-        autorun.run("x", assistant="other", files=["/no/such.v"], assistants_path=str(conf), runs_dir=str(tmp_path / "r"))
+        autorun.prompt("x", workspace=ws.path, assistant="other", files=["/no/such.v"], assistants_path=str(conf))
     f = tmp_path / "M.v"
     f.write_text("module m; endmodule\n")
-    req = autorun.build_request("make it", [f], "http://127.0.0.1:1/mcp")
+    req = autorun.build_request("make it", [f], "http://127.0.0.1:1/mcp", ["old"])
     assert "Provided file: " + str(f) in req and "module m; endmodule" in req and "unattended" in req
+    assert "already has these designs: old" in req and "only a part of the work" in req
+    # agents never run inside a folder with instruction files (this repository's ./workspace)
+    assert autorun._has_instructions_above(Path(__file__).resolve().parent)
+    assert not autorun._has_instructions_above(ws.path)
 
 
-def test_report_and_workspace_activity_in_the_browser(pdk, tmp_path, monkeypatch):
+def test_summary_and_workspace_activity_in_the_browser(pdk, tmp_path, monkeypatch):
     pw = pytest.importorskip("playwright.sync_api")
     from test_ui_browser import _browser
     from rhythmock.ui import serve
@@ -145,9 +204,9 @@ def test_report_and_workspace_activity_in_the_browser(pdk, tmp_path, monkeypatch
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(f"http://127.0.0.1:{httpd.server_address[1]}")
             page.click("#tabs [data-tab=check]")
-            page.click("#brep")
-            page.wait_for_function("document.getElementById('repout').innerText.includes('Verilog sim (Icarus)')")
-            assert "not done" in page.inner_text("#repout") and "add2" in page.inner_text("#repout")
+            page.click("#bsum")
+            page.wait_for_function("document.getElementById('sumout').innerText.includes('Verilog sim (Icarus)')")
+            assert "not done" in page.inner_text("#sumout") and "add2" in page.inner_text("#sumout")
             page.click("#tabs [data-tab=agent]")
             page.wait_for_function("document.getElementById('actl').innerText.includes('pdk_info')")
             assert "in this workspace" in page.inner_text("#actl")

@@ -317,14 +317,14 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.design_status(design)
 
     @tool
-    def design_report(design: str | None = None) -> dict:
+    def design_summary(design: str | None = None) -> dict:
         """Where a design stands, one line per stage, for a final summary: Verilog
         and its Icarus simulation, synthesis parameters, schematic and layout SPICE
         simulations (simulate_logic; give `expected` values so they can pass),
         placement, DRC, LVS, saving, done. Without `design`: every design in the
         workspace. Simulations are reported from their last run (marked if the
         design changed since); DRC and LVS are run now. `text` is the readable form."""
-        return S.design_report(design)
+        return S.design_summary(design)
 
     # ---- constraints -------------------------------------------------------
     @tool

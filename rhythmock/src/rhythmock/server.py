@@ -43,7 +43,7 @@ Units are microns. Typical flow:
  6. layout_add_shapes                        draw rects / paths / vias / labels
  7. run_drc, run_lvs, design_status          iterate until clean and matching
     simulate, simulate_logic                 SPICE check of schematic and of the extracted layout
- 8. export_gds, render; design_report        final summary, one line per stage
+ 8. export_gds, render; design_summary        final summary, one line per stage
 
 Calling conventions:
  * Every tool that works on a design takes `design`, the design name

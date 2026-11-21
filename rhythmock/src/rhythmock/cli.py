@@ -12,8 +12,15 @@
     rhythmock score d                                       # result and number of tool calls of an agent run
     rhythmock ui [--port 8800]                              # web UI to watch / edit the workspace
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
-    rhythmock agent "design a 4-bit adder" [-a claude] [-m opus] [-f ref.v]   # unattended AI run, report at the end
-    rhythmock report [d]                                    # where each design stands (Verilog sim, DRC, LVS, ...)
+    rhythmock workspace new NAME [--from OTHER]  |  workspace list  |  workspace show [NAME]  |  workspace delete NAME --yes
+    rhythmock -w NAME <command>                             # work in a named workspace (= workspace load NAME <command>)
+    rhythmock -w NAME inputs add ref.v                      # files for the agent (or copy them into <workspace>/inputs/)
+    rhythmock -w NAME snapshot new|list|restore|diverge|delete ...   # copies of the workspace to go back to
+    rhythmock -w NAME agent init claude [-m opus]           # the workspace's AI agent: is it installed? remember it
+    rhythmock -w NAME agent prompt "design a 4-bit adder"   # unattended run; waits; summary at the end
+    rhythmock agent prompt "..." -a claude [-f ref.v]       # the same in a new workspace
+    rhythmock -w NAME summary [d]                           # where each design stands (Verilog sim, DRC, LVS, ...)
+    rhythmock -w NAME report [run] [--summary]              # the full log of the latest (or a given) agent run
     rhythmock mcp [server options]                          # same as rhythmock-mcp
     rhythmock --pdk KIT doctor                              # is the kit complete? what to fix (doctor.py)
     rhythmock --pdk KIT compare --gds ref.gds --calibre ref.drc.results   # agreement with the real tool (compare.py)
@@ -179,6 +186,24 @@ def _workspace_command(a, W, show):
     return 0
 
 
+def _report(a, W):
+    w = W.Workspace(a.workspace)
+    run = w.find_run(a.run)
+    name = ("summary" if a.summary else "report") + (".json" if a.json else ".txt")
+    f = run / name
+    if not f.exists():
+        raise W.WorkspaceError(f"{f} does not exist (the run may still be going, or was cut off)"
+                               if a.json or a.summary else f"{f} does not exist")
+    print(f.read_text(encoding="utf-8"), end="")
+    if not a.json:
+        try:
+            ok = json.loads((run / "summary.json").read_text())["success"]
+        except (OSError, ValueError, KeyError):
+            return 1
+        return 0 if ok else 1
+    return 0
+
+
 def main(argv: list[str] | None = None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
@@ -225,6 +250,28 @@ def main(argv: list[str] | None = None):
     sn.add_argument("new_workspace", nargs="?", help="diverge: name of the new workspace")
     sn.add_argument("--force", action="store_true", help="restore even while an agent server is attached")
     sn.add_argument("--json", action="store_true")
+    ag = sub.add_parser("agent", help='the AI agent of a workspace: init ASSISTANT [-m MODEL] | show | '
+                                      'prompt "REQUEST" (waits until it finishes; prints a summary)')
+    ag.add_argument("action", choices=["init", "show", "prompt"])
+    ag.add_argument("text", nargs="?", help="init: which entry of assistants.toml (a part of its name is enough, "
+                                            "e.g. claude); prompt: the request, in quotes")
+    ag.add_argument("-m", "--model", help="model for the agent program, e.g. opus (needs model_args in the entry)")
+    ag.add_argument("-a", "--assistant", help="prompt: use this assistant instead of the workspace's own")
+    ag.add_argument("-f", "--file", action="append", default=[],
+                    help="prompt: copy a file into the workspace's inputs/ first (repeatable)")
+    ag.add_argument("--prompt-file", help="prompt: read the request from this file")
+    ag.add_argument("--no-snapshot", action="store_true", help="prompt: do not snapshot the workspace first")
+    ag.add_argument("--ui-port", type=int, default=8800, help="web UI port, or the next free one (0 = no UI)")
+    ag.add_argument("--mcp-port", type=int, default=8765, help="MCP port, or the next free one")
+    ag.add_argument("--timeout", type=float, default=3600, help="stop the agent after this many seconds")
+    ag.add_argument("-v", "--verbose", action="store_true", help="also print the agent's own output")
+    ag.add_argument("--keep-open", action="store_true", help="keep the web UI running after the summary, until Ctrl+C")
+    ag.add_argument("--assistants", help="the assistants.toml to use (default: the one remembered by agent init, "
+                                         "else ./assistants.toml)")
+    rl = sub.add_parser("report", help="the full log of an agent run in this workspace (default: the latest)")
+    rl.add_argument("run", nargs="?", help="the run's folder name, or a part of it")
+    rl.add_argument("--json", action="store_true")
+    rl.add_argument("--summary", action="store_true", help="only the run's summary")
     rp = sub.add_parser("summary", help="where each design stands: Verilog sim, schematic sim, DRC, LVS, ...")
     rp.add_argument("design", nargs="?")
     rp.add_argument("--json", action="store_true")
@@ -299,11 +346,32 @@ def main(argv: list[str] | None = None):
         print(json.dumps(x, indent=1))
 
     from . import workspaces as W
+    from . import autorun as R
+    import os
+    chosen = bool(a.ws_name or a.workspace or os.environ.get("RHYTHMOCK_WORKSPACE"))
     try:
         a.workspace = W.choose(a.ws_name, a.workspace)
         if a.cmd in ("workspace", "inputs", "snapshot"):
             return _workspace_command(a, W, show)
-    except W.WorkspaceError as e:
+        if a.cmd == "report":
+            return _report(a, W)
+        if a.cmd == "agent":
+            ws = W.Workspace(a.workspace)
+            if a.action == "init":
+                if not a.text:
+                    raise R.RunError("which assistant? e.g. rhythmock -w NAME agent init claude -m opus")
+                return R.init(ws, a.text, a.model, a.assistants)
+            if a.action == "show":
+                return R.show(ws)
+            text = a.text
+            if a.prompt_file:
+                from pathlib import Path
+                text = Path(a.prompt_file).expanduser().read_text(encoding="utf-8")
+            return R.prompt(text or "", workspace=ws.path if chosen else None, assistant=a.assistant,
+                            model=a.model, files=a.file, pdk=a.pdk, assistants_path=a.assistants,
+                            ui_port=a.ui_port, mcp_port=a.mcp_port, timeout_s=a.timeout, verbose=a.verbose,
+                            keep_open=a.keep_open, snapshot=not a.no_snapshot)
+    except (W.WorkspaceError, R.RunError, R.A.AssistantError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
@@ -375,7 +443,7 @@ def main(argv: list[str] | None = None):
             from .ui import serve
             serve(S, a.host, a.port, assistants_path=a.assistants)
         elif a.cmd == "summary":
-            r = S.design_report(a.design)
+            r = S.design_summary(a.design)
             print(json.dumps(r, indent=1) if a.json else r["text"])
             return 0 if r["all_done"] and not r["failed"] else 1
         elif a.cmd == "assistants":
