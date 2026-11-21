@@ -1,7 +1,7 @@
 """Small local web UI for watching and editing a workspace.
 
     rhythmock ui --workspace workspace --port 8800      -> http://127.0.0.1:8800
-    rhythmock-mcp ... --ui-port 8800                    (same UI next to the MCP server)
+    rhythmock-mcp ...                                   (the MCP server serves the same UI on 8800 by default)
 
 It reads and writes the same workspace files as the MCP server, so it
 shows an agent's edits within about a second and an agent sees yours on
