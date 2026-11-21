@@ -18,6 +18,8 @@
 #             "{mcp_url}" passes the connection itself and needs no check.
 #   setup     (optional) how to connect it, shown when the check fails
 #   install   (optional) where to get the program, shown when it is missing
+#   model_args (optional) appended to the command when a model is chosen
+#             (`rhythmock agent -m MODEL ...`); "{model}" is replaced by it
 #   cwd       (optional) folder to run in; default: where rhythmock runs
 #   timeout_s (optional) stop it after this many seconds; default 1800
 #   context   (optional) false = send only your words, without the note saying
@@ -44,6 +46,7 @@ name = "Claude Code"
 command = ["claude", "-p", "{prompt}",
            "--mcp-config", '{"mcpServers": {"rhythmock": {"type": "http", "url": "{mcp_url}"}}}',
            "--allowedTools", "mcp__rhythmock"]
+model_args = ["--model", "{model}"]          # e.g. -m opus, -m sonnet, or a full model name
 install = "https://code.claude.com/docs"
 
 # Codex CLI (OpenAI). Untested. Non-interactive mode is `codex exec`. A report from
@@ -52,6 +55,7 @@ install = "https://code.claude.com/docs"
 [[assistant]]
 name = "Codex"
 command = ["codex", "exec", "{prompt}"]
+model_args = ["-m", "{model}"]
 check = ["codex", "mcp", "list"]
 setup = "connect it once: codex mcp add rhythmock --url {mcp_url}"
 install = "https://developers.openai.com/codex/cli"
@@ -61,6 +65,7 @@ install = "https://developers.openai.com/codex/cli"
 [[assistant]]
 name = "Gemini"
 command = ["gemini", "-p", "{prompt}", "--allowed-mcp-server-names", "rhythmock"]
+model_args = ["-m", "{model}"]
 check = ["gemini", "mcp", "list"]
 setup = "connect it once: gemini mcp add --transport http --trust rhythmock {mcp_url}"
 install = "https://geminicli.com/docs"
@@ -71,6 +76,7 @@ install = "https://geminicli.com/docs"
 [[assistant]]
 name = "OpenCode"
 command = ["opencode", "run", "{prompt}"]
+model_args = ["--model", "{model}"]          # provider/model, e.g. anthropic/claude-opus-5-5
 check = ["opencode", "mcp", "list"]
 setup = "connect it once: run `opencode mcp add` and add a remote server named rhythmock at {mcp_url}"
 install = "https://opencode.ai/docs"
@@ -81,6 +87,7 @@ install = "https://opencode.ai/docs"
 [[assistant]]
 name = "Copilot"
 command = ["copilot", "-p", "{prompt}", "--allow-tool", "rhythmock"]
+model_args = ["--model", "{model}"]
 setup = "connect it once: in copilot, /mcp add a server named rhythmock, type HTTP, at {mcp_url}"
 install = "https://docs.github.com/copilot/how-tos/copilot-cli"
 
