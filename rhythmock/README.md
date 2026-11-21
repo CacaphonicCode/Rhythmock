@@ -111,6 +111,19 @@ lists the agent calls made while it ran and warns when there were none: an
 agent program that is not connected, or was refused the tools, normally still
 exits 0 (seen with Claude Code 2.1.330).
 
+*Unattended runs* (`rhythmock agent "PROMPT" [-a NAME] [-m MODEL] [-f FILE]...`,
+`autorun.py`): a run folder under `~/rhythmock-runs/` (outside the
+repository, because agent programs read instruction files such as CLAUDE.md
+from their folder and the folders above; the Assistant tab uses
+`~/rhythmock-runs/assistant` for the same reason) with a fresh `workspace/`
+(or `--workspace DIR`), `inputs/` (`-f`), `agent.log`, `server.log`,
+`report.txt` and `report.json`. It starts `rhythmock.server` over HTTP on
+free ports (8765 / 8800 or the next free ones), starts the assistant with a
+preamble that tells it it is unattended and which stages to check, prints one
+line per MCP call from the activity log, and ends with `design_report`. Check
+results are kept in `<design>/checks.json` with a fingerprint of the
+schematic and layout, so the report marks results older than the last edit.
+
 *Approval* ("Ask me before agents change designs"): every agent call to a tool
 that is not in `approvals.READ_ONLY` waits until the owner presses Allow or
 Deny in a box on the page (10 minutes without an answer = Deny); the agent
@@ -323,7 +336,7 @@ Tools (all coordinates in microns):
 | layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_move`, `layout_delete`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
 | history and saving | `undo`, `redo` (shared with the web UI; an agent undoes only its own changes), `design_history`, `design_save`, `design_revert`, `design_save_as` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
-| checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status` |
+| checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status`, `design_report` (one line per stage, from Verilog sim to saving; also `rhythmock report` and the Report button) |
 | simulation | `spice_netlist`, `simulate`, `simulate_logic` (SPICE, on the synthesized gates); `verilog_simulate` (the Verilog itself with a testbench, Icarus Verilog) |
 | monitoring | `activity`, `score` |
 | obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |

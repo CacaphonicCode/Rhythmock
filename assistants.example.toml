@@ -40,12 +40,15 @@
 
 # Claude Code (Anthropic). Tested. The command connects it to rhythmock itself
 # (--mcp-config), so there is nothing to set up; --allowedTools lets it use the
-# rhythmock tools and nothing else without asking.
+# rhythmock tools and nothing else without asking. --setting-sources project,local
+# leaves out your personal ~/.claude settings and CLAUDE.md, so it starts with a
+# clean slate (without it, your own rules and permission defaults apply to the run;
+# it then also writes notes into ~/.claude/projects). Your login still works.
 [[assistant]]
 name = "Claude Code"
 command = ["claude", "-p", "{prompt}",
            "--mcp-config", '{"mcpServers": {"rhythmock": {"type": "http", "url": "{mcp_url}"}}}',
-           "--allowedTools", "mcp__rhythmock"]
+           "--allowedTools", "mcp__rhythmock", "--setting-sources", "project,local"]
 model_args = ["--model", "{model}"]          # e.g. -m opus, -m sonnet, or a full model name
 install = "https://code.claude.com/docs"
 

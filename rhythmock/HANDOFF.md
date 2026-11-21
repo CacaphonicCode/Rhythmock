@@ -16,6 +16,41 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.17.0 (2026-11-21): unattended agent runs and the design report
+
+The owner wants to start rhythmock with an AI and a request in one command,
+let it work to the end without permission questions, watch it if they like,
+and get a summary of where the design stands at the end.
+
+* `design_report` (Session, MCP tool, Check tab's Report button,
+  `rhythmock report`): per design, Verilog / Verilog sim (Icarus) /
+  Schematic / Schematic sim (SPICE) / Layout / DRC / LVS / Layout sim
+  (SPICE) / Saved / Done, each pass, fail, info or not run. DRC and LVS run
+  now; simulations come from `<design>/checks.json`, written by synthesize,
+  verilog_simulate, simulate_logic and simulate with a fingerprint of
+  schematic.json + layout.json (saving does not change it), so older results
+  say "before later changes". `failed` lists the failing stages.
+* `autorun.py` / `rhythmock agent`: see rhythmock/README ("Unattended
+  runs"). Exit code 0 only if the agent exited 0, every design is done and no
+  stage failed; 1 otherwise; 2 setup errors; 130 Ctrl+C.
+* Agents now run outside the repository (`~/rhythmock-runs/...`), also from
+  the Assistant tab: inside it, Claude Code would read the repository's
+  CLAUDE.md (developer notes) as instructions.
+* `model_args` in assistants.toml entries (`-m`).
+* Web UI: the activity list covers the whole workspace (checkbox: only the
+  open design), with the error text.
+* Tests: `tests/test_agent_run.py`: a stand-in agent (Python, no AI) drives
+  the real MCP server through the flow; report states; browser.
+* Real runs (2026-11-21, Claude Code 2.1.330, `-m haiku`, "parametric adder,
+  2+2->3"): both finished in 1-2 min with every stage passing and exit code 0.
+  The first, without `--setting-sources`, followed the owner's personal
+  ~/.claude/CLAUDE.md (suggested git init, wrote a memory note into
+  ~/.claude/projects); so the Claude Code entry now has
+  `--setting-sources project,local` (personal settings and CLAUDE.md left out,
+  login kept; checked). The second run, with it, used only rhythmock's tools.
+  Claude Code still keeps each run's transcript in ~/.claude/projects (useful
+  for studying the agent; `--no-session-persistence` would turn it off).
+
 ## v0.16.0 (2026-11-21): assistant health check, run feedback, owner approval
 
 The owner asked for common providers filled in, a check that they are on the
