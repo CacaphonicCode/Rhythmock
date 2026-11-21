@@ -245,13 +245,10 @@ def _as_list(x) -> list:
 
 
 def find_default_pdk() -> Path:
-    import os
-    env = os.environ.get("RHYTHMOCK_PDK")
-    if env:
-        return Path(env)
-    here = Path(__file__).resolve()
-    for base in (Path.cwd(), *here.parents):
-        cand = base / "pdks" / "freepdk45" / "pdk.toml"
-        if cand.exists():
-            return cand
-    raise PdkError("No PDK given. Pass --pdk <dir or pdk.toml> or set RHYTHMOCK_PDK.")
+    """The default kit: $RHYTHMOCK_PDK (a name in ProcessDesignKit/ or a path), else
+    ProcessDesignKit/freepdk45. Commands on a workspace use kits.for_workspace."""
+    from . import kits
+    try:
+        return kits.resolve(kits.default_name())
+    except kits.KitError as e:
+        raise PdkError(f"{e}. Pass --pdk <kit name, dir or pdk.toml> or set RHYTHMOCK_PDK.") from None

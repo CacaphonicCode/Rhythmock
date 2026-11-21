@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.18.1, 158
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.19.0, 162
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -52,12 +52,13 @@ is summarised in `kit_data/`. What is open:
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
 | `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
 | `REMINDERS.md` | the owner's open items, and the `--nda-ok` deck fix to make before the export |
+| `ProcessDesignKit/` | the kits, one folder each. Only `freepdk45/` (the free kit) is in git; **git ignores every other folder there**, so the real kit goes in its own folder there |
 | `rhythmock/` | the mock environment. Start with `rhythmock/docs/BACKLOG.md` (what is left), `HANDOFF.md` (state, module map), `RESTART_GUIDE.md` (installation) |
 | `VM-PDK-Exporter.py` | runs on the university machine. Summarises the real kit without revealing NDA data, or (`--nda-ok`) exports it after clearance |
 | `test_VM-PDK-Exporter.sh` | regression test for `VM-PDK-Exporter.py` (`bash test_VM-PDK-Exporter.sh`, expect 43 passed) |
 | `VM-PDK-Exporter.md` | guide to `VM-PDK-Exporter.py`, and everything known about the real kit |
 | `kit_data/kit_summary_v10.txt` | latest summary of the real kit, produced on the university machine by v10 |
-| `kit_data/<confidential kit>_pdk.toml.template` | the real kit's configuration, ready to copy into `rhythmock/pdks/private/<confidential kit>/` after clearance; lines marked TODO need values from the real files |
+| `kit_data/<confidential kit>_pdk.toml.template` | the real kit's configuration, ready to copy into `ProcessDesignKit/<confidential kit>/` after clearance; lines marked TODO need values from the real files |
 
 Files travel to and from the university machine with the file-transfer helper, which lives
 in its own repository (cloned next to this one).
@@ -105,7 +106,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (157, about a minute and a half). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (162, about a minute and a half). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
@@ -221,6 +222,22 @@ with three kinds of task. Mistakes exit with code 2 and say what to do;
 `workspace list`, `workspace show`, `snapshot list` (`--json` for scripts)
 show what there is. `--workspace PATH` still works for a workspace folder
 anywhere.
+
+**Kits.** Every folder in `ProcessDesignKit/` is one complete kit (its
+`pdk.toml` and the files it names); `freepdk45` is the free one and the
+default, and git ignores every other folder there. Each workspace uses one kit,
+picked when it is made and remembered:
+
+    pixi run rhythmock pdk list                                  # the kits, and which are ready to use
+    pixi run rhythmock workspace new MyWork --pdk mykit          # this workspace uses ProcessDesignKit/mykit
+    pixi run rhythmock -w MyWork pdk show                        # which kit a workspace uses
+    pixi run rhythmock -w MyWork pdk use freepdk45               # switch, only while it has no designs
+
+Every command on the workspace (and the web UI, and agents) then uses its kit.
+A `--pdk` that names a different kit is refused, because a layout made with
+one kit means nothing in another; copies (`--from`) and `snapshot diverge`
+keep the kit. To add a kit, put it in its own folder there and run
+`pixi run rhythmock --pdk mykit doctor` (`rhythmock/docs/PDK_GUIDE.md`).
 
 **Undo and saving.** Edits (yours and the agent's) are written to the design
 at once and can be undone one by one in the UI (Ctrl+Z), whoever made them;

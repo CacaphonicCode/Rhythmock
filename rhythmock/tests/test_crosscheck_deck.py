@@ -1,6 +1,6 @@
 """Cross-check against an independent rule deck.
 
-pdks/freepdk45/FreePDK45.lydrc was written by other people from the FreePDK45
+ProcessDesignKit/freepdk45/FreePDK45.lydrc was written by other people from the FreePDK45
 design-rule manual and runs in the KLayout application.  Where it has a rule
 that corresponds to a tech-file constraint kind, the same shapes are given to
 both checkers and the verdicts are compared case by case.  The tech-file

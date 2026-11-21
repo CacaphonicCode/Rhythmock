@@ -188,7 +188,7 @@ def test_bulk_extract_needs_well_taps(tmp_path):
     from rhythmock import tasks
     from rhythmock.api import Session
     kit = tmp_path / "kit"
-    shutil.copytree("pdks/freepdk45", kit)
+    shutil.copytree("../ProcessDesignKit/freepdk45", kit)
     cfg = (kit / "pdk.toml").read_text()
     assert 'bulk    = "assume_supply"' in cfg
     (kit / "pdk.toml").write_text(cfg.replace('bulk    = "assume_supply"', 'bulk    = "extract"'))

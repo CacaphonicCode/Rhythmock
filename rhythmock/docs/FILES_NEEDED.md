@@ -159,8 +159,10 @@ find $PDK -maxdepth 2 \( -iname 'README*' -o -iname '*release*note*' -o -iname '
 
 ## Putting it together
 
-Copy `pdks/freepdk45/pdk.toml` into a new folder next to your files, edit the
-paths, then:
+Put the kit in a folder of its own in the top folder's `ProcessDesignKit/` (git
+ignores every folder there except `freepdk45/`), copy
+`ProcessDesignKit/freepdk45/pdk.toml` into it, edit the paths, then (the kit's
+folder name works in place of its path, e.g. `--pdk mykit`):
 
 ```sh
 rhythmock --pdk /path/to/mykit info                       # parses? lists constraint groups

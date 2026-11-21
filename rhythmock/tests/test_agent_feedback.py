@@ -15,7 +15,7 @@ from rhythmock.tools import build_tools, check_arguments, usage
 
 @pytest.fixture()
 def S(tmp_path):
-    s = Session("pdks/freepdk45", tmp_path / "ws")
+    s = Session("../ProcessDesignKit/freepdk45", tmp_path / "ws")
     tasks.setup(s, "t1_connect_two_cells", "d")
     return s
 
@@ -113,7 +113,7 @@ def test_g0_the_inverter_that_passed_wrongly_now_fails_on_its_contacts(tmp_path)
     """The agent's layout (kept in examples/agent_runs/) has two contacts half outside
     metal1. LVS and simulation are fine with that; DRC must not be."""
     import shutil
-    s = Session("pdks/freepdk45", tmp_path / "ws")
+    s = Session("../ProcessDesignKit/freepdk45", tmp_path / "ws")
     tasks.setup(s, "t5_freeform_inverter", "inv")
     shutil.copy("examples/agent_runs/t5_sonnet_layout.json", tmp_path / "ws" / "inv" / "layout.json")
     d = s.run_drc("inv")
@@ -131,7 +131,7 @@ def test_g0_the_inverter_that_passed_wrongly_now_fails_on_its_contacts(tmp_path)
 
 
 def test_g0_a_cut_with_nothing_above_or_below_is_reported(tmp_path):
-    s = Session("pdks/freepdk45", tmp_path / "ws")
+    s = Session("../ProcessDesignKit/freepdk45", tmp_path / "ws")
     s.layout_add_shapes("d", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 0.3, 0.3]},
                               {"type": "rect", "layer": "via1", "bbox": [0.1, 0.1, 0.165, 0.165]},       # no metal2
                               {"type": "rect", "layer": "metal2", "bbox": [1, 0, 1.3, 0.3]},
@@ -158,7 +158,7 @@ def test_g1_g3_g4_rule_deck_rules_via_filter_and_device_notes(S):
 
 
 def test_g7_g8_added_shapes_say_what_they_are_and_status_has_no_null_counts(tmp_path):
-    s = Session("pdks/freepdk45", tmp_path / "ws")
+    s = Session("../ProcessDesignKit/freepdk45", tmp_path / "ws")
     tasks.setup(s, "t5_freeform_inverter", "inv")
     r = s.layout_add_shapes("inv", [{"type": "rect", "layer": "poly", "bbox": [0, 0, 0.05, 0.5]},
                                     {"type": "label", "layer": "metal1", "x": 0, "y": 0, "text": "in"}])
@@ -172,7 +172,7 @@ def test_g7_g8_added_shapes_say_what_they_are_and_status_has_no_null_counts(tmp_
 
 def test_h_obstacle_task_solution_and_what_the_answers_explain(tmp_path):
     import shutil
-    s = Session("pdks/freepdk45", tmp_path / "ws")
+    s = Session("../ProcessDesignKit/freepdk45", tmp_path / "ws")
     tasks.setup(s, "t1b_connect_two_cells_obstacle", "d")
     st = s.design_status("d")
     assert st["schematic"]["supply_nets"] == ["VDD", "VSS"]

@@ -16,6 +16,28 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.19.0 (2026-11-21): ProcessDesignKit/, one kit per workspace
+
+The owner wants a `ProcessDesignKit/` folder in the project where every
+subfolder is one complete kit, only the free kit committed and every other
+folder ignored, and to pick the kit for each piece of work.
+
+* `ProcessDesignKit/freepdk45/` (moved from `rhythmock/pdks/freepdk45` with
+  `git mv`). Top `.gitignore`: `/ProcessDesignKit/*` except `freepdk45/` and
+  `README.md`; `rhythmock/.gitignore` keeps the old `pdks/` and a misplaced
+  `rhythmock/ProcessDesignKit/` ignored. This replaces `rhythmock/pdks/private/`
+  as the place for the confidential kit; `test_kits.py` checks the rules with
+  `git check-ignore`.
+* `kits.py`: `list_kits`, `resolve` (name or path), `label` (what
+  workspace.json records), `for_workspace` (used by cli, server, autorun),
+  `use`, `describe`. `find_default_pdk` is `resolve(default_name())`.
+* CLI: `pdk list | show | use KIT`, `workspace new NAME --pdk KIT`; the kit is
+  shown by `workspace show` / `list`. The web UI shows the kit's name as before;
+  choosing a kit there belongs with backlog B9 (workspaces in the web UI).
+* Verified: 162 tests passed (full suite); kit commands tried by hand against
+  throwaway kit and workspace folders (a kit linked into the folder, a kit
+  without pdk.toml, a mismatching `--pdk`, switching before and after a design).
+
 ## v0.18.1 (2026-11-21): workspaces inside the project folder
 
 The owner asked for workspaces in a subdirectory; v0.18.0 put them in a new

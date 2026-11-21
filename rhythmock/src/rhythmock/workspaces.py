@@ -46,8 +46,7 @@ class WorkspaceError(Exception):
     pass
 
 
-# The Rhythmock folder (rhythmock is installed from it in place, see pixi.toml).
-PROJECT = Path(__file__).resolve().parents[3]
+from .kits import PROJECT  # noqa: E402  (the Rhythmock folder)
 
 INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", ".git")
 
@@ -134,23 +133,32 @@ def list_all() -> list[dict]:
         if d.is_dir() and (d / META).exists():
             w = Workspace(d)
             out.append({"name": d.name, "path": str(d), "designs": w.designs(),
-                        "created": w.meta().get("created"), "agent": w.meta().get("agent")})
+                        "created": w.meta().get("created"), "pdk": w.meta().get("pdk"),
+                        "agent": w.meta().get("agent")})
     return out
 
 
-def create(name: str, copy_from: Path | None = None) -> "Workspace":
-    """A new, empty workspace; or, with copy_from, a copy of another one's current
-    designs and inputs (the other one is not touched)."""
+def create(name: str, copy_from: Path | None = None, pdk: str | None = None) -> "Workspace":
+    """A new, empty workspace that uses the kit `pdk` (a name in ProcessDesignKit/ or a
+    path; default freepdk45); or, with copy_from, a copy of another one's current
+    designs and inputs, with its kit (the other one is not touched)."""
+    from . import kits
     p = root() / check_name(name)
     if p.exists():
         raise WorkspaceError(f'workspace "{name}" already exists ({p})')
     if copy_from is not None:
         src = Workspace(copy_from)
-        return _create_from_files(name, src.path, src, {"workspace": src.name})
+        theirs = src.meta().get("pdk")
+        if pdk and theirs and not kits.same(pdk, theirs):
+            raise WorkspaceError(f'{src.name} uses the kit "{theirs}"; a copy of its designs keeps that kit. '
+                                 f"For another kit, make an empty workspace: rhythmock workspace new {name} --pdk {pdk}")
+        return _create_from_files(name, src.path, src, {"workspace": src.name},
+                                  kit=theirs or (kits.label(kits.resolve(pdk)) if pdk else None))
+    kit = kits.label(kits.resolve(pdk or kits.default_name()))
     p.mkdir(parents=True)
     (p / "inputs").mkdir(exist_ok=True)
     w = Workspace(p)
-    w._put_meta({"name": name, "created": time.strftime("%Y-%m-%d %H:%M:%S")})
+    w._put_meta({"name": name, "created": time.strftime("%Y-%m-%d %H:%M:%S"), "pdk": kit})
     return w
 
 
@@ -234,7 +242,7 @@ class Workspace:
     def show(self) -> dict:
         m = self.meta()
         return {"name": self.name, "path": str(self.path), "created": m.get("created"), "from": m.get("from"),
-                "agent": m.get("agent"), "designs": self.designs(),
+                "pdk": m.get("pdk"), "agent": m.get("agent"), "designs": self.designs(),
                 "inputs": [str(f.relative_to(self.path)) for f in self.inputs()],
                 "snapshots": [{"name": s["name"], "created": s["created"]} for s in self.snapshots()],
                 "runs": [r.name for r in self.runs()]}
@@ -319,7 +327,7 @@ class Workspace:
         return {"deleted": snap["name"]}
 
 
-def _create_from_files(new_name: str, files: Path, origin: Workspace, note: dict) -> Workspace:
+def _create_from_files(new_name: str, files: Path, origin: Workspace, note: dict, kit: str | None = None) -> Workspace:
     p = root() / check_name(new_name)
     if p.exists():
         raise WorkspaceError(f'workspace "{new_name}" already exists ({p})')
@@ -327,8 +335,9 @@ def _create_from_files(new_name: str, files: Path, origin: Workspace, note: dict
     (p / "inputs").mkdir(exist_ok=True)
     w = Workspace(p)
     agent = origin.meta().get("agent")
+    kit = kit or origin.meta().get("pdk")
     w._put_meta({"name": new_name, "created": time.strftime("%Y-%m-%d %H:%M:%S"), "from": note,
-                 **({"agent": agent} if agent else {})})
+                 **({"pdk": kit} if kit else {}), **({"agent": agent} if agent else {})})
     return w
 
 

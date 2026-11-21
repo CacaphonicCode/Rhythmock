@@ -1,7 +1,7 @@
 """Command line front end.
 
     rhythmock flow examples/counter4.v --top counter4      # full automatic flow
-    rhythmock info                                          # PDK summary
+    rhythmock info                                          # summary of the workspace's kit
     rhythmock drc  <design>      rhythmock lvs <design>      rhythmock status <design>
     rhythmock constrain <design> keepout --x 2 3 --y 0 5 [--layers metal2 metal3]
     rhythmock import netlist.cdl --design d [--top T]       # existing schematic netlist instead of Verilog
@@ -12,7 +12,9 @@
     rhythmock score d                                       # result and number of tool calls of an agent run
     rhythmock ui [--port 8800]                              # web UI to watch / edit the workspace
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
-    rhythmock workspace new NAME [--from OTHER]  |  workspace list  |  workspace show [NAME]  |  workspace delete NAME --yes
+    rhythmock pdk list                                      # the kits: folders in ProcessDesignKit/
+    rhythmock -w NAME pdk show | pdk use KIT                # a workspace's kit (use: only while it has no designs)
+    rhythmock workspace new NAME [--pdk KIT] [--from OTHER]  |  workspace list  |  workspace show [NAME]  |  workspace delete NAME --yes
     rhythmock -w NAME <command>                             # work in a named workspace (= workspace load NAME <command>)
     rhythmock -w NAME inputs add ref.v                      # files for the agent (or copy them into <workspace>/inputs/)
     rhythmock -w NAME snapshot new|list|restore|diverge|delete ...   # copies of the workspace to go back to
@@ -35,7 +37,6 @@ import json
 import sys
 
 from .api import ApiError, Session, load_constraint_file
-from .pdk import find_default_pdk
 
 
 GUIDE = """\
@@ -103,13 +104,46 @@ def _attached(path) -> str | None:
     return f"an MCP server (process {info.get('pid')}, started {info.get('started')})"
 
 
+def _pdk_command(a, W, show, chosen):
+    from pathlib import Path
+    from . import kits as K
+    out = (lambda x, text: show(x) if a.json else print(text))
+    if a.action == "list":
+        ks = K.list_kits()
+        mine = K.describe(a.workspace)["path"] if chosen else None
+        lines = [f"kits in {K.kits_dir()}:"]
+        for k in ks:
+            state = k["title"] if k["ready"] else f"not ready: {k['problem']}"
+            tags = [t for t, on in (("default", k["default"]), ("this workspace", k["path"] == mine)) if on]
+            lines.append(f"  {k['name']:<20} {state}" + (f"  ({', '.join(tags)})" if tags else ""))
+        if not ks:
+            lines.append("  none: each kit is one folder there with a pdk.toml (docs/PDK_GUIDE.md)")
+        out(ks, "\n".join(lines))
+        return 0
+    if not (Path(a.workspace) / W.META).exists() and not chosen:
+        raise K.KitError("which workspace? rhythmock -w NAME pdk " + a.action)
+    if a.action == "use":
+        if not a.kit:
+            raise K.KitError("which kit? rhythmock -w NAME pdk use KIT (rhythmock pdk list shows them)")
+        who = _attached(Path(a.workspace))
+        if who:
+            raise W.WorkspaceError(f"{who} is working on this workspace with its current kit; stop it first")
+        r = K.use(a.workspace, a.kit)
+        out(r, f"workspace {r['workspace']} now uses the kit {r['pdk']}" + (f" (was {r['was']})" if r["was"] else ""))
+        return 0
+    d = K.describe(a.workspace)                                                    # show
+    out(d, f"workspace {d['workspace']} uses the kit {d['pdk']}" + (f" ({d['title']})" if d["title"] else "")
+        + f"\n  folder: {d['path']}\n  {d['how']}")
+    return 0
+
+
 def _workspace_command(a, W, show):
     from pathlib import Path
     out = (lambda x, text: show(x) if getattr(a, "json", False) else print(text))
     if a.cmd == "workspace":
         if a.action == "list":
             ws = W.list_all()
-            lines = [f"{w['name']:<28} {len(w['designs'])} design(s)"
+            lines = [f"{w['name']:<28} {len(w['designs'])} design(s), kit {w.get('pdk') or '(not recorded yet)'}"
                      + (f", agent {w['agent']['assistant']}" if w.get("agent") else "") for w in ws]
             out(ws, "\n".join(lines) if ws else f"no named workspaces yet in {W.root()} "
                                                  "(make one: rhythmock workspace new NAME)")
@@ -117,8 +151,9 @@ def _workspace_command(a, W, show):
         if a.action == "new":
             if not a.name:
                 raise W.WorkspaceError("give the new workspace a name: rhythmock workspace new NAME")
-            w = W.create(a.name, W.find(a.copy_from) if a.copy_from else None)
+            w = W.create(a.name, W.find(a.copy_from) if a.copy_from else None, pdk=a.kit or a.pdk)
             out(w.show(), f"workspace {w.name}: {w.path}" + (f" (a copy of {a.copy_from})" if a.copy_from else "")
+                + f"\n  kit: {w.meta().get('pdk')}"
                 + f"\n  put files for the agent in {w.inputs_dir}"
                 + f"\n  use it with: rhythmock -w {w.name} <command>")
             return 0
@@ -140,6 +175,7 @@ def _workspace_command(a, W, show):
             lines.append(f"  made from : workspace {f.get('workspace')}"
                          + (f", snapshot \"{f['snapshot']}\"" if f.get("snapshot") else ""))
         ag = i.get("agent")
+        lines.append("  kit       : " + (i.get("pdk") or "not recorded yet (the default is used, then recorded)"))
         lines.append("  agent     : " + (f"{ag['assistant']}" + (f" (model {ag['model']})" if ag.get("model") else "")
                                          if ag else "none declared (rhythmock agent init ...)"))
         lines.append("  designs   : " + (", ".join(i["designs"]) or "none"))
@@ -226,7 +262,8 @@ def main(argv: list[str] | None = None):
         return client_main(argv)
     ap = argparse.ArgumentParser(prog="rhythmock", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--pdk")
+    ap.add_argument("--pdk", help="kit: a folder name in ProcessDesignKit/ (rhythmock pdk list) or a path; "
+                                   "default: the workspace's kit")
     ap.add_argument("-w", dest="ws_name", metavar="NAME",
                     help="a named workspace (rhythmock workspace list); default $RHYTHMOCK_WORKSPACE")
     ap.add_argument("--workspace", help="a workspace folder by path (default ./workspace)")
@@ -243,8 +280,14 @@ def main(argv: list[str] | None = None):
     wsp.add_argument("action", choices=["new", "list", "show", "delete"])
     wsp.add_argument("name", nargs="?", help="new/delete: the workspace; show: default the chosen one")
     wsp.add_argument("--from", dest="copy_from", help="new: start as a copy of this workspace's current state")
+    wsp.add_argument("--pdk", dest="kit", help="new: the kit it uses (rhythmock pdk list; default freepdk45)")
     wsp.add_argument("--yes", action="store_true", help="delete: really delete it, with its runs and snapshots")
     wsp.add_argument("--json", action="store_true")
+    kp = sub.add_parser("pdk", help="kits (folders in ProcessDesignKit/): list | show | use KIT "
+                                    "(a workspace's kit; use only while it has no designs)")
+    kp.add_argument("action", choices=["list", "show", "use"])
+    kp.add_argument("kit", nargs="?", help="use: the kit's folder name in ProcessDesignKit/, or a path")
+    kp.add_argument("--json", action="store_true")
     inp = sub.add_parser("inputs", help="files for the agent (Verilog, testbenches): add FILE... | list")
     inp.add_argument("action", choices=["add", "list"])
     inp.add_argument("files", nargs="*")
@@ -352,12 +395,15 @@ def main(argv: list[str] | None = None):
 
     from . import workspaces as W
     from . import autorun as R
+    from . import kits as K
     import os
     chosen = bool(a.ws_name or a.workspace or os.environ.get("RHYTHMOCK_WORKSPACE"))
     try:
         a.workspace = W.choose(a.ws_name, a.workspace)
         if a.cmd in ("workspace", "inputs", "snapshot"):
             return _workspace_command(a, W, show)
+        if a.cmd == "pdk":
+            return _pdk_command(a, W, show, chosen)
         if a.cmd == "report":
             return _report(a, W)
         if a.cmd == "agent":
@@ -376,13 +422,17 @@ def main(argv: list[str] | None = None):
                             model=a.model, files=a.file, pdk=a.pdk, assistants_path=a.assistants,
                             ui_port=a.ui_port, mcp_port=a.mcp_port, timeout_s=a.timeout, verbose=a.verbose,
                             keep_open=a.keep_open, snapshot=not a.no_snapshot)
-    except (W.WorkspaceError, R.RunError, R.A.AssistantError, OSError) as e:
+    except (W.WorkspaceError, K.KitError, R.RunError, R.A.AssistantError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
     if a.cmd in ("doctor", "via-cells"):                 # look at the kit only; must work when it does not load
         from . import doctor
-        kit = a.pdk or find_default_pdk()
+        try:
+            kit = K.resolve(a.pdk, need_config=False) if a.pdk else K.for_workspace(None, a.workspace)
+        except K.KitError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
         if a.cmd == "via-cells":
             show(doctor.via_cells(kit, a.out))
             return 0
@@ -392,7 +442,7 @@ def main(argv: list[str] | None = None):
 
     try:
         preset = load_constraint_file(a.constraints) if getattr(a, "constraints", None) else None
-        S = Session(a.pdk or find_default_pdk(), a.workspace, preset)
+        S = Session(K.for_workspace(a.pdk, a.workspace), a.workspace, preset)
         if a.cmd == "info":
             show(S.pdk_info())
         elif a.cmd == "compare":
@@ -523,7 +573,7 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "constrain":
             layers = "all" if a.layers in (["all"], []) else a.layers
             show(S.constraint_add(a.design, a.kind, [a.x[0], a.y[0], a.x[1], a.y[1]], layers, a.mode, a.note))
-    except ApiError as e:
+    except (ApiError, K.KitError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     return 0

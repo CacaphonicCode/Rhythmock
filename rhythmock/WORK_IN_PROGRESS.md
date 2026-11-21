@@ -6,10 +6,10 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-21, v0.18.1)
+## Status: nothing is half-finished (2026-11-21, v0.19.0)
 
-The last goal (workspaces inside the project folder, not the home folder) is
-done; see `HANDOFF.md` ("v0.18.1").
+The last goal (a ProcessDesignKit folder of kits, one chosen per workspace) is
+done; see `HANDOFF.md` ("v0.19.0").
 
 **What to do next is in `docs/BACKLOG.md`.** Write the goal and plan here
 (template below) and commit before starting.

@@ -249,9 +249,14 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     missing = [f for f in files if not Path(f).expanduser().is_file()]
     if missing:
         raise RunError(f"file(s) not found: {', '.join(missing)}")
+    from . import kits
     if ws is None:
-        ws = W.create(run_name)
+        ws = W.create(run_name, pdk=pdk)
         _declare(ws, a, model, apath)
+    try:
+        kits.for_workspace(pdk, ws.path)               # a --pdk that is not the workspace's kit stops here
+    except kits.KitError as e:
+        raise RunError(str(e)) from None
     ws.path.mkdir(parents=True, exist_ok=True)
     ws.add_inputs(files)
     snap = None
@@ -374,9 +379,9 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         agent_lines.append(line)
         log.event(time.time(), "agent", line)
     from .api import Session
-    from .pdk import find_default_pdk
+    from .kits import for_workspace
     try:
-        rep = Session(pdk or find_default_pdk(), ws.path).design_summary()
+        rep = Session(for_workspace(pdk, ws.path), ws.path).design_summary()
     except Exception as e:                                       # the summary must not hide the run's outcome
         rep = {"designs": [], "all_done": False, "failed": ["summary"],
                "text": f"(the summary failed: {type(e).__name__}: {e})"}
