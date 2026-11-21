@@ -35,11 +35,12 @@ Who can do an item:
    goes there, or the owner's rule "whatever MCP can do, the GUI can do" breaks.
 5. A rule is either checked or listed under `unsupported_rules`. Never ignore
    one silently.
-6. **Private kit:** it lives in `pdks/private/` (git-ignored). Nothing from it
+6. **Private kit:** it lives in its own folder in the top folder's `ProcessDesignKit/`
+   (git ignores every folder there but `freepdk45/`). Nothing from it
    goes into git, tests, documents, commit messages or off the machine: no
    file, no value, no layer or cell name. Tests use `tests/data/minipdk`
    (invented numbers) and FreePDK45. Rule decks in Calibre/PVS/Assura
-   languages are not parsed. Files under `pdks/freepdk45/` stay unmodified.
+   languages are not parsed. Files under `ProcessDesignKit/freepdk45/` stay unmodified.
 
 ---
 
@@ -53,14 +54,16 @@ constraint kinds and sections it has). `rhythmock doctor` checks a kit and
 names the fix for each problem.
 
 **Steps.**
-1. `mkdir -p pdks/private/<kit>`; start from the `pdk.toml` template in the
-   top folder's `kit_data/` (or copy `pdks/freepdk45/pdk.toml`); set
+1. `mkdir -p ../ProcessDesignKit/<kit>` (the top folder's `ProcessDesignKit/`,
+   which git ignores; not one inside `rhythmock/`); start from the `pdk.toml`
+   template in the top folder's `kit_data/` (or copy
+   `../ProcessDesignKit/freepdk45/pdk.toml`); set
    every path and name. `docs/PDK_GUIDE.md` explains each key,
    `docs/FILES_NEEDED.md` says which files are needed and where they usually are.
-2. `rhythmock --pdk pdks/private/<kit> doctor`. Fix every `FAIL` it prints,
+2. `rhythmock --pdk <kit> doctor`. Fix every `FAIL` it prints,
    re-run, repeat. Then read the `WARN` lines and decide for each (A2, A4, A5,
    A6, A7 cover them).
-3. `rhythmock --pdk pdks/private/<kit> --workspace ws flow examples/mux2.v --top mux2`,
+3. `rhythmock --pdk <kit> --workspace ws flow examples/mux2.v --top mux2`,
    then the same with `examples/counter4.v --top counter4`.
 
 **Done when** doctor prints `0 FAIL` and both flows print `DRC : clean` and
@@ -84,7 +87,7 @@ names the fix for each problem.
 (`tests/test_doctor_compare.py`). The SKILL script that prepares the export
 has not been run in Virtuoso.
 
-**Steps.** `rhythmock --pdk pdks/private/<kit> via-cells --out via_export/` and
+**Steps.** `rhythmock --pdk <kit> via-cells --out via_export/` and
 follow the `README_via_cells.md` it writes (owner: run the SKILL script or
 place the vias by hand, Stream Out, bring the GDS back; then add it to
 `[files] gds`).
@@ -120,7 +123,7 @@ manufacturing grid, a notch, and a too-small metal island. For each layout:
 
 **Steps.**
 
-    rhythmock --pdk pdks/private/<kit> --workspace ws compare --gds ref1.gds --calibre ref1.drc.results \
+    rhythmock --pdk <kit> --workspace ws compare --gds ref1.gds --calibre ref1.drc.results \
              --netlist ref1.cdl --lvs-report ref1.lvs.report --out ref1_compare.md
 
 Read `ref1_compare.md`. It has three tables and tells you what each means:
@@ -131,7 +134,7 @@ row in the last two decide and act:
   `drc._check_rule`, add a synthetic test (A4 describes how);
 * it is one of `rhythmock_unsupported_rules`: implement that kind (A4);
 * the rule exists only in the sign-off deck: write it down in a notes file
-  **inside `pdks/private/<kit>/`** (rule names are kit data), and consider a
+  **inside `ProcessDesignKit/<kit>/`** (rule names are kit data), and consider a
   KLayout deck rule for it (`[[drc.decks]]`, `docs/PDK_GUIDE.md`);
 * same defect, counted or placed differently: raise `--tolerance`, note it.
 
@@ -357,13 +360,16 @@ the two agents apart (rhythmock sees only "an agent"); not started.
 
 ### B9. Workspaces in the web UI; richer run logs — ANY
 
-**State (v0.18.0).** Named workspaces, snapshots and agent runs are command
+**State (v0.19.0).** Named workspaces, snapshots and agent runs are command
 line only (`workspaces.py`, `autorun.py`); the web UI shows one workspace and
 does not list its snapshots or runs. A run's full log (`report.txt`) holds
 what rhythmock sees: the request, the agent program's printed output and
 every MCP call; the program's own reasoning and its non-rhythmock steps are
-not in it. **Steps.** (1) A Workspace tab: snapshots (make, restore,
-diverge) and runs (summary, full log), reading the same files. (2) Per
+not in it. Kits (v0.19.0) are picked per workspace on the command line
+(`pdk list | show | use`); the web UI only shows the kit's name. **Steps.**
+(1) A Workspace tab: snapshots (make, restore, diverge), runs (summary, full
+log) and the kit (a choice while the workspace has no designs), reading the
+same files. (2) Per
 assistant entry, an optional `log_args` (Claude Code: `--output-format
 stream-json --verbose`) whose JSON lines the run turns into readable lines.
 **Done when** a test drives both through the browser / a stand-in agent.

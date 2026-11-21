@@ -116,13 +116,23 @@ exits 0 (seen with Claude Code 2.1.330).
 instruction files such as CLAUDE.md from their folder and the folders above,
 so `agent_folder` starts them from a temporary folder below such files. `-w NAME` (= `workspace load NAME`, or `RHYTHMOCK_WORKSPACE`)
 chooses one for every command and for `rhythmock-mcp`; `--workspace PATH` is
-unchanged. A workspace holds `workspace.json` (name, declared agent),
+unchanged. A workspace holds `workspace.json` (name, kit, declared agent),
 `inputs/`, one folder per design, `runs/`, `snapshots/`, `activity.jsonl`
 and `approvals/`; designs may not take those names. A snapshot copies the
 designs and inputs into `snapshots/<name>/files/`; restore snapshots the
 current state first, and is refused while an MCP server is attached
 (`agent_server.json`) unless `--force`. Diverge makes a new workspace from a
 snapshot, `workspace new X --from Y` from another workspace's current state.
+
+*Kits* (`kits.py`): every folder in the top folder's `ProcessDesignKit/` is one
+kit, named by its folder (`RHYTHMOCK_KITS` moves it); git keeps only
+`freepdk45/`. `--pdk` takes a name there or a path. A named workspace records
+its kit in `workspace.json` (`workspace new X --pdk KIT`; default
+`$RHYTHMOCK_PDK`, else freepdk45; copies and diverges keep it; workspaces from
+before v0.19.0 adopt the kit they are first opened with). `kits.for_workspace`
+is how every command, the MCP server and `agent prompt` pick the kit, and it
+refuses a `--pdk` naming another one. `pdk list | show | use KIT` (`use` only
+while the workspace has no designs and no server is attached).
 
 *Unattended runs* (`rhythmock [-w NAME] agent prompt "PROMPT" [-a NAME]
 [-m MODEL] [-f FILE]...`, `autorun.py`): `agent init` declares the
@@ -310,7 +320,7 @@ are saved to `--out-dir`.)
 ## MCP server
 
     rhythmock-mcp --transport streamable-http --port 8765               # HTTP: what `pixi run ui` runs
-    rhythmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio: started by the agent's program
+    rhythmock-mcp --pdk freepdk45 --workspace workspace            # stdio: started by the agent's program
 
 Both also serve the web UI (port 8800). **The usual way** is HTTP: you start
 rhythmock (`pixi run ui`), the web UI and the MCP server run in that one
@@ -335,7 +345,7 @@ not read `~/.bashrc`, so a bare `pixi` may not be found.
 With an environment made by hand, the command is the environment's
 `rhythmock-mcp` instead:
 
-    claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk /abs/path/pdks/freepdk45 --workspace /abs/path/workspace
+    claude mcp add rhythmock -- /abs/path/.venv/bin/rhythmock-mcp --pdk /abs/path/ProcessDesignKit/freepdk45 --workspace /abs/path/workspace
 
 Options for agent experiments:
 
@@ -389,9 +399,9 @@ for full-custom work.
 
 ## Using your own kit
 
-    rhythmock --pdk pdks/private/mykit doctor                 # what is missing or unsupported, and what to do
-    rhythmock --pdk pdks/private/mykit via-cells --out dir    # script and steps to export custom vias from Virtuoso
-    rhythmock --pdk pdks/private/mykit --workspace ws compare --gds ref.gds --calibre ref.drc.results
+    rhythmock --pdk mykit doctor                 # what is missing or unsupported, and what to do
+    rhythmock --pdk mykit via-cells --out dir    # script and steps to export custom vias from Virtuoso
+    rhythmock --pdk mykit --workspace ws compare --gds ref.gds --calibre ref.drc.results
 
 `doctor` checks a kit configuration (`pdk.toml`, see `docs/PDK_GUIDE.md`) and
 prints a fix for every problem. `compare` takes a reference layout and
@@ -423,7 +433,7 @@ been compared against a real Virtuoso or sign-off run, and sign-off decks
 ## Layout of this repository
 
     src/rhythmock/      the package (see HANDOFF.md for a module map)
-    pdks/freepdk45/    bundled PDK + pdk.toml + licences
+    ProcessDesignKit/freepdk45/    bundled PDK + pdk.toml + licences
     examples/          Verilog examples, constraint file
     tasks/             graded starting points for agent experiments
     tests/             pytest suite, miniature test PDK

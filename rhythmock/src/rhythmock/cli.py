@@ -1,7 +1,7 @@
 """Command line front end.
 
     rhythmock flow examples/counter4.v --top counter4      # full automatic flow
-    rhythmock info                                          # PDK summary
+    rhythmock info                                          # summary of the workspace's kit
     rhythmock drc  <design>      rhythmock lvs <design>      rhythmock status <design>
     rhythmock constrain <design> keepout --x 2 3 --y 0 5 [--layers metal2 metal3]
     rhythmock import netlist.cdl --design d [--top T]       # existing schematic netlist instead of Verilog
@@ -12,7 +12,9 @@
     rhythmock score d                                       # result and number of tool calls of an agent run
     rhythmock ui [--port 8800]                              # web UI to watch / edit the workspace
     rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
-    rhythmock workspace new NAME [--from OTHER]  |  workspace list  |  workspace show [NAME]  |  workspace delete NAME --yes
+    rhythmock pdk list                                      # the kits: folders in ProcessDesignKit/
+    rhythmock -w NAME pdk show | pdk use KIT                # a workspace's kit (use: only while it has no designs)
+    rhythmock workspace new NAME [--pdk KIT] [--from OTHER]  |  workspace list  |  workspace show [NAME]  |  workspace delete NAME --yes
     rhythmock -w NAME <command>                             # work in a named workspace (= workspace load NAME <command>)
     rhythmock -w NAME inputs add ref.v                      # files for the agent (or copy them into <workspace>/inputs/)
     rhythmock -w NAME snapshot new|list|restore|diverge|delete ...   # copies of the workspace to go back to

@@ -306,6 +306,17 @@ you can always undo one. `rhythmock/examples/agent_batch.sh` is an example
 script: two AI models on the same design, one from a Verilog file, and one
 that only does the wiring of a design that is already placed.
 
+**How do I choose which kit a piece of work uses?** A kit (the "process design
+kit": the rules, layers and ready-made cells of one chip factory's process) is
+one folder in `ProcessDesignKit/`. `freepdk45` is the free practice kit that
+comes with the project; the real kit goes in a folder of its own there, which
+git never uploads (it ignores every folder there except `freepdk45`). See the
+kits with `pixi run rhythmock pdk list`, and pick one when you make a
+workspace: `pixi run rhythmock workspace new MyWork --pdk mykit`. The
+workspace remembers it, so every later command, the web page and the AI all
+use that kit. You can switch with `pdk use` only while the workspace is still
+empty; a design drawn with one kit would make no sense in another.
+
 **Can I let the AI run to the end without permission questions?** That is
 how it is set up: the entries in `assistants.toml` let each AI program use
 rhythmock's tools without asking, and rhythmock itself only asks if you tick

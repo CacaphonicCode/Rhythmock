@@ -57,7 +57,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    university machine. Until the owner says they have clearance, nothing from
    it leaves that machine except the normal output of `VM-PDK-Exporter.py`
    (structure only: no values, no names).
-2. **After clearance, kit files exist only in `rhythmock/pdks/private/`** on
+2. **After clearance, kit files exist only in `ProcessDesignKit/` (every folder there but `freepdk45/`)** on
    the owner's PC. That folder is git-ignored. Nothing from the kit goes
    into: git commits, commit messages, tests, documents inside `rhythmock/`,
    your chat answers, web searches, or any online service. That
@@ -67,7 +67,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
      `FILES_TO_COLLECT.md`, `kit_data/`) may name the kit and its file paths,
      because the owner already shared those; they may not contain values.
    * Notes about the real kit that need names or values go into a file
-     inside `rhythmock/pdks/private/<kit>/` (for example `NOTES.md`).
+     inside `ProcessDesignKit/<kit>/` (for example `NOTES.md`).
 3. **Never ask the owner to upload or paste kit files into a chat.** If you
    are running as an online chat and the task needs the real files, say that
    this part has to be done by a model running on the owner's PC, and
@@ -84,7 +84,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    outside the kit folders and the owner's own home. Keep every `find`
    limited to the kit folders (`FILES_TO_COLLECT.md` shows the pattern).
 7. **Third-party files stay unmodified:** everything under
-   `rhythmock/pdks/freepdk45/` (licences in its `licenses/` folder and in
+   `ProcessDesignKit/freepdk45/` (licences in its `licenses/` folder and in
    `rhythmock/THIRD_PARTY.md`). The project's own files are Licensed under the GNU GPL, version 3 or later (`LICENSE`).
    A file that may be copied or run away from the repository (a standalone
    script, anything sent to the VM) starts with the three-line licence
@@ -100,7 +100,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    repository; its history was merged in and is all still there. Because
    commits now reach GitHub, the confidentiality rules in section 2 apply to
    every commit: kit files and values never go in (the `.gitignore` files
-   exclude `rhythmock/pdks/private/`, `VM-PDK-export*/`, `kit_manual/` and
+   exclude `ProcessDesignKit/` (every folder there but `freepdk45/`), `VM-PDK-export*/`, `kit_manual/` and
    `via_export/`).
 9. **Write the goal down before you start.** Before any piece of work longer
    than a few minutes, put the goal, the reason and the plan at the top of
@@ -257,7 +257,7 @@ The project is the GitHub repository `CacaphonicCode/Rhythmock-public`
     git status                     # read the list: nothing from a private kit or a VM export
     git push
 
-The `.gitignore` files keep `rhythmock/pdks/private/`, `VM-PDK-export*/`,
+The `.gitignore` files keep `ProcessDesignKit/` (every folder there but `freepdk45/`), `VM-PDK-export*/`,
 `kit_manual/` and `via_export/` out of git; never override them (`git add -f`).
 Larger or experimental work goes on a branch first and is merged into
 `master` when its tests pass.
@@ -371,7 +371,7 @@ Each of these has happened in this project or nearly happened.
 |---|---|
 | "I have NDA clearance" | Confirm that kit files will only ever be on their PC. Then `REMINDERS.md`: apply the written-out deck fix to `VM-PDK-Exporter.py`, test it, give them the commands from `VM-PDK-Exporter.md`. If the script fails on the VM, `FILES_TO_COLLECT.md` is the manual route. |
 | "the script failed" / pastes an error from the VM | Mind the VM's shell and Python version. Fix the script for that, test with `bash test_VM-PDK-Exporter.sh`, or switch to `FILES_TO_COLLECT.md`. Do not ask for more than the error text. |
-| "I have the kit files on my PC" | You must be running on that PC. `rhythmock/docs/BACKLOG.md` part A, starting with `rhythmock --pdk pdks/private/<kit> doctor`. |
+| "I have the kit files on my PC" | You must be running on that PC. `rhythmock/docs/BACKLOG.md` part A, starting with `rhythmock --pdk <kit> doctor`. |
 | "here are Calibre results" | Backlog A3: `rhythmock compare`. The parser has never seen a real file; expect to fix it, and add the offending lines to the tests with names and numbers replaced. |
 | "which file do I need / where is it" | `FILES_TO_COLLECT.md`. If the answer is not there, add it there. |
 | "I don't understand" | Explain in plain words, add the term to `OWNER_GUIDE.md`, and check whether the document that confused them needs rewriting. |

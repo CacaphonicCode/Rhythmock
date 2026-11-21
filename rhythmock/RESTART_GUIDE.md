@@ -27,7 +27,7 @@ to make rhythmock accurate for that kit, locally.
 ## 2. Rules, including those for private kit files
 
 `../FOR_FUTURE_MODELS.md`, section 2 (confidential kit) and section 5 (how to
-work). In short: private kits live in `pdks/private/<name>/` (git-ignored) and
+work). In short: private kits live in `ProcessDesignKit/<name>/` (git-ignored) and
 nothing from them goes into code, tests, documents, commits or off the
 machine; tests for new rule kinds use the invented kit `tests/data/minipdk/`.
 
@@ -105,7 +105,7 @@ pip install -e ".[dev]" && pytest
 
 Keep the repository in the Linux file system (`~/...`), not under `/mnt/c`,
 which is slow and loses file permissions. Kit files on the Windows side are
-reachable at `/mnt/c/...`; copy them into `pdks/private/<name>/`. The web UI
+reachable at `/mnt/c/...`; copy them into `ProcessDesignKit/<name>/`. The web UI
 on `127.0.0.1:8800` inside WSL opens from a Windows browser at the same
 address.
 
@@ -177,7 +177,7 @@ claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --work
 With an environment made by hand, from `rhythmock/` (use absolute paths):
 
 ```sh
-claude mcp add rhythmock -- "$PWD/.venv/bin/rhythmock-mcp" --pdk "$PWD/pdks/freepdk45" --workspace "$PWD/workspace"
+claude mcp add rhythmock -- "$PWD/.venv/bin/rhythmock-mcp" --pdk "$PWD/ProcessDesignKit/freepdk45" --workspace "$PWD/workspace"
 ```
 
 On native Windows the command is `.venv\Scripts\rhythmock-mcp.exe`. Other MCP
@@ -205,10 +205,10 @@ started by `pixi run ui` (HTTP) or by an agent's program (stdio).
 | `docs/PDK_GUIDE.md` | how a kit is described in `pdk.toml` |
 | `docs/LIMITATIONS.md` | exact semantics of every check, known gaps |
 | `docs/AGENT_GUIDE.md` | instructions for the test-subject agent |
-| `pdks/freepdk45/pdk.toml` | commented reference configuration |
+| `ProcessDesignKit/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State (v0.18.1)
+## 6. State (v0.19.0)
 
 What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
 whole flow (Verilog or netlist in, placed and routed layout out, DRC against

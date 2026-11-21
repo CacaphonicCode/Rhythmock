@@ -1,8 +1,12 @@
 # Using your own PDK
 
-A PDK is a directory with a `pdk.toml`. Point the tools at it with
-`--pdk <dir>` or the `RHYTHMOCK_PDK` environment variable. Start by copying
-`pdks/freepdk45/pdk.toml` and editing it; the comments in that file describe
+A PDK is a directory with a `pdk.toml`, normally one folder in the top
+folder's `ProcessDesignKit/` (git ignores every folder there except
+`freepdk45/`). Point the tools at it by its folder name (`--pdk mykit`), a path
+(`--pdk <dir>`), or the `RHYTHMOCK_PDK` environment variable (the default for
+new workspaces); a named workspace remembers its kit (`workspace new NAME
+--pdk mykit`, `pdk list | show | use`). Start by copying
+`ProcessDesignKit/freepdk45/pdk.toml` and editing it; the comments in that file describe
 every key.
 
 ## Files
