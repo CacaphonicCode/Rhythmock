@@ -19,7 +19,7 @@ Verilog testbench.
 1. [x] `synthesize(..., parameters={NAME: value})` (Yosys `hierarchy
        -chparam`); the design's Verilog is kept as `<design>/source.v`; a
        "parameters" box under New design; test.
-2. [ ] Icarus Verilog 13 through pixi (not on Apple-silicon Macs, like
+2. [x] Icarus Verilog 13 through pixi (not on Apple-silicon Macs, like
        ngspice); tool `verilog_simulate` (testbench + optionally the design's
        Verilog; output, $finish, VCD); a section in the Simulate tab; tests.
 3. [ ] Docs (README, rhythmock/README, AGENT_GUIDE, THIRD_PARTY, HANDOFF

@@ -504,6 +504,35 @@ class Session:
             out["parameters"] = dict(parameters)
         return out
 
+    def verilog_simulate(self, design: str | None = None, testbench_source: str | None = None,
+                         testbench_path: str | None = None, include_design: bool = True,
+                         extra_paths: list[str] | None = None, top: str | None = None,
+                         parameters: dict | None = None, timeout_s: float = 60.0) -> dict:
+        from .verilog_sim import VerilogSimError, simulate
+        files = []
+        if design and include_design:
+            src = self.ws / design / "source.v"
+            if not src.exists():
+                raise ApiError(f"design '{design}' has no Verilog kept with it (it is saved when the design is "
+                               "synthesized from Verilog); pass the files instead, or include_design=false")
+            files.append(src)
+        work = self._dir(design) / "sim" if design else self.ws / "_verilog_sim"
+        work.mkdir(parents=True, exist_ok=True)
+        if testbench_source:
+            (work / "testbench.v").write_text(testbench_source, encoding="utf-8")
+            files.append(work / "testbench.v")
+        for p in ([testbench_path] if testbench_path else []) + list(extra_paths or []):
+            f = Path(p).expanduser().resolve()
+            if not f.is_file():
+                raise ApiError(f"file not found: {p}")
+            files.append(f)
+        if not files:
+            raise ApiError("nothing to simulate: give testbench_source, testbench_path or a design with Verilog")
+        try:
+            return simulate(files, work, top, parameters, float(timeout_s))
+        except VerilogSimError as e:
+            raise ApiError(str(e)) from e
+
     def _adopt_schematic(self, design: str, sch: Schematic, reset_layout: bool):
         sch.name = design
         self._sch[design] = sch

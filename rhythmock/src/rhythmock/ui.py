@@ -367,6 +367,13 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row"><button id="btran" onclick="tranSim()">Transient</button> for <input id="simstop" size="4" value="10"> ns, inputs:</div>
  <textarea id="siminputs" rows="3" placeholder='{"a": {"clock": {"period_ns": 2}}, "b": 1}   (0/1, {"volts":..}, {"clock":..}, {"bits":"0110","period_ns":1}, {"pwl":[[t,v],..]})'></textarea>
  <div id="simout"></div>
+ <h3>Verilog testbench (Icarus Verilog)</h3>
+ <div class="muted">Runs the Verilog itself, as written, with a testbench that prints with $display and ends with $finish.
+  (The SPICE runs above simulate the synthesized gates.)</div>
+ <textarea id="vtb" rows="7" placeholder="module tb;&#10;  reg a, b; wire y;&#10;  mydesign dut(.a(a), .b(b), .y(y));&#10;  initial begin a = 0; b = 1; #1 $display(&quot;y = %b&quot;, y); $finish; end&#10;endmodule"></textarea>
+ <div class="row"><label><input type="checkbox" id="vincl" checked> together with this design's Verilog</label>
+  top <input id="vtop" size="8" placeholder="(auto)"><button id="bvsim" onclick="verilogSim()">Run testbench</button></div>
+ <div id="vout"></div>
  </div>
 
  <div class="pane" id="pane-history">
@@ -659,6 +666,14 @@ async function runLvs(){const r=await call('run_lvs',{level:$('lvslevel').value}
   showOut(`<span class="pill ${r.match?'ok':'bad'}">${r.match?'match':'mismatch'}</span> ${esc(r.level||'')} level, ${r.n_errors!=null?r.n_errors:(r.errors||[]).length} error(s)`+
     (r.layout_devices?`<br>devices: layout ${esc(JSON.stringify(r.layout_devices))}, schematic ${esc(JSON.stringify(r.schematic_devices))}`:'')+
     (r.errors||[]).slice(0,12).map(e=>'<br>'+esc(JSON.stringify(e))).join(''))}
+async function verilogSim(){const a={include_design:$('vincl').checked};
+  if($('vtb').value.trim())a.testbench_source=$('vtb').value;if($('vtop').value.trim())a.top=$('vtop').value.trim();
+  $('vout').innerHTML='<div class="muted">simulating...</div>';const r=await call('verilog_simulate',a);if(!r){$('vout').innerHTML='';return}
+  const lines=r.output||r.log||[];
+  $('vout').innerHTML=`<span class="pill ${r.ok&&!r.flagged_lines.length?'ok':'bad'}">${r.ok?(r.finished?'finished':'ran'):esc(r.error||'failed')}</span> `+
+    (r.flagged_lines&&r.flagged_lines.length?`${r.flagged_lines.length} line(s) with FAIL / ERROR / MISMATCH `:'')+
+    (r.waveforms&&r.waveforms.length?`<span class="muted">waveforms: ${r.waveforms.map(esc).join(', ')}</span>`:'')+
+    `<pre class="out">${esc(lines.join('\n'))}</pre>`}
 function simArgs(){const a={source:$('simsrc').value};return a}
 async function spiceNet(){const r=await call('spice_netlist',{source:$('simsrc').value,parasitics:$('simpar').checked});if(!r)return;
   $('simout').innerHTML=`<div class="muted">${r.n_devices} devices, written to ${esc(r.path)}</div><pre class="out">${esc(r.preview)}</pre>`}

@@ -87,6 +87,12 @@ def test_whole_flow_from_an_empty_workspace(pdk, tmp_path):
                 page.click("#btran")
                 page.wait_for_selector("#simout svg polyline", state="attached", timeout=120000)   # a constant signal is a flat line
                 assert "average supply power" in page.inner_text("#simout")
+            if shutil.which("iverilog"):              # the design's own Verilog, with a testbench
+                page.fill("#vtb", 'module tb; reg a=0, b=1, s=1; wire y; mux2 dut(.a(a), .b(b), .s(s), .y(y));\n'
+                                  'initial begin #1 $display("y=%b", y); $finish; end endmodule')
+                page.click("#bvsim")
+                page.wait_for_function("document.getElementById('vout').innerText.includes('finished')", timeout=60000)
+                assert "y=1" in page.inner_text("#vout")
                 page.locator("#simout").scroll_into_view_if_needed()
                 snap(page, "4-simulated")
             assert errors == []

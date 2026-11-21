@@ -393,6 +393,23 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
                           parasitics)
 
     @tool
+    def verilog_simulate(design: str | None = None, testbench_source: str | None = None,
+                         testbench_path: str | None = None, include_design: bool = True,
+                         extra_paths: list[str] | None = None, top: str | None = None,
+                         parameters: dict | None = None, timeout_s: float = 60.0) -> dict:
+        """Run Verilog as written, with Icarus Verilog (SystemVerilog 2012): a
+        testbench (inline `testbench_source` or a file) together with the Verilog of
+        `design` (kept when it was synthesized; include_design=false to leave it
+        out) and any `extra_paths`. `top` is the root module (default: every module
+        nothing instantiates); `parameters` override the root's. The testbench should
+        print with $display and end with $finish. Returns the printed output, whether
+        $finish was reached, lines containing FAIL, ERROR or MISMATCH, and waveform
+        files ($dumpfile) in the design's sim/ folder. This simulates the Verilog
+        itself; simulate / simulate_logic run the synthesized gates with SPICE."""
+        return S.verilog_simulate(design, testbench_source, testbench_path, include_design, extra_paths, top,
+                                  parameters, timeout_s)
+
+    @tool
     def simulate_logic(design: str, source: str = "both", vectors: list[dict[str, int]] | None = None,
                        clock: str | None = None, period_ns: float = 2.0, outputs: list[str] | None = None,
                        expected: list[dict[str, int]] | None = None) -> dict:
