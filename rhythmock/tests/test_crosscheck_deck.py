@@ -7,18 +7,19 @@ both checkers and the verdicts are compared case by case.  The tech-file
 side uses a copy of FreePDK45.tf with one extra constraint group that states
 the deck's rules in Virtuoso constraint syntax.
 
-Needs the `klayout` program; skipped otherwise.
+The deck's verdicts are recorded in tests/data/deck_recordings/, so these
+tests run without the KLayout application. With it, RHYTHMOCK_DECK_MODE=live
+checks against the real deck, and =record records again (after a change to
+the deck or to a test's shapes).
 """
 import shutil
 
 import pytest
 
-from rhythmock.deck import klayout_app
 from rhythmock.drc import run_drc
 from rhythmock.layout import Layout
 from rhythmock.pdk import Pdk
 
-pytestmark = pytest.mark.skipif(not klayout_app()["works"], reason=str(klayout_app()["reason"]))
 
 EQUIV_GROUP = """
  ( "deck_equiv" nil

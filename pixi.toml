@@ -1,0 +1,35 @@
+# Everything rhythmock needs, for every supported computer, in one place.
+# pixi (https://pixi.sh) installs it into .pixi/ in this folder; pixi.lock pins
+# the exact version of every package, so every machine runs the same versions.
+#
+#   pixi run test        all tests              pixi run ui        the web UI
+#   pixi run mcp         MCP server + web UI    pixi run rhythmock <command>
+#
+# To change a version: edit it below (or `pixi add` / `pixi update`), run the
+# tests, and commit pixi.toml together with pixi.lock.
+
+[workspace]
+name = "rhythmock"
+channels = ["conda-forge"]
+platforms = ["linux-64", "win-64", "osx-64", "osx-arm64"]
+
+[dependencies]
+python = "3.12.*"
+
+# SPICE simulation (was a manual `apt install ngspice`). conda-forge has no
+# ngspice for Apple-silicon Macs; there rhythmock runs without simulation.
+[target.linux-64.dependencies]
+ngspice-exe = "41.*"
+[target.win-64.dependencies]
+ngspice-exe = "41.*"
+[target.osx-64.dependencies]
+ngspice-exe = "41.*"
+
+[pypi-dependencies]
+rhythmock = { path = "./rhythmock", editable = true, extras = ["dev", "browser"] }
+
+[tasks]
+browser = { cmd = "python -m playwright install chromium", description = "download the browser for the web-UI tests (once per computer)" }
+test = { cmd = "pytest", cwd = "rhythmock", depends-on = ["browser"], description = "run all tests" }
+ui = { cmd = "rhythmock ui", description = "the web UI at http://127.0.0.1:8800, for working without an agent" }
+mcp = { cmd = "rhythmock mcp", description = "the MCP server an AI agent talks to, plus the web UI at http://127.0.0.1:8800 (the agent's program runs this)" }

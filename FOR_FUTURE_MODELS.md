@@ -88,7 +88,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    `rhythmock/THIRD_PARTY.md`). The project's own files are Licensed under the GNU GPL, version 3 or later (`LICENSE`).
    A file that may be copied or run away from the repository (a standalone
    script, anything sent to the VM) starts with the three-line licence
-   comment that `launcher.py` has.
+   comment that `VM-PDK-Exporter.py` has.
 
 ### Process
 
@@ -110,8 +110,9 @@ Each rule has its reason. If you think a rule does not apply, it applies.
 10. **Explain in the commit message what you did and why**, in sentences, as
     if to someone who has not seen the conversation. Look at `git log` in
     `rhythmock/` for the expected level of detail.
-11. **Tests pass before every commit.** `python -m pytest -q` in `rhythmock/`
-    (about 4 minutes; 121 tests on 2026-11-20). Never write
+11. **Tests pass before every commit.** `pixi run test` in the top folder, or
+    `pixi run pytest -q` from anywhere in the repository (under a minute;
+    119 tests on 2026-11-20). Never write
     `pytest | tail && git commit`: the pipe hides a failure, and a broken
     commit has happened that way. Run the tests, read the last line, then
     commit as a separate command. Do not delete, skip or weaken a test to
@@ -198,12 +199,15 @@ project (a list of "open" items that were long finished).
 * **Online chat sandboxes** (if you are one): fine for work on the open kit;
   background processes may be stopped between your replies; never a place for
   kit files.
-* **Install** (`rhythmock/RESTART_GUIDE.md` has it per platform):
-  `pip install -e ".[dev,browser]"` in `rhythmock/`, plus the system programs
-  `ngspice` (`sudo apt install ngspice`), the KLayout application, a current one from https://www.klayout.de/build.html (tested: 0.30.13; Ubuntu 22.04's `apt install klayout` gives 0.26.2, which crashes), and a
-  browser for the browser tests (`python -m playwright install chromium`);
-  without them some tests are skipped, which is not the same as passing.
-  `rhythmock doctor` says whether the KLayout application can run decks.
+* **Install:** pixi (https://pixi.sh), then `pixi run test` in the top
+  folder. `pixi.toml` / `pixi.lock` hold every dependency and its exact
+  version (Python, the Python packages, ngspice, the test browser). Change
+  versions only there, run the tests, and commit both files together. The
+  KLayout application is optional: the deck tests replay recorded verdicts
+  (`rhythmock/tests/data/deck_recordings/`); after changing the deck or a
+  deck test's shapes, re-record with it installed
+  (`RHYTHMOCK_DECK_MODE=record pixi run test`). Skipped tests are not the
+  same as passing.
 
 ---
 
@@ -216,7 +220,8 @@ project (a list of "open" items that were long finished).
    there are uncommitted changes you did not make, read
    `WORK_IN_PROGRESS.md` and the diff before touching anything; then either
    finish that step or undo it (`git stash`), and say which you did.
-3. Install if needed, run `python -m pytest -q`, note the count.
+3. Install pixi if needed (`README.md`, "What you need"), run `pixi run test`,
+   note the count.
 4. Tell the owner, in plain words and five sentences or fewer: the state, the
    open reminders, and what you suggest doing.
 
@@ -235,7 +240,7 @@ project (a list of "open" items that were long finished).
 
 ### End of a session (every time, even if unfinished)
 
-1. `python -m pytest -q` in `rhythmock/`; read the last line.
+1. `pixi run test`; read the last line.
 2. Commit. If unfinished, `rhythmock/WORK_IN_PROGRESS.md` must say exactly
    what is done, what is not, and what the next command is.
 3. `git status` (nothing private listed?), then `git push` (section 6).
@@ -402,15 +407,18 @@ module. `rhythmock/` layout:
 | tasks and scoring for agent experiments | `tasks.py`, `tasks/*.json` | `tests/test_tasks.py` |
 | kit bring-up helpers | `doctor.py`, `compare.py` | `tests/test_doctor_compare.py` |
 
-Useful commands (in `rhythmock/`):
+Useful commands (in `rhythmock/`; `pixi run` finds `../pixi.toml` by itself):
 
-    python -m pytest -q                                   # all tests
-    rhythmock flow examples/counter4.v --top counter4      # the whole chain on the open kit
-    rhythmock doctor                                       # check a kit (default: the open kit)
-    rhythmock ui                                           # the web GUI
-    rhythmock-mcp --transport streamable-http --port 8765  # the MCP server over HTTP
-    rhythmock tools --url http://127.0.0.1:8765/mcp        # what an agent sees
-    rhythmock task list                                    # the graded tasks
+    pixi run pytest -q                                              # all tests
+    pixi run rhythmock flow examples/counter4.v --top counter4      # the whole chain on the open kit
+    pixi run rhythmock doctor                                       # check a kit (default: the open kit)
+    pixi run rhythmock ui                                           # the web GUI
+    pixi run rhythmock-mcp --transport streamable-http --port 8765  # the MCP server over HTTP
+    pixi run rhythmock tools --url http://127.0.0.1:8765/mcp        # what an agent sees
+    pixi run rhythmock task list                                    # the graded tasks
+
+(`pixi shell` opens a shell with the environment active, so the `pixi run`
+prefix can be left out there.)
 
 Geometry is computed with the `klayout.db` Python module; synthesis uses
 Yosys (`yowasp-yosys`, no system install); simulation uses `ngspice`.

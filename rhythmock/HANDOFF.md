@@ -16,6 +16,42 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.10.0 (2026-11-20): pixi manages every dependency
+
+The owner asked for one way to install everything outside the Python
+environment, simple to maintain, with the same versions on every machine.
+
+* **pixi** (https://pixi.sh, one program per user, no root) replaces
+  `launcher.py` and `RhythmockVirtEnv/`. `pixi.toml` lists Python 3.12, the
+  Python packages (rhythmock[dev,browser] from PyPI) and ngspice 41 (from
+  conda-forge; none exists for Apple-silicon Macs). `pixi.lock` pins every
+  version for Linux, Windows and both Macs. Tasks: `pixi run test`, `ui`,
+  `mcp`, `browser`; `pixi run rhythmock` alone prints the user guide.
+* **The KLayout application is optional.** It only runs the open kit's rule
+  deck as a second opinion. Its verdicts for the deck tests are recorded in
+  `tests/data/deck_recordings/` and replayed (`deck.py`, "recorded
+  results"), so no test needs it. Why not install it through pixi too:
+  conda-forge builds it without Ruby (`-noruby`), and pip's package has no
+  Ruby either, so neither can run the deck. Nix has a build with Ruby, but
+  needs root, a daemon, its own language, and has no native Windows.
+* Checked on Linux: `pixi run test` 119 passed (with a broken `klayout`
+  on PATH the deck tests still pass, from the recordings); an MCP handshake
+  through `pixi run mcp` keeps stdout clean.
+* **The MCP server serves the web UI by default** (`--ui-port`, default
+  8800, `0` = none; `server._start_ui`), so whenever an agent's program
+  starts the server the owner can watch at http://127.0.0.1:8800 without a
+  second command. A taken port (e.g. a `rhythmock ui` opened earlier) is
+  skipped with a note on stderr; `list_designs` reports the server's actual
+  `ui_port`. Test: `test_mcp.py`, "serves the web UI unless its port is
+  taken". The owner asked why the UI and the MCP server were separate
+  commands when they are meant to run together.
+* Documents and messages: every guide gives `pixi run ...` commands first
+  and the by-hand setup second (`RESTART_GUIDE.md` 3.1 to 3.4); the
+  ngspice-missing messages (`spice.py`, `doctor.py`) point to pixi first;
+  the guides note the new-terminal step after installing pixi and its
+  telemetry opt-out (`PIXI_NO_TELEMETRY=1`). Not tested: pixi on Windows
+  or macOS.
+
 ## v0.9.0 (2026-11-20): the web UI does everything, next to a running agent
 
 The owner asked for the UI and the MCP server not to be mutually exclusive,
@@ -227,7 +263,7 @@ Added in v0.2.0 on the user's request:
 * Python 3.10 support (`tomli` fallback for `tomllib`).
 * `schematic_import`: SPICE/CDL, gate-level Verilog or JSON netlist as the
   schematic instead of synthesizing (`netlist_import.py`).
-* Web UI (`ui.py`, `rhythmock ui`, `rhythmock-mcp --ui-port`): live view of a
+* Web UI (`ui.py`, `rhythmock ui`, and served by `rhythmock-mcp` on 8800 by default): live view of a
   design plus manual edits. The page was checked with a headless-Chrome
   screenshot and its HTTP endpoints are tested; mouse interaction (dragging a
   selection) has not been tried in a real browser session.

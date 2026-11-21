@@ -24,8 +24,9 @@ Who can do an item:
 1. Before starting, write the goal and plan into `WORK_IN_PROGRESS.md` (top of
    the file) and commit that. After finishing, tick it there, describe what and
    why in the commit message, and update `HANDOFF.md`.
-2. `python -m pytest -q` must pass before every commit (about 4 minutes; install
-   `ngspice`, `klayout` and Chrome or tests are skipped). Never write
+2. `pixi run pytest -q` must pass before every commit (under a minute; pixi
+   installs ngspice and the test browser, and the rule-deck tests replay
+   recorded verdicts, so nothing is skipped). Never write
    `pytest | tail && git commit`: the pipe hides a failure.
 3. Commit with the identity already in the repository's git config, then
    push to GitHub (`../FOR_FUTURE_MODELS.md`, section 6).
@@ -371,7 +372,7 @@ offending construct.
 **State.** Developed and tested on Linux only; `RESTART_GUIDE.md` sections 3.2
 and 3.3 give the install steps. Known Windows-specific code: atomic file
 replace with retry (`api.py`), `vm.cmd` wrapper (`tasks.prepare_run`).
-**Steps.** Install as in the guide, run `python -m pytest -q`.
+**Steps.** Install pixi as in the guide, run `pixi run test`.
 **Done when** the tests pass or each failure is fixed or explained in
 `RESTART_GUIDE.md` section 9.
 

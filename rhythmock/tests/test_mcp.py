@@ -12,9 +12,10 @@ from mcp.client.stdio import stdio_client  # noqa: E402
 VERILOG = "module mux2(input a, input b, input s, output y); assign y = s ? b : a; endmodule"
 
 
-async def _run(ws: str, extra: list[str]):
+async def _run(ws: str, extra: list[str], ui: list[str] = ["--ui-port", "0"]):
+    # no web UI unless a test asks: port 8800 may be in use by a UI the owner has open
     params = StdioServerParameters(command=sys.executable,
-                                   args=["-m", "rhythmock.server", "--workspace", ws, *extra])
+                                   args=["-m", "rhythmock.server", "--workspace", ws, *ui, *extra])
     out = {}
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
@@ -79,3 +80,38 @@ def test_mcp_restricted_mode(tmp_path):
     out = asyncio.run(_run(str(tmp_path), ["--no-auto", "--freeze-constraints"]))
     hidden = {"auto_place", "auto_route", "add_power_straps", "constraint_add", "constraint_remove"}
     assert not hidden & set(out["tools"]) and "constraint_list" in out["tools"]
+
+
+def _free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+async def _presence_and_page(ws: str, port: int):
+    import urllib.request
+    params = StdioServerParameters(command=sys.executable,
+                                   args=["-m", "rhythmock.server", "--workspace", ws, "--ui-port", str(port)])
+    async with stdio_client(params) as (r, w):
+        async with ClientSession(r, w) as s:
+            await s.initialize()
+            presence = json.loads((await s.call_tool("list_designs", {})).content[0].text)["agent_server"]
+            page = urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=10).read().decode()
+            return presence, page
+
+
+def test_the_mcp_server_serves_the_web_ui_unless_its_port_is_taken(tmp_path):
+    """Whenever an agent's program starts the server, the owner can watch at the UI's address
+    without starting anything. A UI opened earlier on that port is left alone."""
+    import socket
+    port = _free_port()
+    presence, page = asyncio.run(_presence_and_page(str(tmp_path), port))
+    assert presence["ui_port"] == port and "<title>rhythmock</title>" in page
+
+    with socket.socket() as taken:                       # as if `rhythmock ui` already ran there
+        taken.bind(("127.0.0.1", 0)); taken.listen()
+        busy = taken.getsockname()[1]
+        out = asyncio.run(_run(str(tmp_path), [], ui=["--ui-port", str(busy)]))
+    assert out["presence"]["attached"] and out["presence"]["ui_port"] is None
+    assert "synthesize" in out["tools"]                 # the server itself works as usual

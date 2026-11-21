@@ -9,7 +9,10 @@ VM-PDK-export*/
 kit_manual/
 via_export/
 
-# Built by launcher.py; rebuilt automatically, never committed.
+# The environment of the old launcher (before v0.10.0); may still exist in older checkouts.
 RhythmockVirtEnv/
 # Default workspace when rhythmock runs from the top folder.
 /workspace/
+
+# pixi: the installed environment (rebuilt from pixi.lock, never committed)
+.pixi/

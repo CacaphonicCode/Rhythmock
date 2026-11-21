@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,17 @@ import pytest
 from rhythmock.pdk import Pdk
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Rule-deck verdicts recorded with the KLayout application, so that the deck tests
+# run without it (see rhythmock/deck.py, "recorded results").
+os.environ.setdefault("RHYTHMOCK_DECK_RECORDINGS", str(ROOT / "tests" / "data" / "deck_recordings"))
+
+
+@pytest.fixture(autouse=True)
+def _run_from_the_package_folder(monkeypatch):
+    # Tests name files relative to rhythmock/ ("pdks/freepdk45", "examples/..."), as
+    # `pixi run test` runs them. This makes `pixi run pytest` work from any folder too.
+    monkeypatch.chdir(ROOT)
 
 
 @pytest.fixture(scope="session")
