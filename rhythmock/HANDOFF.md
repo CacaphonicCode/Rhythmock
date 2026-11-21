@@ -16,6 +16,22 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.18.1 (2026-11-21): workspaces inside the project folder
+
+The owner asked for workspaces in a subdirectory; v0.18.0 put them in a new
+`~/rhythmock-workspaces/` instead, and the Assistant tab still used
+`~/rhythmock-runs/assistant`. Nothing is created outside the project folder by
+default now:
+* `workspaces.root()` is `Rhythmock/workspaces/` (git-ignored, found from the
+  package's own location since pixi installs it in place; `RHYTHMOCK_WORKSPACES`
+  still moves it).
+* `workspaces.agent_folder()` (shared by `agent prompt` and the Assistant tab)
+  starts an agent in a temporary folder when CLAUDE.md, AGENTS.md etc. are
+  above the workspace, which is always true inside the repository; otherwise in
+  the workspace's own folder. The Assistant tab's own folder is `runs/web/`.
+* Older `~/rhythmock-runs/` folders on a machine are left alone; delete them by
+  hand if not wanted.
+
 ## v0.18.0 (2026-11-21): named workspaces, snapshots, scriptable agent runs
 
 The owner wants to set up many agents on many tasks (whole designs or one
@@ -24,7 +40,7 @@ everything a task produced inside that task's own workspace folder. They
 also asked for "report" to be called "summary", and for "report" to mean the
 full log.
 
-* `workspaces.py`: named workspaces in `~/rhythmock-workspaces/`
+* `workspaces.py`: named workspaces (in `~/rhythmock-workspaces/` until v0.18.1)
   (`RHYTHMOCK_WORKSPACES`), chosen with `-w NAME`, `workspace load NAME` or
   `RHYTHMOCK_WORKSPACE`; `inputs/`, `runs/`, `snapshots/`; snapshot
   new/list/restore/diverge/delete (restore snapshots the current state first;

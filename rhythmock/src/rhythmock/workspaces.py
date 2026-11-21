@@ -2,7 +2,8 @@
 
 A workspace is one folder that holds everything about one piece of work:
 
-    ~/rhythmock-workspaces/<name>/      (RHYTHMOCK_WORKSPACES moves the root)
+    Rhythmock/workspaces/<name>/        (in the project folder, ignored by git;
+                                         RHYTHMOCK_WORKSPACES moves the root)
         workspace.json      its name, when it was made, the declared agent
         inputs/             files for the agent (Verilog, testbenches, netlists):
                             every file here is named in the agent's request
@@ -14,8 +15,10 @@ A workspace is one folder that holds everything about one piece of work:
         activity.jsonl      every tool call, by the owner or an agent
         approvals/          the owner's Allow/Deny answers (approvals.py)
 
-The root is outside the repository on purpose: agent programs read instruction
-files (CLAUDE.md, AGENTS.md) from their folder and every folder above it.
+Agent programs read instruction files (CLAUDE.md, AGENTS.md) from the folder
+they start in and every folder above it, and the project folder has such files.
+So an agent is started from a temporary folder whenever one is above the
+workspace (agent_folder below); it reaches the workspace only through rhythmock.
 
 A snapshot copies the designs and inputs. It leaves out what records what
 happened (runs, the activity log, approvals, other snapshots) and the
@@ -28,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import time
 from pathlib import Path
 
@@ -42,9 +46,34 @@ class WorkspaceError(Exception):
     pass
 
 
+# The Rhythmock folder (rhythmock is installed from it in place, see pixi.toml).
+PROJECT = Path(__file__).resolve().parents[3]
+
+INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", ".git")
+
+
 def root() -> Path:
+    """Where named workspaces live: Rhythmock/workspaces/, or $RHYTHMOCK_WORKSPACES."""
     r = os.environ.get("RHYTHMOCK_WORKSPACES")
-    return (Path(r).expanduser() if r else Path.home() / "rhythmock-workspaces").resolve()
+    if r:
+        return Path(r).expanduser().resolve()
+    base = PROJECT if (PROJECT / "pixi.toml").exists() else Path.cwd()
+    return (base / "workspaces").resolve()
+
+
+def has_instructions_above(p: Path) -> bool:
+    p = Path(p).resolve()
+    return any((d / f).exists() for d in (p, *p.parents) for f in INSTRUCTION_FILES)
+
+
+def agent_folder(own: Path, workspace: Path) -> Path:
+    """The folder to start an agent program in: `own` (inside the workspace), or a
+    new temporary folder when an instruction file is in or above the workspace, so
+    the agent does not take the project's notes for its instructions."""
+    if has_instructions_above(workspace):
+        return Path(tempfile.mkdtemp(prefix="rhythmock-agent-"))
+    own.mkdir(parents=True, exist_ok=True)
+    return own
 
 
 def check_name(name: str, what: str = "workspace") -> str:

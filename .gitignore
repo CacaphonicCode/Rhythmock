@@ -13,6 +13,8 @@ via_export/
 RhythmockVirtEnv/
 # Default workspace when rhythmock runs from the top folder.
 /workspace/
+# Named workspaces (rhythmock workspace new NAME): your work, never committed.
+/workspaces/
 
 # pixi: the installed environment (rebuilt from pixi.lock, never committed)
 .pixi/

@@ -103,3 +103,19 @@ def test_workspace_load_is_another_way_to_write_dash_w():
     with pytest.raises(SystemExit) as e:                                  # -w reaches the MCP server too
         cli.main(["-w", "NoSuch", "mcp", "--ui-port", "0"])
     assert e.value.code == 2
+
+
+def test_named_workspaces_live_in_the_project_folder_and_git_ignores_them(monkeypatch):
+    import shutil
+    import subprocess
+    monkeypatch.delenv("RHYTHMOCK_WORKSPACES")
+    assert W.root() == W.PROJECT / "workspaces" and (W.PROJECT / "pixi.toml").exists()
+    if shutil.which("git") and (W.PROJECT / ".git").exists():
+        r = subprocess.run(["git", "check-ignore", "-q", "workspaces/x/workspace.json"], cwd=W.PROJECT)
+        assert r.returncode == 0
+    # an agent never starts below the project's instruction files, nor in the home folder
+    inside = W.PROJECT / "workspaces" / "x"
+    assert W.has_instructions_above(inside)
+    start = W.agent_folder(inside / "runs" / "web", inside)
+    assert W.PROJECT not in start.parents and not inside.exists()
+    start.rmdir()

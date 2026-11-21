@@ -45,7 +45,6 @@ from . import assistants as A
 from . import workspaces as W
 
 MAX_INLINE_BYTES = 30_000
-INSTRUCTION_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", ".git")
 
 PREAMBLE = """You are working alone and unattended in rhythmock, a mock of the Cadence Virtuoso chip-layout suite, \
 through its MCP tools (server: {mcp_url}). Nobody will answer questions during this run: where the request leaves \
@@ -187,10 +186,6 @@ def _slug(text: str) -> str:
     return "-".join(words)[:40] or "run"
 
 
-def _has_instructions_above(p: Path) -> bool:
-    return any((d / f).exists() for d in (p, *p.parents) for f in INSTRUCTION_FILES)
-
-
 class _Tail:
     """New lines of a growing file (the activity log)."""
 
@@ -266,7 +261,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     folder.mkdir(parents=True)
     (folder / "prompt.txt").write_text(prompt_text.strip() + "\n", encoding="utf-8")
     inputs = ws.inputs()
-    tmp_cwd = Path(tempfile.mkdtemp(prefix="rhythmock-agent-")) if _has_instructions_above(ws.path) else None
+    tmp_cwd = Path(tempfile.mkdtemp(prefix="rhythmock-agent-")) if W.has_instructions_above(ws.path) else None
     cwd = tmp_cwd or folder
 
     mcp_port = _free_port(mcp_port)

@@ -83,11 +83,12 @@ LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1"):
     from . import assistants as _assist
+    from . import workspaces as _ws
     tools = tool_table(S)
     apath = Path(assistants_path) if assistants_path else Path.cwd() / "assistants.toml"
-    # agents run in a folder of their own, not where rhythmock runs: agent programs read
-    # instruction files (CLAUDE.md, AGENTS.md, ...) from their folder and the ones above
-    runner = _assist.Runner(Path.home() / "rhythmock-runs" / "assistant", S.ws)
+    # agents start in the workspace's runs/web/, or in a temporary folder when the
+    # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
+    runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws)
     approvals = Approvals(S.ws)
 
     def mcp_url():
