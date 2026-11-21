@@ -82,7 +82,7 @@ python3 --version                # need 3.10+
 git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                           # 133 passed; tests that need ngspice, klayout or a browser are skipped without them
+pytest                           # 134 passed; tests that need ngspice, klayout or a browser are skipped without them
 ```
 
 If the system Python is older than 3.10 and you have no root, install one in
@@ -159,8 +159,16 @@ compiled; later runs take a few seconds. Compare with
 
 ## 4. Connecting agents
 
-Claude Code, through pixi, from the top folder (run `pixi run test` once
-first, so the server does not start with the installation):
+The usual way: start rhythmock with `pixi run ui` (web UI on 8800 and MCP
+server over HTTP on 8765, one program), and connect Claude Code to it once:
+
+```sh
+claude mcp add --transport http rhythmock http://127.0.0.1:8765/mcp
+```
+
+For agent programs that must start the server themselves (stdio), through
+pixi, from the top folder (run `pixi run test` once first, so the server does
+not start with the installation):
 
 ```sh
 claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace"
@@ -181,9 +189,9 @@ Two different roles use the server; do not mix them up:
 * **Developer agent** (you): edits the code, runs `pixi run pytest -q`, uses the CLI. You rarely need the MCP tools yourself.
 * **Test-subject agent**: gets only the MCP tools and `docs/AGENT_GUIDE.md`, typically with `--no-auto --freeze-constraints --constraints <file>`, and is judged by `design_status` reporting `done: true`.
 
-Watch either at `http://127.0.0.1:8800`: the MCP server serves the web UI
-there by default (`--ui-port N` to move it, `0` to turn it off); without an
-agent, `pixi run ui` serves it.
+Watch either at `http://127.0.0.1:8800`: every MCP server serves the web UI
+there by default (`--ui-port N` to move it, `0` to turn it off), whether
+started by `pixi run ui` (HTTP) or by an agent's program (stdio).
 
 ## 5. Reading order
 
@@ -200,7 +208,7 @@ agent, `pixi run ui` serves it.
 | `pdks/freepdk45/pdk.toml` | commented reference configuration |
 | `tests/` | executable examples of every feature |
 
-## 6. State (v0.12.0)
+## 6. State (v0.13.0)
 
 What works and how it was verified is in `HANDOFF.md` ("State"). In short: the
 whole flow (Verilog or netlist in, placed and routed layout out, DRC against
@@ -259,7 +267,8 @@ Things learned the hard way:
 | `yosys failed` with a Liberty error | the `.lib` uses constructs Yosys rejects; try another corner file, or synthesize elsewhere and use `rhythmock import` |
 | `No PDK given` | pass `--pdk` or set `RHYTHMOCK_PDK`; the bundled kit is found only when running from the repository |
 | MCP client shows no tools | run the server command by hand and read stderr; paths in the client config must be absolute |
-| UI shows "server not reachable" | the process that served it has exited; a UI served by the MCP server lives only while the agent's program keeps the server running. Start `pixi run ui` to keep watching |
+| UI shows "server not reachable" | the process that served it has exited (Ctrl+C in the `pixi run ui` window, or, with stdio, the agent's program stopped its server). Start `pixi run ui` again |
+| the agent says the rhythmock tools are unavailable | with the HTTP connection, `pixi run ui` must be running before the agent starts; start it, then restart the agent |
 | nothing at http://127.0.0.1:8800 while an agent runs | the port was taken when the server started (it says so on stderr, in the agent program's MCP log), or the server was started with `--ui-port 0`; `list_designs` shows the server's `ui_port` |
 | UI and agent disagree | both read the workspace files; check they were started with the same `--workspace` |
 | `auto_route` leaves nets open | lower `utilization` in `auto_place`; the router is a baseline without rip-up |

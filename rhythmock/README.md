@@ -26,7 +26,7 @@ With [pixi](https://pixi.sh) (the supported way; see `../README.md`, "What
 you need"):
 
     pixi run test              # first time: installs Python, the packages, ngspice and the test browser
-                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 133 tests
+                               # into ../.pixi/, at the versions pinned in ../pixi.lock; then 134 tests
 
 In this README, commands are written bare (`rhythmock ...`); prefix them with
 `pixi run`, or run `pixi shell` once to get a shell where they work as
@@ -249,11 +249,18 @@ are saved to `--out-dir`.)
 
 ## MCP server
 
-    rhythmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio
-    rhythmock-mcp --transport streamable-http --port 8765               # HTTP
+    rhythmock-mcp --transport streamable-http --port 8765               # HTTP: what `pixi run ui` runs
+    rhythmock-mcp --pdk pdks/freepdk45 --workspace workspace            # stdio: started by the agent's program
 
-Through pixi (run `pixi run test` once beforehand, so the first start is not
-the installation):
+Both also serve the web UI (port 8800). **The usual way** is HTTP: you start
+rhythmock (`pixi run ui`), the web UI and the MCP server run in that one
+program, and the agent connects to its address. Claude Code, once:
+
+    claude mcp add --transport http rhythmock http://127.0.0.1:8765/mcp
+
+For agent programs that can only start a server themselves (stdio), through
+pixi (run `pixi run test` once beforehand, so the first start is not the
+installation):
 
     claude mcp add rhythmock -- pixi run --manifest-path /abs/path/pixi.toml mcp --workspace /abs/path/workspace
 

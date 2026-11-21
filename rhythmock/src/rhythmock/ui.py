@@ -411,8 +411,11 @@ async function call(method,args){say('');try{const r=await fetch('/api/call',{me
   const w=(j.result.added||[j.result]).flatMap(a=>a&&a.constraint_warnings||[]);if(w.length)say('warning: enters '+w.map(x=>x.kind+' '+x.constraint).join(', '));
   await refresh();return j.result}catch(e){say(e.message);return null}}
 function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace.';return}
-  p.className='pill ok';p.textContent='agent attached'+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
-  p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address:''}`}
+  const byUrl=a.transport&&a.transport!='stdio',recent=a.seconds_since_agent_call!=null&&a.seconds_since_agent_call<120;
+  p.className='pill '+(byUrl&&!recent?'na':'ok');
+  p.textContent=(byUrl?(recent?'agent active':'ready for agents'):'agent attached')+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
+  p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address+'/mcp':''}`+
+    (a.seconds_since_agent_call!=null?`; last agent call ${Math.round(a.seconds_since_agent_call)} s ago`:'')}
 async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+(j.workspace.length>32?'…'+j.workspace.slice(-30):j.workspace);$('wsp').title='workspace: '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
   $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "New design" in the Design tab on the right (or let an agent create one).';

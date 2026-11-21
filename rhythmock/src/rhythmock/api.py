@@ -278,8 +278,32 @@ class Session:
         except (OSError, ValueError):
             return {"attached": False}
         age = time.time() - float(data.get("heartbeat", 0))
-        return {**{k: v for k, v in data.items() if k != "heartbeat"},
-                "attached": age < self.AGENT_STALE_S, "seconds_since_heartbeat": round(age, 1)}
+        out = {**{k: v for k, v in data.items() if k != "heartbeat"},
+               "attached": age < self.AGENT_STALE_S, "seconds_since_heartbeat": round(age, 1)}
+        last = self._last_agent_call()
+        # a server reached by URL runs whether or not an agent is connected; its last call tells
+        if last is not None:
+            out["seconds_since_agent_call"] = round(time.time() - last, 1)
+        return out
+
+    def _last_agent_call(self) -> float | None:
+        """Time of the newest agent (MCP) call in the activity log; reads only its end."""
+        f = self.ws / "activity.jsonl"
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(0, 2)
+                fh.seek(max(0, fh.tell() - 65536))
+                lines = fh.read().decode("utf-8", "replace").splitlines()
+        except OSError:
+            return None
+        for line in reversed(lines):
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if rec.get("source") == "mcp":
+                return float(rec.get("ts", 0))
+        return None
 
     # ---------------------------------------------------------------- PDK
     def pdk_info(self) -> dict:

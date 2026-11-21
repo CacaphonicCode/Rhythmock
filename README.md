@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.12.0, 133
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.13.0, 134
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -104,29 +104,34 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (133, about a minute). The last line should say `... passed` and no `failed`. |
-| `pixi run ui` | **Opens the web UI** at http://127.0.0.1:8800, for working **without an agent**. Everything can be done there, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. Stop with Ctrl+C. (With an agent you don't need this: the MCP server serves the same UI, see the next rows.) |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (134, about a minute). The last line should say `... passed` and no `failed`. |
+| `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
-| `pixi run mcp` | **The MCP server**, which is how an AI agent uses rhythmock, **together with the web UI** at http://127.0.0.1:8800 in the same program. You normally don't type this: the agent's program (Claude Code etc.) runs it whenever the agent starts, and talks to it privately through its input and output, which is why it shows nothing in a terminal; see "Connecting an AI agent" below. Typed by hand it just waits (stop with Ctrl+C), which is only useful to check that it starts. Options: `pixi run mcp --help`. |
+| `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
 | `pixi run rhythmock task list` | Lists the graded layout tasks that agents are tested on. |
 | `pixi run rhythmock --help` | Lists every rhythmock command. |
 
-**Connecting an AI agent.** For Claude Code, run this once in this folder;
-from then on Claude Code starts the server itself:
+**Connecting an AI agent.** Start rhythmock with `pixi run ui`, then tell
+the agent's program where it is. For Claude Code, once:
+
+    claude mcp add --transport http rhythmock http://127.0.0.1:8765/mcp
+
+From then on, whenever `pixi run ui` is running, the agent can use rhythmock.
+Start rhythmock before the agent; if it was not running, start it and
+restart the agent.
+
+Agent programs that cannot connect to a web address can start the server
+themselves instead (then you do not run `pixi run ui`; the server still
+serves the web UI at http://127.0.0.1:8800):
 
     claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace"
 
-Run `pixi run test` (or any command) once beforehand, so the agent's first
-start is not the installation. Other agent programs, and the server options
-for experiments (obstacles, hiding the automatic helpers):
-`rhythmock/README.md`, "MCP server".
+Other agent programs, and the server options for experiments (obstacles,
+hiding the automatic helpers): `rhythmock/README.md`, "MCP server".
 
-**Watching an agent, and setting it limits.** While the agent runs, open
-http://127.0.0.1:8800 in a browser: the MCP server serves the web UI itself,
-so there is nothing else to start. (If you already had `pixi run ui` open
-there, the server leaves it alone and that UI shows the agent's work just the
-same, since both use this folder's `workspace/`.) The UI's header says
-**agent attached**; the agent's edits
+**Watching an agent, and setting it limits.** Keep the web UI open while
+the agent works. The header says **ready for agents** while none is
+connected and **agent active** once it makes calls; the agent's edits
 appear within a second or two, and every tool call it makes is listed. Areas
 you mark there (keep-out or locked regions) belong to you: the agent sees
 them and is warned or stopped by them, but cannot remove them. The UI and
