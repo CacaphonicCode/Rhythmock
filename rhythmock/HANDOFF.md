@@ -16,6 +16,21 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.21.0 (2026-11-21): a kit is its folders
+
+The owner: the labeled folders should be how a kit is stored, not a drop-off
+point that needs `pdk scan`. Now:
+* `kitlayout.py` finds a kit's files in `technology/`, `design_rules/`,
+  `cell_library/`, `device_models/` on every load (`Pdk` calls
+  `effective_config`); explicit `[files]` / `[spice] models|model_libs` /
+  `[[drc.decks]]` still win and settle open choices; `pdk.toml` is optional
+  for a kit in this layout. `pdk scan` is gone; doctor lists the files found.
+* The free kit is stored that way too (git mv; licences in
+  `reference/licenses/`); its `pdk.toml` has no file paths.
+* Verified: 169 tests passed (full suite); exporter test 43 passed; a new kit
+  made with `pdk new` and filled by copying files loads, works in a workspace
+  and reports open choices.
+
 ## v0.20.0 (2026-11-21): USER-DATA/, no other-kit data, pdk new, rhythmock tool
 
 The owner asked for four things: all user data in one `USER-DATA/` folder; no
@@ -30,7 +45,7 @@ labeled folders for a new kit; a command line that can do a whole design.
 * Core docs say "the real kit" and point to the exception files;
   `test_kits.py::test_no_core_file_names_the_real_kit` reads the names from
   the exporter and fails if any other tracked text file contains them.
-* `kits.new` / `kits.scan` (`pdk new`, `pdk scan`).
+* `kits.new` / `kits.scan` (`pdk new`, `pdk scan`; scan was removed in v0.21.0).
 * `clitool.py` (`rhythmock tool`); `tests/test_cli_tools.py` does an AND gate
   from Verilog to a done summary with it.
 * Verified: 169 tests passed (full suite); exporter test 43 passed; `pdk new`

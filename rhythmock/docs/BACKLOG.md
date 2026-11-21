@@ -55,9 +55,10 @@ names the fix for each problem.
 
 **Steps.**
 1. `rhythmock pdk new <kit>` (makes `USER-DATA/ProcessDesignKit/<kit>/`, which
-   git ignores, with labeled folders for the kit's files); put the files in;
-   `rhythmock pdk scan <kit>` fills in their paths; the owner's half-filled
-   template in `USER-DATA/kit_records/` has the rest; set every other name. `docs/PDK_GUIDE.md` explains each key,
+   git ignores, with labeled folders for the kit's files); put each file in
+   its folder (rhythmock reads them from there); take the settings from the
+   owner's half-filled template in `USER-DATA/kit_records/` into the kit's
+   `pdk.toml`, without its `[files]` paths. `docs/PDK_GUIDE.md` explains each key,
    `docs/FILES_NEEDED.md` says which files are needed and where they usually are.
 2. `rhythmock --pdk <kit> doctor`. Fix every `FAIL` it prints,
    re-run, repeat. Then read the `WARN` lines and decide for each (A2, A4, A5,

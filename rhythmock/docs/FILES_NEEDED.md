@@ -159,14 +159,14 @@ find $PDK -maxdepth 2 \( -iname 'README*' -o -iname '*release*note*' -o -iname '
 
 ## Putting it together
 
-Put the kit in a folder of its own in `USER-DATA/ProcessDesignKit/` (git
-ignores every folder there except `freepdk45/`), copy
-`USER-DATA/ProcessDesignKit/freepdk45/pdk.toml` into it, edit the paths, then (the kit's
-folder name works in place of its path, e.g. `--pdk mykit`):
+Make the kit's folder with `rhythmock pdk new mykit` (in
+`USER-DATA/ProcessDesignKit/`, which git ignores except `freepdk45/`), put each
+file in its labeled folder (that is all: they are read from there), fill in the
+settings in its `pdk.toml`, then:
 
 ```sh
-rhythmock --pdk /path/to/mykit info                       # parses? lists constraint groups
-rhythmock --pdk /path/to/mykit --workspace ws flow examples/counter4.v --top counter4
+rhythmock --pdk mykit info                                # parses? lists constraint groups
+rhythmock --pdk mykit --workspace ws flow examples/counter4.v --top counter4
 python - <<'EOF'
 import json; d = json.load(open("ws/counter4/drc_report.json"))
 print(d["rules_checked"], "rules checked;", len(d["unsupported_rules"]), "unsupported:", d["unsupported_rules"])

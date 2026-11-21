@@ -147,10 +147,14 @@ is how every command, the MCP server and `agent prompt` pick the kit, and it
 refuses a `--pdk` naming another one. `pdk list | show | use KIT` (`use` only
 while the workspace has no designs and no server is attached). `pdk new NAME`
 makes a kit folder with `technology/`, `design_rules/`, `cell_library/`,
-`device_models/`, `reference/` (a README each) and a commented `pdk.toml`;
-`pdk scan NAME` fills its empty file entries from those folders (never
-overwrites, reports choices it cannot make, adds `.lydrc` decks, lists other
-decks as reference only).
+`device_models/`, `reference/` (a README each) and a settings-only `pdk.toml`.
+*A kit is its folders* (`kitlayout.py`): `Pdk` reads the files from them on
+every load (technology LEF first by content, a typical Liberty preferred,
+every `.lydrc` run, other decks reported as reference, `.lib` models need a
+section in `[spice] model_libs`); a choice the folders leave open is an error
+naming the files and the `pdk.toml` key that settles it. Explicit `[files]`,
+`[spice] models`/`model_libs` and `[[drc.decks]]` still win (flat kits such as
+`tests/data/minipdk`). `pdk.toml` is optional for a kit in the folder layout.
 
 *Unattended runs* (`rhythmock [-w NAME] agent prompt "PROMPT" [-a NAME]
 [-m MODEL] [-f FILE]...`, `autorun.py`): `agent init` declares the

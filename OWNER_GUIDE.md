@@ -330,9 +330,11 @@ for it in `USER-DATA/ProcessDesignKit/` with one labeled folder per kind of
 file: `technology/` (the technology file and layer map), `design_rules/` (rule
 decks), `cell_library/` (the ready-made cells), `device_models/` (transistor
 models for simulation) and `reference/` (manuals and notes). Each has a README
-saying what goes in it. Copy the files in, run `pixi run rhythmock pdk scan
-mykit` (it writes their names into the kit's settings), then `pixi run
-rhythmock --pdk mykit doctor`, which says in plain words what is still missing.
+saying what goes in it. Those folders *are* the kit: copy each file into its
+folder and rhythmock uses it from there, nothing else to do. Then `pixi run
+rhythmock --pdk mykit doctor` says in plain words what is still missing (the
+few settings that cannot be found by looking, like the names of the supply
+pins, go into the kit's `pdk.toml`).
 
 **Can a script do everything the AI can?** Yes: `pixi run rhythmock tool
 NAME ...` runs any of the AI's tools (`tool --list` shows all of them), so a

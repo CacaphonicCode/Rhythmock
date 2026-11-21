@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.20.0, 169
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.21.0, 169
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -239,8 +239,11 @@ keep the kit. To add a kit:
 
     pixi run rhythmock pdk new mykit            # USER-DATA/ProcessDesignKit/mykit/ with labeled folders:
                                                 #   technology/ design_rules/ cell_library/ device_models/ reference/
-    pixi run rhythmock pdk scan mykit           # after copying the files in: writes their paths into pdk.toml
+                                                # copy each file into its folder: that is all, they are read from there
     pixi run rhythmock --pdk mykit doctor       # what is still missing, and how to fix it
+
+A kit is stored as those folders (the free kit too); its `pdk.toml` holds only
+the settings that cannot be found by looking at the files.
 
 **Your own data: `USER-DATA/`.** Workspaces (`USER-DATA/workspaces/`, with
 `default/` for commands that name none), kits (`USER-DATA/ProcessDesignKit/`),
