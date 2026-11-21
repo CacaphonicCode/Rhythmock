@@ -6,14 +6,34 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-20, v0.13.0)
+## Goal (2026-11-21): Verilog parameters and testbench simulation (v0.14.0, branch `feature/verilog-sim`)
 
-The last goal (a facelift for the web UI; branch `ui/facelift`) is done;
-what it changed is in `HANDOFF.md` ("v0.12.0") and its commits.
+**Why.** The owner wants an agent to be able to write a parametric Verilog
+design (e.g. a carry-lookahead adder with each width a parameter), simulate it
+and synthesize it at chosen widths. Today `synthesize` cannot override
+parameters, and only the synthesized gates can be simulated (SPICE), not a
+Verilog testbench.
 
-**What to do next is in `docs/BACKLOG.md`.** Pick an item, write its goal and
-plan at the top of this file (copy the template below), commit that, then
-start. The rules for working on this project are in `../FOR_FUTURE_MODELS.md`.
+**Plan** (tick when committed):
+
+1. [ ] `synthesize(..., parameters={NAME: value})` (Yosys `hierarchy
+       -chparam`); the design's Verilog is kept as `<design>/source.v`; a
+       "parameters" box under New design; test.
+2. [ ] Icarus Verilog 13 through pixi (not on Apple-silicon Macs, like
+       ngspice); tool `verilog_simulate` (testbench + optionally the design's
+       Verilog; output, $finish, VCD); a section in the Simulate tab; tests.
+3. [ ] Docs (README, rhythmock/README, AGENT_GUIDE, THIRD_PARTY, HANDOFF
+       v0.14.0); full test run; PR, merge.
+
+Next, its own PR: an assistant panel in the web UI for any connected AI
+agent (provider-agnostic, not Claude-specific).
+
+**If you pick this up half-way:** `git log` shows which steps are
+committed; run `git status` and `pixi run test` first.
+
+## Log
+
+(newest first)
 
 ## Template
 
