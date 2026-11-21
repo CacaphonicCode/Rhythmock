@@ -161,12 +161,13 @@ def test_drawing_tools_zoom_and_pan(pdk, tmp_path, monkeypatch):
             page.select_option("#vdef", "M2_M1")
             n = count()
             page.mouse.click(*px(6, 6))
-            page.wait_for_function(f"document.getElementById('objpanel').innerText.includes('via')")
+            # (the empty panel's hint mentions "via" and "label" too: wait for this object's own line)
+            page.wait_for_function("document.getElementById('objpanel').innerText.includes('via M2_M1')")
             assert count() == n + 1
             page.fill("#ltext", "out")
             page.click("#toolseg [data-tool=label]")
             page.mouse.click(*px(7, 7))
-            page.wait_for_function("document.getElementById('objpanel').innerText.includes('label')")
+            page.wait_for_function("document.getElementById('objpanel').innerText.includes('label metal2')")
             assert any(o.get("text") == "out" for o in objs().values())
 
             # Keep-out tool: a drag marks an area, listed on the Layout tab

@@ -303,6 +303,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
    <option value="empty">empty schematic (draw it by hand)</option></select></div>
  <div class="row" id="ndfilerow" style="display:none"><input id="ndpath" size="44" placeholder="file path, e.g. rhythmock/examples/counter4.v (relative to where rhythmock runs)"></div>
  <textarea id="ndtext" rows="7" placeholder="module inv(input a, output y);&#10;  assign y = ~a;&#10;endmodule"></textarea>
+ <div class="row" id="ndparamrow"><input id="ndparams" size="34" placeholder="parameters (optional), e.g. A_WIDTH=4, B_WIDTH=4"></div>
  <div class="row"><span id="ndtoprow"><input id="ndtop" size="12" placeholder="top module"></span><button id="ndcreate" class="primary" onclick="newDesign()">Create</button>
   <span class="muted">Verilog is synthesized into a schematic of library cells.</span></div>
  </div>
@@ -366,6 +367,13 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row"><button id="btran" onclick="tranSim()">Transient</button> for <input id="simstop" size="4" value="10"> ns, inputs:</div>
  <textarea id="siminputs" rows="3" placeholder='{"a": {"clock": {"period_ns": 2}}, "b": 1}   (0/1, {"volts":..}, {"clock":..}, {"bits":"0110","period_ns":1}, {"pwl":[[t,v],..]})'></textarea>
  <div id="simout"></div>
+ <h3>Verilog testbench (Icarus Verilog)</h3>
+ <div class="muted">Runs the Verilog itself, as written, with a testbench that prints with $display and ends with $finish.
+  (The SPICE runs above simulate the synthesized gates.)</div>
+ <textarea id="vtb" rows="7" placeholder="module tb;&#10;  reg a, b; wire y;&#10;  mydesign dut(.a(a), .b(b), .y(y));&#10;  initial begin a = 0; b = 1; #1 $display(&quot;y = %b&quot;, y); $finish; end&#10;endmodule"></textarea>
+ <div class="row"><label><input type="checkbox" id="vincl" checked> together with this design's Verilog</label>
+  top <input id="vtop" size="8" placeholder="(auto)"><button id="bvsim" onclick="verilogSim()">Run testbench</button></div>
+ <div id="vout"></div>
  </div>
 
  <div class="pane" id="pane-history">
@@ -490,16 +498,18 @@ function resized(b,c,p){let [x1,y1,x2,y2]=b;const x=snap(p[0]),y=snap(p[1]);
   return [Math.min(x1,x2),Math.min(y1,y2),Math.max(x1,x2),Math.max(y1,y2)]}
 async function q(method,args){const r=await fetch('/api/call',{method:'POST',body:JSON.stringify({method,args:{design:D,...args}})});
   const j=await r.json();if(j.error){say(j.error);return null}return j.result}
-async function pick(p){sel=null;showSel();const t=4*upp();
-  const r=await q('layout_query',{bbox:[p[0]-t,p[1]-t,p[0]+t,p[1]+t],limit:60});if(!r)return;
+async function pick(p){sel=null;showSel();const t=4*upp(),my=++selSeq;
+  const r=await q('layout_query',{bbox:[p[0]-t,p[1]-t,p[0]+t,p[1]+t],limit:60});if(!r||my!==selSeq)return;
   const rank={label:0,via:1,rect:2,path:2,polygon:2,inst:3},area=b=>(b[2]-b[0])*(b[3]-b[1]);
   const c=r.objects.sort((a,b)=>(rank[a.type]-rank[b.type])||(area(a.bbox_abs)-area(b.bbox_abs)));
   if(!c.length){selObj=null;pickAt=null;showObj();return}
   const same=pickAt&&Math.abs(pickAt[0]-p[0])<=t&&Math.abs(pickAt[1]-p[1])<=t;
   pickI=same?(pickI+1)%c.length:0;pickAt=p;selObj=c[pickI];showObj();tab('layout');
   if(c.length>1)$('objhint').textContent=`object ${pickI+1} of ${c.length} under the pointer; click again for the next`}
-async function reselect(id,bbox){const r=bbox&&await q('layout_query',{bbox,limit:400});
-  selObj=r&&r.objects.find(o=>o.id==id)||null;showObj()}
+// a selection answer that arrives after a newer selection was made is dropped
+let selSeq=0;
+async function reselect(id,bbox){const my=++selSeq,r=bbox&&await q('layout_query',{bbox,limit:400});
+  if(my!==selSeq)return;selObj=r&&r.objects.find(o=>o.id==id)||null;showObj()}
 function pxBox(b){const v=view.view,W=$('img').width,H=$('img').height;
   return {l:(b[0]-v[0])/(v[2]-v[0])*W,t:(v[3]-b[3])/(v[3]-v[1])*H,w:(b[2]-b[0])/(v[2]-v[0])*W,h:(b[3]-b[1])/(v[3]-v[1])*H}}
 function showObj(d,box){const h=$('hl');
@@ -623,16 +633,23 @@ async function runTool(){const t=TOOLS.find(x=>x.name==$('tname').value);const a
 async function loadActivity(){if(!D)return;try{const a=await get('/api/activity?limit=12&design='+encodeURIComponent(D));
   $('actl').innerHTML=`<div>${a.n_calls} calls, ${a.n_errors} errors</div><table>`+a.recent.slice().reverse().map(r=>`<tr><td>${esc(r.t.slice(11))}</td><td>${esc(r.source)}</td><td>${esc(r.tool)}</td><td>${r.ok?'':'<span class="pill bad" title="'+esc(r.error||'')+'">error</span>'}</td><td>${Math.round(r.ms)} ms</td></tr>`).join('')+'</table>'}catch(e){}}
 function ndSrc(){const v=$('ndsrc').value;$('ndtext').style.display=v=='vtext'?'':'none';
-  $('ndfilerow').style.display=(v=='vtext'||v=='empty')?'none':'';$('ndtoprow').style.display=v=='empty'?'none':''}
+  $('ndfilerow').style.display=(v=='vtext'||v=='empty')?'none':'';$('ndtoprow').style.display=v=='empty'?'none':'';
+  $('ndparamrow').style.display=(v=='vtext'||v=='vfile')?'':'none'}
+// "A=4, NAME=fast" -> {A:4, NAME:"fast"}; null when the box is empty
+function ndParams(){const s=$('ndparams').value.trim();if(!s)return null;const o={};
+  for(const part of s.split(/[,;\n]+/)){const m=/^\s*([A-Za-z_]\w*)\s*=\s*(.+?)\s*$/.exec(part);if(!m)throw new Error(`parameters: "${part.trim()}" is not NAME=value`);
+    o[m[1]]=/^-?\d+$/.test(m[2])?+m[2]:m[2]}return o}
 async function newDesign(){const n=$('ndname').value.trim(),v=$('ndsrc').value,top=$('ndtop').value.trim(),path=$('ndpath').value.trim();
   if(!n){say('Give the new design a name.');return}
   if([...$('design').options].some(o=>o.value==n)&&!confirm(`Design "${n}" exists. Replace its schematic (and reset its layout)?`))return;
-  let r=null;
+  let r=null,params=null;
+  try{params=ndParams()}catch(e){say(e.message);return}
+  const pa=params?{parameters:params}:{};
   if(v=='vtext'){const src=$('ndtext').value;const m=/\bmodule\s+(\w+)/.exec(src);
     if(!src.trim()){say('Type or paste the Verilog first.');return}
-    r=await call('synthesize',{design:n,top:top||(m&&m[1])||n,verilog_source:src})}
+    r=await call('synthesize',{design:n,top:top||(m&&m[1])||n,verilog_source:src,...pa})}
   else if(v=='vfile'){if(!path){say('Give the path of the Verilog file.');return}
-    r=await call('synthesize',{design:n,top:top||n,verilog_path:path})}
+    r=await call('synthesize',{design:n,top:top||n,verilog_path:path,...pa})}
   else if(v=='netlist'){if(!path){say('Give the path of the netlist.');return}
     r=await call('schematic_import',{design:n,path,...(top?{top}:{})})}
   else if(v=='gds'){if(!path){say('Give the path of the layout file.');return}
@@ -651,6 +668,14 @@ async function runLvs(){const r=await call('run_lvs',{level:$('lvslevel').value}
   showOut(`<span class="pill ${r.match?'ok':'bad'}">${r.match?'match':'mismatch'}</span> ${esc(r.level||'')} level, ${r.n_errors!=null?r.n_errors:(r.errors||[]).length} error(s)`+
     (r.layout_devices?`<br>devices: layout ${esc(JSON.stringify(r.layout_devices))}, schematic ${esc(JSON.stringify(r.schematic_devices))}`:'')+
     (r.errors||[]).slice(0,12).map(e=>'<br>'+esc(JSON.stringify(e))).join(''))}
+async function verilogSim(){const a={include_design:$('vincl').checked};
+  if($('vtb').value.trim())a.testbench_source=$('vtb').value;if($('vtop').value.trim())a.top=$('vtop').value.trim();
+  $('vout').innerHTML='<div class="muted">simulating...</div>';const r=await call('verilog_simulate',a);if(!r){$('vout').innerHTML='';return}
+  const lines=r.output||r.log||[];
+  $('vout').innerHTML=`<span class="pill ${r.ok&&!r.flagged_lines.length?'ok':'bad'}">${r.ok?(r.finished?'finished':'ran'):esc(r.error||'failed')}</span> `+
+    (r.flagged_lines&&r.flagged_lines.length?`${r.flagged_lines.length} line(s) with FAIL / ERROR / MISMATCH `:'')+
+    (r.waveforms&&r.waveforms.length?`<span class="muted">waveforms: ${r.waveforms.map(esc).join(', ')}</span>`:'')+
+    `<pre class="out">${esc(lines.join('\n'))}</pre>`}
 function simArgs(){const a={source:$('simsrc').value};return a}
 async function spiceNet(){const r=await call('spice_netlist',{source:$('simsrc').value,parasitics:$('simpar').checked});if(!r)return;
   $('simout').innerHTML=`<div class="muted">${r.n_devices} devices, written to ${esc(r.path)}</div><pre class="out">${esc(r.preview)}</pre>`}

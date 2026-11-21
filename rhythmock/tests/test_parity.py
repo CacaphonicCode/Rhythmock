@@ -54,7 +54,7 @@ def test_every_control_on_the_page_calls_an_existing_tool(pdk, tmp_path):
             "constraint_add", "constraint_remove", "layout_add_shapes", "layout_place", "export_layout",
             # editing and saving (the owner asked for undo/redo, clickable shapes, explicit saving)
             "undo", "redo", "design_save", "design_save_as", "design_revert", "layout_move", "layout_modify",
-            "layout_delete"}
+            "layout_delete", "verilog_simulate"}
     assert flow <= used, sorted(flow - used)
 
 

@@ -103,11 +103,15 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
 
     @tool
     def synthesize(design: str, top: str, verilog_path: str | None = None,
-                   verilog_source: str | None = None, reset_layout: bool = True) -> dict:
+                   verilog_source: str | None = None, reset_layout: bool = True,
+                   parameters: dict | None = None) -> dict:
         """Synthesize Verilog (file path or inline source) with Yosys onto the
         PDK cell library and store the result as the schematic of `design`.
-        `top` is the top module name. Region constraints are kept."""
-        return S.synthesize(design, top, verilog_path, verilog_source, reset_layout)
+        `top` is the top module name. `parameters` overrides parameters of the
+        top module, e.g. {"A_WIDTH": 8, "MODE": "fast"}. The Verilog is kept with
+        the design (verilog_simulate can run it with a testbench). Region
+        constraints are kept."""
+        return S.synthesize(design, top, verilog_path, verilog_source, reset_layout, parameters)
 
     @tool
     def schematic_import(design: str, path: str, fmt: str = "auto", top: str | None = None,
@@ -387,6 +391,23 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         layer; no wire resistance, no coupling); parasitics=false leaves it out."""
         return S.simulate(design, inputs, tstop_ns, source, outputs, tstep_ns, measures, load_ff, max_points,
                           parasitics)
+
+    @tool
+    def verilog_simulate(design: str | None = None, testbench_source: str | None = None,
+                         testbench_path: str | None = None, include_design: bool = True,
+                         extra_paths: list[str] | None = None, top: str | None = None,
+                         parameters: dict | None = None, timeout_s: float = 60.0) -> dict:
+        """Run Verilog as written, with Icarus Verilog (SystemVerilog 2012): a
+        testbench (inline `testbench_source` or a file) together with the Verilog of
+        `design` (kept when it was synthesized; include_design=false to leave it
+        out) and any `extra_paths`. `top` is the root module (default: every module
+        nothing instantiates); `parameters` override the root's. The testbench should
+        print with $display and end with $finish. Returns the printed output, whether
+        $finish was reached, lines containing FAIL, ERROR or MISMATCH, and waveform
+        files ($dumpfile) in the design's sim/ folder. This simulates the Verilog
+        itself; simulate / simulate_logic run the synthesized gates with SPICE."""
+        return S.verilog_simulate(design, testbench_source, testbench_path, include_design, extra_paths, top,
+                                  parameters, timeout_s)
 
     @tool
     def simulate_logic(design: str, source: str = "both", vectors: list[dict[str, int]] | None = None,

@@ -18,4 +18,4 @@ FreePDK45 distribution (NCSU EDA wiki) and in
 https://github.com/mflowgen/freepdk-45nm for reference under those terms.
 
 Python dependencies (installed from PyPI, not bundled): klayout (GPL-3.0),
-yowasp-yosys (ISC), mcp (MIT), pytest (MIT). Optional external programs: ngspice (BSD), KLayout (GPL), Playwright (Apache 2.0) with Chrome or Chromium.
+yowasp-yosys (ISC), mcp (MIT), pytest (MIT). Optional external programs: ngspice (BSD), Icarus Verilog (GPL), KLayout (GPL), Playwright (Apache 2.0) with Chrome or Chromium.

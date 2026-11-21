@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.13.0, 134
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.14.0, 137
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -64,8 +64,8 @@ in its own repository (cloned next to this one).
 ## What you need
 
 **One program: [pixi](https://pixi.sh).** It installs everything else into
-`.pixi/` in this folder (about 800 MB): Python, the Python packages, Yosys
-and the ngspice simulator. `pixi.lock` pins the exact version of every one of
+`.pixi/` in this folder (about 800 MB): Python, the Python packages, Yosys,
+the ngspice circuit simulator and the Icarus Verilog simulator. `pixi.lock` pins the exact version of every one of
 them, so every computer runs the same versions. `pixi run test` also
 downloads the browser for the web-UI tests, into `~/.cache/ms-playwright`
 (Playwright's usual place). No root, nothing installed system-wide.
@@ -85,8 +85,8 @@ the terminal).
 
 Plus git, to get the repository, and internet access the first time.
 Supported and tested: Linux. WSL and Windows get the same packages through
-pixi but are lightly tested; on Apple-silicon Macs there is no ngspice
-package, so simulation is unavailable there.
+pixi but are lightly tested; on Apple-silicon Macs there are no ngspice and
+Icarus Verilog packages, so simulation is unavailable there.
 
 **Optional, not needed for anything else:** the KLayout *application*, to run
 the open kit's rule deck live as a second opinion in `run_drc`. The tests do
@@ -104,7 +104,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (134, about a minute). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (137, about a minute). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser) and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |

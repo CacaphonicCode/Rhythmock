@@ -16,14 +16,18 @@ platforms = ["linux-64", "win-64", "osx-64", "osx-arm64"]
 [dependencies]
 python = "3.12.*"
 
-# SPICE simulation (was a manual `apt install ngspice`). conda-forge has no
-# ngspice for Apple-silicon Macs; there rhythmock runs without simulation.
+# SPICE simulation (was a manual `apt install ngspice`) and Verilog simulation
+# (Icarus Verilog, for testbenches). conda-forge has neither for Apple-silicon
+# Macs; there rhythmock runs without them.
 [target.linux-64.dependencies]
 ngspice-exe = "41.*"
+iverilog = "13.*"
 [target.win-64.dependencies]
 ngspice-exe = "41.*"
+iverilog = "13.*"
 [target.osx-64.dependencies]
 ngspice-exe = "41.*"
+iverilog = "13.*"
 
 [pypi-dependencies]
 rhythmock = { path = "./rhythmock", editable = true, extras = ["dev", "browser"] }
