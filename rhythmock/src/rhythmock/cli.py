@@ -36,19 +36,21 @@ installs everything by itself (a few minutes, needs internet).
 
 Getting started
   pixi run test              check that everything works (runs all tests)
-  pixi run ui                the web UI at http://127.0.0.1:8800, for working without an agent:
-                             Verilog -> schematic -> layout -> DRC and LVS -> SPICE simulation
+  pixi run ui                start rhythmock: the web UI at http://127.0.0.1:8800 (open it in a
+                             browser) and, in the same program, the MCP server for AI agents at
+                             http://127.0.0.1:8765/mcp. In the web UI: Verilog -> schematic ->
+                             layout -> DRC and LVS -> SPICE simulation
   pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4
                              run the whole chain once, on an example 4-bit counter
 
 Working with an AI agent
-  pixi run mcp               the MCP server an agent talks to, plus the same web UI at
-                             http://127.0.0.1:8800. The agent's program runs this command
-                             itself whenever the agent starts; typed by hand it just waits.
-  claude mcp add rhythmock -- pixi run --manifest-path "$PWD/pixi.toml" mcp --workspace "$PWD/workspace"
-                             connect Claude Code once, from this folder. Then, while the
-                             agent runs, open http://127.0.0.1:8800 to watch it and mark
-                             areas it must not touch.
+  claude mcp add --transport http rhythmock http://127.0.0.1:8765/mcp
+                             connect Claude Code once. Then, while `pixi run ui` runs, the
+                             agent works on the same designs and you watch it in the web UI
+                             and mark areas it must not touch.
+  pixi run mcp               the same server for agent programs that must start it themselves
+                             (they talk to it through its input and output; typed by hand it
+                             just waits). It also serves the web UI.
 
 More
   pixi run rhythmock --help  every rhythmock command

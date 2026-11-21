@@ -6,7 +6,7 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-20, v0.12.0)
+## Status: nothing is half-finished (2026-11-20, v0.13.0)
 
 The last goal (a facelift for the web UI; branch `ui/facelift`) is done;
 what it changed is in `HANDOFF.md` ("v0.12.0") and its commits.

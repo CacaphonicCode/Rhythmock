@@ -120,3 +120,36 @@ def test_answers_are_compact_json_text(server):
     assert '{"id": "FreePDK45:METAL1.1", "text": ' in text
     r = _cli(url, "tools")
     assert "schematic_get(design, part=\"summary\")" in r.stdout and "takes `design`" in r.stdout
+
+
+def test_one_program_serves_the_web_ui_and_agents(tmp_path):
+    """`pixi run ui` runs the MCP server over HTTP, which also serves the web UI: the
+    person opens the page, an agent connects to the URL, both in one program. The page
+    can tell a server that is merely ready from one an agent is using."""
+    import json as _json
+    import os
+    import urllib.request
+    port, ui_port = _free_port(), _free_port()
+    proc = subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(tmp_path),
+                             "--transport", "streamable-http", "--port", str(port), "--ui-port", str(ui_port)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env={**os.environ, "RHYTHMOCK_DECK_MODE": "off"})
+    try:
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                socket.create_connection(("127.0.0.1", ui_port), timeout=0.2).close()
+                break
+            except OSError:
+                assert proc.poll() is None, "server exited"
+                time.sleep(0.1)
+        page = urllib.request.urlopen(f"http://127.0.0.1:{ui_port}/", timeout=10).read().decode()
+        assert "<title>rhythmock</title>" in page
+        designs = lambda: _json.loads(urllib.request.urlopen(f"http://127.0.0.1:{ui_port}/api/designs", timeout=10).read())
+        a = designs()["agent_server"]
+        assert a["attached"] and a["transport"] == "streamable-http" and "seconds_since_agent_call" not in a
+        client.call_tool(f"http://127.0.0.1:{port}/mcp", "pdk_info")      # an agent's call
+        assert designs()["agent_server"]["seconds_since_agent_call"] < 60
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)

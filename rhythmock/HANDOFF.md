@@ -16,6 +16,26 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.13.0 (2026-11-20): one command for people and agents
+
+The owner asked why the web UI and the MCP server were separate commands when
+they are meant to run together. The separation came only from the stdio
+transport, where the agent's program starts the server.
+
+* `pixi run ui` now runs `rhythmock mcp --transport streamable-http --port
+  8765`: one program serving the web UI (8800) and the MCP server
+  (http://127.0.0.1:8765/mcp). Claude Code connects once with
+  `claude mcp add --transport http rhythmock http://127.0.0.1:8765/mcp`.
+  `pixi run mcp` (stdio) remains for agent programs that must start the
+  server themselves; it also serves the UI. `rhythmock ui` (UI only) is
+  unchanged for the command line.
+* An HTTP server runs whether or not an agent is connected, so
+  `agent_server()` adds `seconds_since_agent_call` (from the end of
+  `activity.jsonl`); the header says "ready for agents" or "agent active"
+  (last call under two minutes ago); stdio keeps "agent attached".
+* Test: `test_client_http.py`, "one program serves the web UI and agents".
+* Checked: `pixi run test` 134 passed; `pixi run ui` answered on both ports.
+
 ## v0.12.0 (2026-11-20): a facelift for the web UI
 
 The owner found the page "pretty obtuse" and asked for a new coat of paint.
