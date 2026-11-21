@@ -16,6 +16,43 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.16.0 (2026-11-21): assistant health check, run feedback, owner approval
+
+The owner asked for common providers filled in, a check that they are on the
+system, whether agents can ask permission in the app, and whether a refused
+permission shows as an error.
+
+* Measured first, Claude Code 2.1.330 against a throwaway server: in
+  `--permission-mode manual` without `--allowedTools`, `claude -p` refused
+  `layout_add_shapes`, **exited 0**, rhythmock received no call, and only the
+  model's wording mentioned it. With `--allowedTools mcp__rhythmock` it
+  worked; `--mcp-config` with inline JSON connects it without setup.
+* `assistants.example.toml`: Claude Code (tested), Codex, Gemini CLI,
+  OpenCode, Copilot CLI (untested; installed here: Claude Code and OpenCode),
+  all switched on; new optional fields `check`, `setup`, `install`.
+* `assistants.health()` / `health_all()`: installed, starts (`--version`),
+  connected (`check` exits 0 and mentions rhythmock, or the command contains
+  `{mcp_url}`). Web: Check button, `/api/assistants/check`; terminal:
+  `rhythmock assistants`. Test button: a run with `test=True` asks for one
+  `list_designs` call and passes only if it reaches the activity log.
+* Every run reports the MCP calls logged since it started (read from the end
+  of `activity.jsonl` as it was at the start; includes other agents working
+  at the same time) and warns on none, on a non-zero exit, and on refusals.
+* `approvals.py`: when "ask" is on, MCP calls to tools outside `READ_ONLY`
+  wait (asynchronously, in `server._guard_arguments`; the sync wrapper is
+  the fallback) for Allow/Deny from the page; files under
+  `<workspace>/approvals/`, so it works across processes. Endpoints
+  `/api/approvals`, `/api/approvals/answer`, `/api/approvals/settings`;
+  no MCP tool on purpose (test_parity says why).
+* Not done: in-app answers to the agent programs' *own* permission questions
+  (shell, files). Claude Code has a hook for it (`--permission-prompt-tool`),
+  and the Agent Client Protocol (ACP) does it for several programs; see
+  BACKLOG. Delegation between different assistant programs through rhythmock
+  is also not done; sub-agents built into an agent program already share its
+  rhythmock connection.
+* Tests: `tests/test_approvals.py` (also over a real HTTP MCP server),
+  additions to `tests/test_assistants.py`.
+
 ## v0.15.0 (2026-11-21): an Assistant tab for any AI agent
 
 The owner wants to ask an AI for help from the web UI while working by hand,

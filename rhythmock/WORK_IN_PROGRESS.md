@@ -6,10 +6,10 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-21, v0.15.0)
+## Status: nothing is half-finished (2026-11-21, v0.16.0)
 
-The last goal (an Assistant tab for any AI agent) is done; see `HANDOFF.md`
-("v0.15.0").
+The last goal (assistant health check, run feedback and owner approval) is
+done; see `HANDOFF.md` ("v0.16.0").
 
 **What to do next is in `docs/BACKLOG.md`.** Write the goal and plan here
 (template below) and commit before starting.

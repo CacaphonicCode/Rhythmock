@@ -335,6 +335,26 @@ entry in `lvs_devices.extract_devices`; keep the present keys working.
 **Done when** a test with two flavours told apart by a marker layer passes on
 `tests/data/minipdk`, and the old tests are unchanged.
 
+### B8. Assistants: the agent programs' own permission questions, delegation — ANY
+
+**State (v0.16.0).** rhythmock asks the owner before an agent changes a design
+(`approvals.py`), for every provider. The agent programs' *own* permission
+questions (running shell commands, writing files) are not shown in the page:
+`assistants.example.toml` allows the rhythmock tools and the programs refuse
+the rest. **Options.** (1) Claude Code only: `--permission-prompt-tool
+mcp__rhythmock__<tool>` sends its questions to an MCP tool, which could hand
+them to the same approval box; it answers `{"behavior": "allow"}` or
+`{"behavior": "deny", "message": ...}` (check the current Claude Code docs).
+(2) Several providers: become an Agent Client Protocol (ACP) client: the
+agent asks `session/request_permission` and the host answers. Gemini CLI and
+OpenCode (`opencode acp`) speak it natively, Claude Code and Codex through
+adapters; a 2026 report says Copilot CLI never asks. Larger: rhythmock would
+start agents over ACP instead of as command lines. **Delegation.** Sub-agents
+built into an agent program already share its rhythmock connection. Asking a
+*different* assistant program through rhythmock would need an MCP tool,
+owner opt-in per entry, a depth limit of one, and a way to tell the calls of
+the two agents apart (rhythmock sees only "an agent"); not started.
+
 ### B7. Smaller items — ANY
 
 * Rule-deck violations carry no measured value (the deck's markers have none);

@@ -11,6 +11,7 @@
     rhythmock task list | task setup tasks/t3_....json       # graded starting points for agent experiments
     rhythmock score d                                       # result and number of tool calls of an agent run
     rhythmock ui [--port 8800]                              # web UI to watch / edit the workspace
+    rhythmock assistants                                    # are the AI programs in assistants.toml installed and connected?
     rhythmock mcp [server options]                          # same as rhythmock-mcp
     rhythmock --pdk KIT doctor                              # is the kit complete? what to fix (doctor.py)
     rhythmock --pdk KIT compare --gds ref.gds --calibre ref.drc.results   # agreement with the real tool (compare.py)
@@ -83,6 +84,8 @@ def main(argv: list[str] | None = None):
     u.add_argument("--port", type=int, default=8800)
     u.add_argument("--host", default="127.0.0.1")
     u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: ./assistants.toml)")
+    asg = sub.add_parser("assistants", help="health check of the AI agent programs in assistants.toml")
+    asg.add_argument("--assistants", help="default: ./assistants.toml")
     im = sub.add_parser("import", help="use a SPICE/CDL, gate-level Verilog or JSON netlist as the schematic")
     im.add_argument("netlist")
     im.add_argument("--design", required=True)
@@ -220,6 +223,25 @@ def main(argv: list[str] | None = None):
         elif a.cmd == "ui":
             from .ui import serve
             serve(S, a.host, a.port, assistants_path=a.assistants)
+        elif a.cmd == "assistants":
+            from pathlib import Path as _P
+            from . import assistants as _A
+            path = _P(a.assistants) if a.assistants else _P.cwd() / "assistants.toml"
+            found = _A.load(path)
+            if not found:
+                print(f"no assistants in {path}: copy assistants.example.toml there")
+                return 1
+            srv = S.agent_server()
+            url = f"{srv['address']}/mcp" if srv.get("attached") and srv.get("address") else None
+            print(f"{path}; rhythmock MCP server: {url or 'not running (start it with: pixi run ui)'}")
+            for h in _A.health_all(found, url, _P.cwd()):
+                state = "ready" if h.get("ready") else "not installed" if h.get("installed") is False else "NOT READY"
+                print(f"\n{h['name']}: {state}")
+                for k in ("path", "version", "connection", "hint"):
+                    if h.get(k):
+                        print(f"  {k:10s} {h[k]}")
+            print("\nOnly a test run shows whether an agent may really use the tools: Test in the web UI's Assistant tab.")
+            return 0
         elif a.cmd == "sim":
             vec = json.loads(open(a.vectors).read()) if a.vectors else None
             r = S.simulate_logic(a.design, a.source, vec, a.clock, a.period)

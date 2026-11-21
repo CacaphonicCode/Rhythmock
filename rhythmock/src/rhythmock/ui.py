@@ -21,6 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .api import ORIENTS, ApiError, Session
+from .approvals import Approvals
 from .tools import build_tools, check_arguments
 
 def tool_table(S: Session) -> dict:
@@ -84,7 +85,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     from . import assistants as _assist
     tools = tool_table(S)
     apath = Path(assistants_path) if assistants_path else Path.cwd() / "assistants.toml"
-    runner = _assist.Runner(Path.cwd())
+    runner = _assist.Runner(Path.cwd(), S.ws)
+    approvals = Approvals(S.ws)
 
     def mcp_url():
         a = S.agent_server()
@@ -140,6 +142,14 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                                                        "found": a["found"]} for a in found]})
                 if u.path == "/api/assistant/run":
                     return self._json(runner.status(int(q.get("since", 0))))
+                if u.path == "/api/assistants/check":
+                    try:
+                        found = _assist.load(apath)
+                    except _assist.AssistantError as e:
+                        return self._json({"error": str(e)}, 400)
+                    return self._json({"results": _assist.health_all(found, mcp_url(), Path.cwd())})
+                if u.path == "/api/approvals":
+                    return self._json(approvals.status())
                 if u.path == "/":
                     return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
                 if u.path == "/favicon.ico":
@@ -194,11 +204,17 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         if req.get("context") is False:
                             a = {**a, "context": False}
                         return self._json({"result": runner.start(a, str(req.get("request", "")),
-                                                                  req.get("design"), req.get("selected"), mcp_url())})
+                                                                  req.get("design"), req.get("selected"), mcp_url(),
+                                                                  test=bool(req.get("test")))})
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/assistant/stop":
                     return self._json({"result": runner.stop()})
+                if u.path == "/api/approvals/answer":
+                    return self._json({"result": approvals.answer(str(req["id"]), bool(req["allow"]),
+                                                                  "" if req["allow"] else str(req.get("note", "")))})
+                if u.path == "/api/approvals/settings":
+                    return self._json({"result": approvals.set_asking(bool(req["ask"]))})
                 method, args = req.get("method"), req.get("args", {})
                 if urlparse(self.path).path != "/api/call" or method not in tools:
                     return self._json({"error": f"no such tool: {method}"}, 400)
@@ -291,6 +307,9 @@ header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:
 .pane{display:none;overflow:auto;padding:10px 12px 20px;flex:1} .pane.on{display:block}
 h3{margin:16px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)} .pane>h3:first-child{margin-top:2px}
 .card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:#fff}
+#apbar{position:fixed;bottom:16px;left:16px;z-index:60;max-width:min(640px,60vw);background:#fff8e6;border:1px solid #e0b44c;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.18);padding:8px 12px}
+#apbar code{display:block;max-height:5.5em;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:11px;margin:4px 0}
+.hrow{padding:5px 0;border-bottom:1px solid #eef0f3;overflow-wrap:anywhere} .hrow .muted{font-size:12px}
 .pill{display:inline-block;padding:2px 9px;border-radius:10px;font-weight:600}
 .ok{background:var(--okbg);color:var(--ok)}.bad{background:var(--badbg);color:var(--bad)}.na{background:#e6e9ee;color:#556}.warn{background:var(--warnbg);color:var(--warn)}
 button{font:inherit;padding:3px 10px;border:1px solid #9aa6b5;background:#fff;border-radius:6px;cursor:pointer;color:var(--ink)}
@@ -321,6 +340,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <span class="sep"></span>
  <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
  <span id="live" class="muted"></span><span id="wsp"></span></header>
+<div id="apbar" style="display:none"></div>
 <div id="wrap"><div id="left">
  <div id="tools" class="bar">
   <span class="seg" id="toolseg">
@@ -459,11 +479,19 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   them back. The programs are listed in <code id="aconf">assistants.toml</code>.</div>
  <div id="anone" class="card" style="display:none"></div>
  <div class="row"><select id="aname"></select>
+  <button id="bacheck" onclick="checkAssistants()" title="is each program installed, does it start, is it connected to rhythmock? (free, a few seconds)">Check</button>
+  <button id="batest" onclick="testAssistant()" title="runs the chosen assistant once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button>
   <label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label></div>
+ <div id="ahealth"></div>
+ <div class="row"><label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
+  <input type="checkbox" id="apask" onchange="setAsk()"> Ask me before agents change designs</label>
+  <span class="muted">(any agent, from any program; a question unanswered for 10 minutes counts as Deny)</span></div>
  <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter asks)"></textarea>
  <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Ask</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
   <span id="astat" class="muted"></span></div>
+ <div id="awarn"></div>
  <pre id="aout" class="out" style="max-height:55vh;min-height:120px"></pre>
+ <div id="acalls" class="muted"></div>
  <div id="amcp" class="muted"></div>
  </div>
 
@@ -754,35 +782,71 @@ async function verilogSim(){const a={include_design:$('vincl').checked};
     (r.waveforms&&r.waveforms.length?`<span class="muted">waveforms: ${r.waveforms.map(esc).join(', ')}</span>`:'')+
     `<pre class="out">${esc(lines.join('\n'))}</pre>`}
 // The Assistant tab: any agent program listed in assistants.toml (the page only sends the request)
-let aSince=0,aTimer=null;
+let aSince=0,aTimer=null,aHealth=null;
+function aLabel(a){const h=aHealth&&aHealth[a.name];
+  return esc(a.name)+(h?(!h.installed?' (not installed)':h.connected===false?' (not connected)':!h.ready?' (problem)':''):a.found?'':' (not installed)')}
 async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;
   const s=$('aname'),old=s.value;
-  s.innerHTML=j.assistants.map(a=>`<option value="${esc(a.name)}">${esc(a.name)}${a.found?'':' (program not found)'}</option>`).join('');
+  s.innerHTML=j.assistants.map(a=>`<option value="${esc(a.name)}">${aLabel(a)}</option>`).join('');
+  if(j.assistants.length&&!aHealth)checkAssistants();
   if(old&&j.assistants.some(a=>a.name==old))s.value=old;
   const none=!j.assistants.length;$('anone').style.display=(none||j.error)?'':'none';
   $('anone').innerHTML=j.error?`<span class="pill bad">error</span> ${esc(j.error)}`:none?
     `No assistants are set up yet. Copy <code>assistants.example.toml</code> (in the Rhythmock folder) to <code>${esc(j.config)}</code>
-     and uncomment the agent program(s) you use. Each one must also be connected to rhythmock's MCP server${j.mcp_url?' at <code>'+esc(j.mcp_url)+'</code>':''} in its own settings.`:'';
+     and press Check: it shows which of the listed programs are installed here and how to connect each one to rhythmock${j.mcp_url?' (at <code>'+esc(j.mcp_url)+'</code>)':''}.`:'';
   $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
     'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';
-  if(!(j.running&&j.running.running))$('bask').disabled=none;
+  if(!(j.running&&j.running.running)){$('bask').disabled=none;$('batest').disabled=none}$('bacheck').disabled=none;
   if(j.running&&j.running.running&&!aTimer)pollAssistant()}catch(e){}}
+// health check: free (no AI is asked); Test asks the chosen assistant one tiny question
+async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">checking the assistant programs...</div>';$('bacheck').disabled=true;
+  try{const j=await get('/api/assistants/check');if(j.error){$('ahealth').innerHTML=`<span class="pill bad">error</span> ${esc(j.error)}`;return}
+    aHealth={};for(const h of j.results)aHealth[h.name]=h;
+    const verdict=h=>!h.installed?'<span class="pill na">not installed</span>':h.starts===false?'<span class="pill bad">does not start</span>':
+      h.connected===false?'<span class="pill bad">not connected</span>':h.connected?'<span class="pill ok">ready</span>':'<span class="pill warn">installed; press Test</span>';
+    $('ahealth').innerHTML=j.results.map(h=>`<div class="hrow"><b>${esc(h.name)}</b> ${verdict(h)} <span class="muted">${esc(h.version||'')}</span>`+
+      (h.installed&&h.connection?`<div class="muted">connection: ${esc(h.connection)}</div>`:'')+(h.hint?`<div class="muted">${esc(h.hint)}</div>`:'')+'</div>').join('');
+    const s=$('aname'),old=s.value;for(const o of s.options){const h=aHealth[o.value];if(h)o.innerHTML=aLabel({name:o.value,found:h.installed})}
+    const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name}
+  catch(e){$('ahealth').innerHTML='<span class="pill bad">the check failed</span>'}finally{$('bacheck').disabled=false}}
+async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true})});
+  const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}
   const ctx=$('actx').checked,o=selObj;
   const sel=ctx&&o?{id:o.id,type:o.type,layer:o.layer,viadef:o.viadef,name:o.name,master:o.master,text:o.text,net:o.net,bbox_abs:o.bbox_abs}:null;
   const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx})});
   const j=await r.json();if(j.error){say(j.error);return}
-  say('');$('aout').textContent='';aSince=0;pollAssistant()}
+  say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function pollAssistant(){clearTimeout(aTimer);aTimer=null;
   try{const j=await get('/api/assistant/run?since='+aSince);if(!j.run)return;
     if(j.lines.length){const o=$('aout'),atEnd=o.scrollTop+o.clientHeight>=o.scrollHeight-4;
       o.textContent+=(o.textContent?'\n':'')+j.lines.join('\n');aSince=j.n_lines;if(atEnd)o.scrollTop=o.scrollHeight}
     const t=Math.round(j.seconds);
     $('astat').textContent=j.run.running?`${j.run.name} is working... ${t} s`:`${j.run.name}: ${j.run.stopped?'stopped':'finished (exit code '+j.run.exit_code+')'} after ${t} s`;
-    $('bastop').disabled=!j.run.running;$('bask').disabled=j.run.running;
+    $('bastop').disabled=!j.run.running;$('bask').disabled=$('batest').disabled=j.run.running;
+    const c=j.calls||{n:0,failed:0,recent:[]};
+    $('acalls').innerHTML=`rhythmock calls by agents during this run: <b>${c.n}</b>`+(c.failed?` (${c.failed} failed)`:'')+
+      (c.recent.length?': '+c.recent.map(x=>`<span class="pill ${x.ok?'ok':'bad'}" title="${esc(x.error||'')}">${esc(x.tool)}</span>`).join(' '):'');
+    if(!j.run.running){const w=(j.warnings||[]).map(x=>`<div class="card"><span class="pill warn">note</span> ${esc(x)}</div>`);
+      if(j.test_result)w.unshift(`<div class="card"><span class="pill ${j.test_result.passed?'ok':'bad'}">test ${j.test_result.passed?'passed':'failed'}</span> ${esc(j.run.name)}: ${esc(j.test_result.verdict)}</div>`);
+      $('awarn').innerHTML=w.join('')}
     if(j.run.running)aTimer=setTimeout(pollAssistant,700)}catch(e){aTimer=setTimeout(pollAssistant,2000)}}
 async function stopAssistant(){await fetch('/api/assistant/stop',{method:'POST',body:'{}'});pollAssistant()}
 $('areq').addEventListener('keydown',e=>{if(e.key=='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();askAssistant()}});
+// Approval of agent changes (approvals.py): answered only here, never by an agent
+async function setAsk(){await fetch('/api/approvals/settings',{method:'POST',body:JSON.stringify({ask:$('apask').checked})});pollApprovals()}
+async function answerApproval(id,allow){await fetch('/api/approvals/answer',{method:'POST',body:JSON.stringify({id,allow})});pollApprovals()}
+async function stopAsking(){$('apask').checked=false;await setAsk()}
+async function pollApprovals(){try{const j=await get('/api/approvals');$('apask').checked=j.ask;const b=$('apbar'),p=j.pending;
+  if(!p.length){b.style.display='none';b.dataset.ids='';return}
+  const ids=p.map(x=>x.id).join();if(b.dataset.ids==ids&&b.style.display!='none')return;b.dataset.ids=ids;
+  const x=p[0];b.innerHTML=`<b>An agent wants to run ${esc(x.tool)}</b>${x.design?' on <b>'+esc(x.design)+'</b>':''}`+
+    (p.length>1?` <span class="muted">(+${p.length-1} more waiting)</span>`:'')+`<code>${esc(x.args)}</code>`+
+    `<div class="row"><button id="apallow" class="primary" onclick="answerApproval('${x.id}',true)">Allow</button>`+
+    `<button id="apdeny" onclick="answerApproval('${x.id}',false)">Deny</button>`+
+    `<button onclick="stopAsking()" title="allow this and everything after it, and stop asking">Allow all, stop asking</button></div>`;
+  b.style.display=''}catch(e){}}
+setInterval(pollApprovals,1000);pollApprovals();
 function simArgs(){const a={source:$('simsrc').value};return a}
 async function spiceNet(){const r=await call('spice_netlist',{source:$('simsrc').value,parasitics:$('simpar').checked});if(!r)return;
   $('simout').innerHTML=`<div class="muted">${r.n_devices} devices, written to ${esc(r.path)}</div><pre class="out">${esc(r.preview)}</pre>`}

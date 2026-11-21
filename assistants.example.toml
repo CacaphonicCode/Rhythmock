@@ -1,48 +1,88 @@
 # Assistants for the web UI's Assistant tab: AI agent programs, from any provider,
 # that rhythmock starts when you ask for help on the page.
 #
-# To use: copy this file to assistants.toml (in this folder; it is not committed),
-# then uncomment the program(s) you use. Each program must ALSO be connected to
-# rhythmock's MCP server in its own settings, at http://127.0.0.1:8765/mcp (the
-# address `pixi run ui` serves), so that it can read and change designs.
+# To use: copy this file to assistants.toml (in this folder; it is not committed).
+# Every entry is switched on. Programs you do not have simply show as "not installed"
+# in the health check (the Check button in the Assistant tab, or `rhythmock
+# assistants` in a terminal); delete or comment out the ones you never want to see.
 #
 # Each [[assistant]] has:
 #   name      shown in the Assistant tab
 #   command   the program and its arguments, as a list. "{prompt}" is replaced by
 #             your request (one argument; no shell is involved). Without "{prompt}"
 #             the request is sent to the program's standard input.
-#             Also available: "{design}" (the open design), "{mcp_url}".
+#             Also available: "{design}" (the open design) and "{mcp_url}"
+#             (rhythmock's MCP address, normally http://127.0.0.1:8765/mcp).
+#   check     (optional) health check: a command whose answer mentions "rhythmock"
+#             when the program is connected to rhythmock. A command containing
+#             "{mcp_url}" passes the connection itself and needs no check.
+#   setup     (optional) how to connect it, shown when the check fails
+#   install   (optional) where to get the program, shown when it is missing
 #   cwd       (optional) folder to run in; default: where rhythmock runs
 #   timeout_s (optional) stop it after this many seconds; default 1800
 #   context   (optional) false = send only your words, without the note saying
 #             which design and object you have open; default true
 #
-# The examples below are starting points, written from each program's documented
-# non-interactive mode; none of them has been run with rhythmock yet
-# (2026-11-21). Check the program's own documentation for that mode ("print" /
-# "exec" / "run") and for how to let it use the rhythmock tools without asking
-# for permission every time (it cannot ask you from inside the web page).
+# Permission. An agent program normally asks before using a tool, and it cannot ask
+# you from inside the web page: in this mode it refuses instead, usually WITHOUT an
+# error (it still exits 0). So each command below lets the program use the rhythmock
+# tools, and only those, without asking. To keep the final say, tick "Ask me before
+# agents change designs" in the Assistant tab: rhythmock then holds every change an
+# agent makes until you press Allow or Deny on the page, whichever program it is.
+# The Test button shows whether an assistant really reaches rhythmock's tools.
+#
+# What was tried (2026-11-21): Claude Code 2.1.330, end to end, both with and
+# without the permission flag. OpenCode 2.1.4 was found installed, but its command
+# was not run. Codex, Gemini CLI and Copilot CLI were not installed; their entries
+# follow their documentation and have not been run with rhythmock.
 
-# Claude Code (Anthropic).
-# Connect once: claude mcp add --transport http rhythmock http://127.0.0.1:8765/mcp
-# [[assistant]]
-# name = "Claude Code"
-# command = ["claude", "-p", "{prompt}", "--allowedTools", "mcp__rhythmock"]
+# Claude Code (Anthropic). Tested. The command connects it to rhythmock itself
+# (--mcp-config), so there is nothing to set up; --allowedTools lets it use the
+# rhythmock tools and nothing else without asking.
+[[assistant]]
+name = "Claude Code"
+command = ["claude", "-p", "{prompt}",
+           "--mcp-config", '{"mcpServers": {"rhythmock": {"type": "http", "url": "{mcp_url}"}}}',
+           "--allowedTools", "mcp__rhythmock"]
+install = "https://code.claude.com/docs"
 
-# Codex CLI (OpenAI): non-interactive mode is `codex exec`.
-# [[assistant]]
-# name = "Codex"
-# command = ["codex", "exec", "{prompt}"]
+# Codex CLI (OpenAI). Untested. Non-interactive mode is `codex exec`. A report from
+# 2026 (github.com/openai/codex/issues/24135) says that `codex exec` may cancel MCP
+# tool calls that need approval; if Test fails, see Codex's "approvals" docs.
+[[assistant]]
+name = "Codex"
+command = ["codex", "exec", "{prompt}"]
+check = ["codex", "mcp", "list"]
+setup = "connect it once: codex mcp add rhythmock --url {mcp_url}"
+install = "https://developers.openai.com/codex/cli"
 
-# Gemini CLI (Google): non-interactive mode is `gemini -p`.
-# [[assistant]]
-# name = "Gemini"
-# command = ["gemini", "-p", "{prompt}"]
+# Gemini CLI (Google). Untested. Non-interactive mode is `gemini -p`; --trust on the
+# server lets it use the rhythmock tools without asking.
+[[assistant]]
+name = "Gemini"
+command = ["gemini", "-p", "{prompt}", "--allowed-mcp-server-names", "rhythmock"]
+check = ["gemini", "mcp", "list"]
+setup = "connect it once: gemini mcp add --transport http --trust rhythmock {mcp_url}"
+install = "https://geminicli.com/docs"
 
-# OpenCode (works with many model providers, including local models).
-# [[assistant]]
-# name = "OpenCode"
-# command = ["opencode", "run", "{prompt}"]
+# OpenCode (many model providers, including local models). Installed here, command
+# not run. Its --auto flag would approve every kind of tool (shell commands too), so
+# it is not used.
+[[assistant]]
+name = "OpenCode"
+command = ["opencode", "run", "{prompt}"]
+check = ["opencode", "mcp", "list"]
+setup = "connect it once: run `opencode mcp add` and add a remote server named rhythmock at {mcp_url}"
+install = "https://opencode.ai/docs"
+
+# GitHub Copilot CLI. Untested. Non-interactive mode is `copilot -p`; --allow-tool
+# rhythmock lets it use that server's tools without asking. No check command is
+# known, so use Test.
+[[assistant]]
+name = "Copilot"
+command = ["copilot", "-p", "{prompt}", "--allow-tool", "rhythmock"]
+setup = "connect it once: in copilot, /mcp add a server named rhythmock, type HTTP, at {mcp_url}"
+install = "https://docs.github.com/copilot/how-tos/copilot-cli"
 
 # Any program that reads the request from its standard input:
 # [[assistant]]

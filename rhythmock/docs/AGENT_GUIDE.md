@@ -55,6 +55,11 @@ transistor is poly crossing active; its width is the active dimension along
 the gate, its length the poly width. `design_status` then judges LVS at
 transistor level, including W and L.
 
+If the owner has switched on approval in the web UI, a call that changes
+something waits until they press Allow or Deny; reading and checking never
+wait. A refused call returns an error saying the owner did not approve it, and
+nothing was changed: do not send it again unchanged.
+
 `undo` takes back your last change (`redo` restores it; you can only undo
 your own changes, not the owner's); `layout_move` shifts objects as one step;
 `layout_query` lists objects by region,

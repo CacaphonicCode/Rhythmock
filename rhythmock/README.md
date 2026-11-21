@@ -102,6 +102,24 @@ input. The program uses the MCP tools like any agent. The web server answers
 only its own page (Host and Origin are checked), so other web sites in the
 same browser cannot start assistants or change designs.
 
+*Health check* (Check button, or `rhythmock assistants`): for each entry,
+whether the program is installed, starts (`--version`) and is connected to
+rhythmock (the entry's `check` command mentions "rhythmock", or its command
+passes `{mcp_url}` itself). *Test* runs the assistant once with a request to
+call `list_designs`, and passes only if that call reaches rhythmock. Every run
+lists the agent calls made while it ran and warns when there were none: an
+agent program that is not connected, or was refused the tools, normally still
+exits 0 (seen with Claude Code 2.1.330).
+
+*Approval* ("Ask me before agents change designs"): every agent call to a tool
+that is not in `approvals.READ_ONLY` waits until the owner presses Allow or
+Deny in a box on the page (10 minutes without an answer = Deny); the agent
+gets an error on Deny. It is rhythmock's own check, so it works for every
+provider: the agent program is told to trust the rhythmock tools
+(`assistants.example.toml` does that per program) and rhythmock asks instead.
+Requests are files under `<workspace>/approvals/`; only the page answers them
+(there is deliberately no MCP tool for it).
+
 **Editing and saving.** With Select, click a shape, via, label or cell to
 select it (click the same spot again for the next object underneath); its
 fields appear under "Selected object" and can be changed. Drag it to move it,

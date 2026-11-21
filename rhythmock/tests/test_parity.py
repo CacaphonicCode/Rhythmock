@@ -33,6 +33,12 @@ UI_ENDPOINTS = {
     "/api/assistant/run": None,
     "/api/assistant/ask": None,
     "/api/assistant/stop": None,
+    "/api/assistants/check": None,    # health check of those programs (also `rhythmock assistants`)
+    # Approving or refusing an agent's change: only the owner, at the page, may answer. An MCP
+    # tool for it would let an agent approve its own request, so there deliberately is none.
+    "/api/approvals": None,
+    "/api/approvals/answer": None,
+    "/api/approvals/settings": None,
 }
 
 
