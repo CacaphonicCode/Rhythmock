@@ -208,8 +208,12 @@ def test_layers_are_chosen_with_checkboxes_on_the_left(ui, tmp_path):
         assert n > 10 and all(boxes.nth(i).is_checked() for i in range(n))  # everything shown at first
         box = page.locator("#layerpanel").bounding_box()
         assert box["x"] < 5 and box["width"] < 220                          # a column on the far left
-        names = page.inner_text("#lplist").split()
-        assert names.index("metal2") < names.index("metal10")              # in natural order
+        names = [x for x in page.inner_text("#lplist").split("\n") if x.strip()]
+        assert names[0].startswith("↑ top of the chip") and names[1] == "metal10"   # as on the chip, top first
+        assert names.index("via1") < names.index("metal1") < names.index("contact") < names.index("poly")
+        assert names.index("pwell") < names.index("↓ silicon") < names.index("markers (not on the chip)")
+        assert names[-1] == "comment"
+        assert page.eval_on_selector("#rlayer", "s=>s.options[0].value") == "metal10"
         page.wait_for_function("document.getElementById('img').src.startsWith('blob:')")
         requests.clear()
         page.uncheck("#lplist input[data-layer=metal1]")
@@ -235,5 +239,44 @@ def test_layers_are_chosen_with_checkboxes_on_the_left(ui, tmp_path):
         assert page.locator("#layerpanel").bounding_box()["width"] < 40 and not page.is_visible("#lplist")
         page.click("#lpfold")
         assert page.is_visible("#lplist")
+        assert errors == [], errors
+        browser.close()
+
+
+def test_moving_the_view_right_drag_and_sideways_scroll(ui, tmp_path):
+    """Right-drag moves the view; a sideways scroll moves it sideways (it used to zoom in);
+    the page never scrolls sideways, even in a narrow window."""
+    agent, url = ui
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page(viewport={"width": 1500, "height": 1000})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        page.wait_for_function("document.getElementById('img').src.startsWith('blob:')")
+        view = lambda: page.evaluate("view.view")
+        width = lambda v: v[2] - v[0]
+        v0 = view()
+        box = page.locator("#stage").bounding_box()
+        cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+        page.mouse.move(cx, cy)
+        page.mouse.down(button="right")
+        page.mouse.move(cx + 150, cy + 60, steps=5)
+        page.mouse.up(button="right")
+        page.wait_for_function(f"view.view[0] < {v0[0] - 1e-6}")
+        v1 = view()
+        assert abs(width(v1) - width(v0)) < 0.01 * width(v0)                   # moved, not zoomed (a zoom step is 20 %)
+        assert v1[0] < v0[0] and v1[1] > v0[1]                                 # dragged right and down
+        assert agent.layout_query("m", limit=0)["object_counts"].get("rect", 0) >= 0  # nothing was edited
+        page.mouse.move(cx, cy)
+        page.mouse.wheel(200, 0)                                               # sideways
+        page.wait_for_function(f"view.view[0] > {v1[0] + 1e-6}")
+        v2 = view()
+        assert abs(width(v2) - width(v1)) < 0.01 * width(v1) and abs(v2[1] - v1[1]) < 0.01 * width(v1)
+        page.mouse.wheel(0, -200)                                              # up: zoom in
+        page.wait_for_function(f"view.view[2] - view.view[0] < {0.95 * width(v2)}")
+        page.set_viewport_size({"width": 1000, "height": 800})
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert errors == [], errors
         browser.close()

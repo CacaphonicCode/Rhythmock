@@ -6,11 +6,12 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-23, v0.25.0)
+## Status: nothing is half-finished (2026-11-23, v0.26.0)
 
-The last goal (snapshots and AI runs in the web UI, B9) is done; see
-`HANDOFF.md` ("v0.25.0"). **What to do next is in `docs/BACKLOG.md`.** Write
-the goal and plan here (template below) and commit before starting.
+The last goal (moving the view, sideways scrolling, layers in chip order) is
+done; see `HANDOFF.md` ("v0.26.0"). **What to do next is in
+`docs/BACKLOG.md`.** Write the goal and plan here (template below) and commit
+before starting.
 
 ## Template
 

@@ -276,7 +276,14 @@ the current work.
 
 **How do I choose which layers the picture shows?** Tick or untick them in the
 **Layers** list on the left (**All** / **None** at the top; the arrow folds the
-list away). Your choice is remembered in your browser.
+list away). Your choice is remembered in your browser. The list follows the
+chip from its top (the highest metal) down to the silicon (the wells); layers
+that are only drawing aids, not made on the chip, are listed apart as markers.
+
+**How do I move around the picture?** The mouse wheel zooms at the pointer.
+Drag with the right (or middle) mouse button, or hold Space and drag, to move
+the view; a sideways scroll on a touchpad moves it sideways. **Fit** shows the
+whole design again.
 
 **How do I ask an AI for help while I work in the web UI?** Open the
 **AI agents** tab (or click the "agent" badge at the top). It lists every AI

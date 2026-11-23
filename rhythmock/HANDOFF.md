@@ -16,6 +16,19 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.26.0 (2026-11-23): moving the view, sideways scrolling, layers in chip order
+
+* Right-drag pans (context menu off over the picture); a mostly sideways
+  scroll pans instead of zooming (the wheel handler read only deltaY, so a
+  sideways swipe zoomed in); the header wraps, html/body clip sideways
+  overflow (at ~1100 px the page was 86 px too wide).
+* `Pdk.layer_order()` (bottom to top, markers last; `[layers] order`
+  override), used by the layer list (top first), the layer menu and
+  `pdk_info.layer_stack`.
+* Verified: browser tests for panning, sideways scroll, zoom, no page
+  overflow at 1000 px, the list's order; unit tests for the order. Full
+  suite: 194 passed.
+
 ## v0.25.0 (2026-11-23): snapshots and AI runs in the web UI (B9)
 
 * A task from the AI agents tab writes `runs/<time>-web-<words>/` (prompt,

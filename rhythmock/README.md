@@ -108,7 +108,11 @@ summary / report / verbose log) and snapshots (`/api/workspaces/snapshot/new
 asks for "anyway" when an agent called less than a minute ago). The page
 waits for a new `server_started` id after a restart. A task from the AI agents
 tab writes `runs/<time>-web-<words>/` (`Runner(record_runs=True)`). **Layers**: a checkbox list on the left (hidden layers in
-the browser's localStorage), sent as `/img?layers=...`.
+the browser's localStorage), sent as `/img?layers=...`, in chip order
+(`Pdk.layer_order()`: the kit's layer list up to the first metal, then the
+via-definition chain, then markers; `pdk.toml [layers] order` overrides; agents
+get `layer_stack` from `pdk_info`). The picture: wheel zooms, a mostly
+sideways scroll pans, right/middle-drag or Space+drag pans.
 
 **AI agents tab** (formerly "Assistant"). Starts an AI agent program listed in `assistants.toml`
 (`USER-DATA/agents/assistants.toml`; template: `assistants.example.toml` next to it; or

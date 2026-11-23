@@ -48,7 +48,9 @@ def _state(S: Session, design: str) -> dict:
     l = S.lay(design)
     d = S.run_drc(design, limit=60)
     out = {"design": design, "rev": S.revision(design), "bbox": l.bbox(), "grid": S.pdk.mfg_grid,
-           "layers": S.pdk.layer_names(),
+           # top of the chip first, then the markers (the drawing layer menu)
+           "layers": [o["layer"] for o in reversed(S.pdk.layer_order()) if o["on_chip"]]
+           + [o["layer"] for o in S.pdk.layer_order() if not o["on_chip"]],
            "via_defs": sorted(S.pdk.tech.via_defs) + sorted(n for n, v in S.pdk.fixed_vias().items() if v["placeable"]),
            "orients": list(ORIENTS),
            "counts": S.layout_query(design, limit=0)["object_counts"],
@@ -72,9 +74,9 @@ def _legend(S: Session) -> list[dict]:
     from .render import _HATCH, _HOLLOW, _metal_colors, layer_style
     mc = _metal_colors(S.pdk)
     out = []
-    for name in S.pdk.layer_names():
-        s = layer_style(S.pdk, name, mc)
-        out.append({"layer": name, "color": f"#{s['fill']:06x}",
+    for o in S.pdk.layer_order():                      # bottom of the chip to the top, then markers
+        s = layer_style(S.pdk, o["layer"], mc)
+        out.append({"layer": o["layer"], "on_chip": o["on_chip"], "color": f"#{s['fill']:06x}",
                     "look": {_HOLLOW: "outline", _HATCH: "hatched"}.get(s["pattern"], "solid")})
     return out
 
@@ -418,7 +420,8 @@ PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>rhythmock</ti
 <style>
 :root{--ink:#1c2330;--muted:#667085;--line:#d9dee7;--soft:#f4f6f9;--accent:#2563eb;--accent-soft:#e8efff;--ok:#11602a;--okbg:#d7f5df;--bad:#8f1d1d;--badbg:#fde0e0;--warn:#7a5200;--warnbg:#fff1cc}
 *{box-sizing:border-box} html,body{height:100%} body{margin:0;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--soft);display:flex;flex-direction:column}
-header{display:flex;gap:8px;align-items:center;padding:7px 12px;background:#1c2330;color:#fff;white-space:nowrap;min-height:46px}
+html,body{overflow-x:hidden}
+header{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:7px 12px;background:#1c2330;color:#fff;white-space:nowrap;min-height:46px}
 header b{font-size:15px;letter-spacing:.02em;margin-right:4px} header select{font:inherit}
 header .pill,header button{white-space:nowrap}
 #bws{max-width:26vw;overflow:hidden;text-overflow:ellipsis} #bws .k{color:#aab3c2;font-weight:400}
@@ -438,6 +441,7 @@ header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:
 #lphead button{padding:0 6px} .lpbtns{display:flex;gap:4px;padding:0 8px 6px} .lpbtns button{flex:1;padding:1px 4px;font-size:12px}
 #lplist{overflow:auto;flex:1;padding:0 6px 10px 8px;font-size:12.5px}
 #lplist label{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;white-space:nowrap}
+.lpsec{color:var(--muted);font-size:11px;margin:4px 0 2px} .lpmark{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
 .lsw{display:inline-block;width:14px;height:10px;border:1.5px solid;flex:none}
 #left{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 8px 8px 10px;gap:6px}
 .bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
@@ -526,7 +530,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div id="msgbar"><div id="msg"></div><div id="hint"></div></div>
  <div id="stage"><div id="canvas"><img id="img" draggable="false"><div id="sel"></div>
   <div id="hl"><div class="hd sw" data-corner="sw"></div><div class="hd se" data-corner="se"></div><div class="hd nw" data-corner="nw"></div><div class="hd ne" data-corner="ne"></div></div></div>
-  <div id="zoombox"><button onclick="zoomBy(1/1.5)" title="Zoom in (mouse wheel)">+</button><button onclick="zoomBy(1.5)" title="Zoom out (mouse wheel)">&minus;</button></div></div>
+  <div id="zoombox"><button onclick="zoomBy(1/1.5)" title="Zoom in (or the mouse wheel over the picture). Drag with the right or middle button (or Space + left button) to move the view; a sideways scroll moves it sideways">+</button><button onclick="zoomBy(1.5)" title="Zoom out (or the mouse wheel over the picture). Drag with the right or middle button (or Space + left button) to move the view; a sideways scroll moves it sideways">&minus;</button></div></div>
 </div>
 <div id="right">
  <div id="tabs">
@@ -707,9 +711,12 @@ function agentPill(a){const p=$('agent');p.style.cursor='pointer';p.onclick=()=>
 let layerList=null,hiddenLayers=new Set();
 try{hiddenLayers=new Set(JSON.parse(localStorage.getItem('rhythmock.hiddenLayers')||'[]'))}catch(e){}
 function swatch(l){return `border-color:${l.color};background:${l.look=='solid'?l.color:l.look=='hatched'?`repeating-linear-gradient(135deg,${l.color} 0 2px,transparent 2px 5px)`:'transparent'}`}
-function fillLayers(legend){legend=[...legend].sort((a,b)=>a.layer.localeCompare(b.layer,undefined,{numeric:true}));layerList=legend.map(l=>l.layer);
-  $('lplist').classList.remove('muted');
-  $('lplist').innerHTML=legend.map(l=>`<label title="${esc(l.layer)} (${esc(l.look)})"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span>${esc(l.layer)}</label>`).join('')}
+// in the order of the chip: its top first, down to the silicon; then the marker layers
+function fillLayers(legend){const chip=legend.filter(l=>l.on_chip!==false).reverse(),marks=legend.filter(l=>l.on_chip===false);
+  layerList=legend.map(l=>l.layer);$('lplist').classList.remove('muted');
+  const row=l=>`<label title="${esc(l.layer)} (${esc(l.look)})"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span>${esc(l.layer)}</label>`;
+  $('lplist').innerHTML=`<div class="lpsec">&#x2191; top of the chip</div>${chip.map(row).join('')}<div class="lpsec">&#x2193; silicon</div>`+
+    (marks.length?`<div class="lpsec lpmark" title="drawing aids: not made on the chip">markers (not on the chip)</div>${marks.map(row).join('')}`:'')}
 function keepHidden(){try{localStorage.setItem('rhythmock.hiddenLayers',JSON.stringify([...hiddenLayers]))}catch(e){}}
 function layerToggled(cb){const l=cb.dataset.layer;if(cb.checked)hiddenLayers.delete(l);else hiddenLayers.add(l);keepHidden();draw()}
 function allLayers(on){for(const cb of $('lplist').querySelectorAll('input[data-layer]')){cb.checked=on;if(on)hiddenLayers.delete(cb.dataset.layer);else hiddenLayers.add(cb.dataset.layer)}keepHidden();draw()}
@@ -838,7 +845,8 @@ let gest=null, pickAt=null, pickI=0;
 const inside=(p,b)=>b&&p[0]>=b[0]&&p[0]<=b[2]&&p[1]>=b[1]&&p[1]<=b[3];
 function upp(){return (view.view[2]-view.view[0])/Math.max(1,$('img').width)}   // microns per pixel
 $('canvas').onmousedown=e=>{if(!view)return;
-  if(e.button===1||(e.button===0&&spaceDown)){e.preventDefault();gest={mode:'pan',px:[e.clientX,e.clientY]};return}
+  // right or middle button, or Space with the left one: drag the view
+  if(e.button===1||e.button===2||(e.button===0&&spaceDown)){e.preventDefault();gest={mode:'pan',px:[e.clientX,e.clientY]};return}
   if(e.button!==0)return;e.preventDefault();const p=um(e),c=e.target.dataset&&e.target.dataset.corner;
   const g={start:p,px:[e.clientX,e.clientY]};
   if(tool!='select')gest={...g,mode:(tool=='via'||tool=='label')?'click':'draw'};
@@ -872,9 +880,17 @@ function grow(b,m){return b&&[b[0]-m,b[1]-m,b[2]+m,b[3]+m]}
 function preview(nb){const v=view.view,W=$('img').width,H=$('img').height,s=(v[2]-v[0])/(nb[2]-nb[0]);
   $('canvas').style.transform=`translate(${(v[0]-nb[0])/(nb[2]-nb[0])*W}px,${(nb[3]-v[3])/(nb[3]-nb[1])*H}px) scale(${s})`}
 let wheelT=null,wheelBox=null;
-$('stage').addEventListener('wheel',e=>{if(!view)return;e.preventDefault();const p=um(e),f=e.deltaY>0?1.25:0.8,b=wheelBox||view.view;
-  wheelBox=[p[0]-(p[0]-b[0])*f,p[1]-(p[1]-b[1])*f,p[0]+(b[2]-p[0])*f,p[1]+(b[3]-p[1])*f];preview(wheelBox);
-  clearTimeout(wheelT);wheelT=setTimeout(()=>{cur=wheelBox;wheelBox=null;draw()},250)},{passive:false});
+$('stage').addEventListener('contextmenu',e=>e.preventDefault());       // right-drag moves the view
+// The wheel zooms at the pointer; a sideways scroll (touchpad, tilt wheel, Shift+wheel)
+// moves the view sideways instead.
+$('stage').addEventListener('wheel',e=>{if(!view)return;e.preventDefault();
+  const k=e.deltaMode===1?16:e.deltaMode===2?400:1;let dx=e.deltaX*k,dy=e.deltaY*k;
+  if(e.shiftKey&&!dx){dx=dy;dy=0}
+  const b=wheelBox||view.view;
+  if(Math.abs(dx)>Math.abs(dy)){const m=dx*(b[2]-b[0])/Math.max(1,$('img').width);wheelBox=[b[0]+m,b[1],b[2]+m,b[3]]}
+  else if(dy){const p=um(e),f=dy>0?1.25:0.8;wheelBox=[p[0]-(p[0]-b[0])*f,p[1]-(p[1]-b[1])*f,p[0]+(b[2]-p[0])*f,p[1]+(b[3]-p[1])*f]}
+  else return;
+  preview(wheelBox);clearTimeout(wheelT);wheelT=setTimeout(()=>{cur=wheelBox;wheelBox=null;draw()},250)},{passive:false});
 function zoomBy(f){if(!view)return;const v=view.view,cx=(v[0]+v[2])/2,cy=(v[1]+v[3])/2;
   cur=[cx-(cx-v[0])*f,cy-(cy-v[1])*f,cx+(v[2]-cx)*f,cy+(v[3]-cy)*f];draw()}
 async function placeAt(kind,c){const net=$('rnet').value?{net:$('rnet').value}:{};

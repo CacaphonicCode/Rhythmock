@@ -25,6 +25,15 @@ new workspaces); a named workspace remembers its kit (`workspace new NAME
 --pdk mykit`, `pdk list | show | use`). For the settings, start from
 `USER-DATA/ProcessDesignKit/freepdk45/pdk.toml`; its comments describe every key.
 
+**Layer order.** The web UI lists layers from the top of the chip down to the
+silicon. rhythmock takes the order from the kit's technology file (its layer
+list up to the first metal, then the metals and vias as the via definitions
+chain them); layers after the top metal are shown as markers. If the kit's
+layer list is not in that order, give it in `pdk.toml`, bottom to top:
+
+    [layers]
+    order = ["nwell", "active", "poly", "contact", "metal1", "via1", "metal2"]
+
 ## Files
 
 | key in `[files]` (normally found in the folders) | what | needed for |
