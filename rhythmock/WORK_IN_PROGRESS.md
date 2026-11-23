@@ -19,7 +19,7 @@ should follow the order of the layers on the chip, not names.
 1. [x] Right-drag moves the view (no context menu on the picture); a sideways
    scroll (touchpad, Shift+wheel) moves the view sideways instead of zooming;
    the header wraps instead of widening the page. Browser test.
-2. [ ] `Pdk.layer_order()`: the drawable layers bottom to top: the kit's own
+2. [x] `Pdk.layer_order()`: the drawable layers bottom to top: the kit's own
    layer list up to the first metal, then the metal/via chain of the via
    definitions, then the rest as markers (not on the chip); `[layers] order`
    in pdk.toml overrides. The layer list shows the top of the chip at the top,

@@ -48,7 +48,9 @@ def _state(S: Session, design: str) -> dict:
     l = S.lay(design)
     d = S.run_drc(design, limit=60)
     out = {"design": design, "rev": S.revision(design), "bbox": l.bbox(), "grid": S.pdk.mfg_grid,
-           "layers": S.pdk.layer_names(),
+           # top of the chip first, then the markers (the drawing layer menu)
+           "layers": [o["layer"] for o in reversed(S.pdk.layer_order()) if o["on_chip"]]
+           + [o["layer"] for o in S.pdk.layer_order() if not o["on_chip"]],
            "via_defs": sorted(S.pdk.tech.via_defs) + sorted(n for n, v in S.pdk.fixed_vias().items() if v["placeable"]),
            "orients": list(ORIENTS),
            "counts": S.layout_query(design, limit=0)["object_counts"],
@@ -72,9 +74,9 @@ def _legend(S: Session) -> list[dict]:
     from .render import _HATCH, _HOLLOW, _metal_colors, layer_style
     mc = _metal_colors(S.pdk)
     out = []
-    for name in S.pdk.layer_names():
-        s = layer_style(S.pdk, name, mc)
-        out.append({"layer": name, "color": f"#{s['fill']:06x}",
+    for o in S.pdk.layer_order():                      # bottom of the chip to the top, then markers
+        s = layer_style(S.pdk, o["layer"], mc)
+        out.append({"layer": o["layer"], "on_chip": o["on_chip"], "color": f"#{s['fill']:06x}",
                     "look": {_HOLLOW: "outline", _HATCH: "hatched"}.get(s["pattern"], "solid")})
     return out
 
@@ -439,6 +441,7 @@ header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:
 #lphead button{padding:0 6px} .lpbtns{display:flex;gap:4px;padding:0 8px 6px} .lpbtns button{flex:1;padding:1px 4px;font-size:12px}
 #lplist{overflow:auto;flex:1;padding:0 6px 10px 8px;font-size:12.5px}
 #lplist label{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;white-space:nowrap}
+.lpsec{color:var(--muted);font-size:11px;margin:4px 0 2px} .lpmark{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
 .lsw{display:inline-block;width:14px;height:10px;border:1.5px solid;flex:none}
 #left{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 8px 8px 10px;gap:6px}
 .bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
@@ -708,9 +711,12 @@ function agentPill(a){const p=$('agent');p.style.cursor='pointer';p.onclick=()=>
 let layerList=null,hiddenLayers=new Set();
 try{hiddenLayers=new Set(JSON.parse(localStorage.getItem('rhythmock.hiddenLayers')||'[]'))}catch(e){}
 function swatch(l){return `border-color:${l.color};background:${l.look=='solid'?l.color:l.look=='hatched'?`repeating-linear-gradient(135deg,${l.color} 0 2px,transparent 2px 5px)`:'transparent'}`}
-function fillLayers(legend){legend=[...legend].sort((a,b)=>a.layer.localeCompare(b.layer,undefined,{numeric:true}));layerList=legend.map(l=>l.layer);
-  $('lplist').classList.remove('muted');
-  $('lplist').innerHTML=legend.map(l=>`<label title="${esc(l.layer)} (${esc(l.look)})"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span>${esc(l.layer)}</label>`).join('')}
+// in the order of the chip: its top first, down to the silicon; then the marker layers
+function fillLayers(legend){const chip=legend.filter(l=>l.on_chip!==false).reverse(),marks=legend.filter(l=>l.on_chip===false);
+  layerList=legend.map(l=>l.layer);$('lplist').classList.remove('muted');
+  const row=l=>`<label title="${esc(l.layer)} (${esc(l.look)})"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span>${esc(l.layer)}</label>`;
+  $('lplist').innerHTML=`<div class="lpsec">&#x2191; top of the chip</div>${chip.map(row).join('')}<div class="lpsec">&#x2193; silicon</div>`+
+    (marks.length?`<div class="lpsec lpmark" title="drawing aids: not made on the chip">markers (not on the chip)</div>${marks.map(row).join('')}`:'')}
 function keepHidden(){try{localStorage.setItem('rhythmock.hiddenLayers',JSON.stringify([...hiddenLayers]))}catch(e){}}
 function layerToggled(cb){const l=cb.dataset.layer;if(cb.checked)hiddenLayers.delete(l);else hiddenLayers.add(l);keepHidden();draw()}
 function allLayers(on){for(const cb of $('lplist').querySelectorAll('input[data-layer]')){cb.checked=on;if(on)hiddenLayers.delete(cb.dataset.layer);else hiddenLayers.add(cb.dataset.layer)}keepHidden();draw()}

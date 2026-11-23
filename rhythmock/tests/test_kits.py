@@ -200,3 +200,25 @@ def test_a_kit_is_its_folders_files_are_used_where_they_are_put(kits, capsys):
     (k / "pdk.toml").unlink()
     (k / "technology" / "Other.tf").unlink()
     assert Pdk(k).name == "Fresh"
+
+
+def test_layers_are_ordered_as_on_the_chip(pdk, tmp_path):
+    """Bottom to top: the kit's own list up to the first metal, then the metal/via chain;
+    layers that are not made on the chip come last, as markers."""
+    from rhythmock.pdk import Pdk
+    o = pdk.layer_order()
+    chip = [l["layer"] for l in o if l["on_chip"]]
+    assert chip[:2] == ["pwell", "nwell"] and chip.index("active") < chip.index("poly") < chip.index("contact")
+    assert chip[chip.index("contact"):] == ["contact", "metal1", "via1", "metal2", "via2", "metal3", "via3", "metal4",
+                                            "via4", "metal5", "via5", "metal6", "via6", "metal7", "via7", "metal8",
+                                            "via8", "metal9", "via9", "metal10"]
+    assert [l["layer"] for l in o if not l["on_chip"]] == ["comment"]
+    assert sorted(l["layer"] for l in o) == sorted(pdk.layer_names())       # every drawable layer, once
+    assert pdk.info()["layer_stack"] == chip and pdk.info()["marker_layers"] == ["comment"]
+    # a kit can say it itself
+    shutil.copytree(pdk.dir, tmp_path / "k")
+    toml = tmp_path / "k" / "pdk.toml"
+    toml.write_text(toml.read_text() + '\n[layers]\norder = ["active", "poly", "contact", "metal1"]\n')
+    o = Pdk(tmp_path / "k").layer_order()
+    assert [l["layer"] for l in o if l["on_chip"]] == ["active", "poly", "contact", "metal1"]
+    assert "metal2" in [l["layer"] for l in o if not l["on_chip"]]

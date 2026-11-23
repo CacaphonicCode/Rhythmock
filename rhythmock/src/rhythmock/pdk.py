@@ -127,6 +127,36 @@ class Pdk:
         m = self.lef.macros.get(master)
         return {p.name: p.use for p in m.pins.values() if p.use in ("POWER", "GROUND")} if m else {}
 
+    def layer_order(self) -> list[dict]:
+        """The drawable layers from the bottom of the chip to the top, then the marker
+        layers that are not part of it: [{"layer", "on_chip"}]. The kit's own layer list
+        (the tech file's techLayers) up to the first metal (wells, implants, active, poly,
+        contact), then the metal/via chain of the via definitions, then the rest as
+        markers. pdk.toml [layers] order = [bottom, ..., top] overrides it."""
+        drawable = self.layer_names()
+        given = (self.cfg.get("layers") or {}).get("order")
+        if given:
+            onchip = [l for l in given if l in drawable]
+            return [{"layer": l, "on_chip": True} for l in onchip] + \
+                [{"layer": l, "on_chip": False} for l in drawable if l not in onchip]
+        tech = [l for l in self.tech.layers if l in drawable] + sorted(l for l in drawable if l not in self.tech.layers)
+        up = {}
+        for lo, cut, hi in self.metal_stack():
+            up.setdefault(lo, (cut, hi))
+        chain = []
+        uppers = {hi for _c, hi in up.values()}
+        bottom = next((l for l in tech if l in up and l not in uppers), None)
+        if bottom:
+            chain = [bottom]
+            while chain[-1] in up and up[chain[-1]][1] not in chain:
+                chain += list(up[chain[-1]])
+        if not chain:                                  # no metal stack known: the kit's own order
+            return [{"layer": l, "on_chip": True} for l in tech]
+        first = tech.index(chain[0])
+        below = [l for l in tech[:first] if l not in chain]
+        rest = [l for l in tech if l not in chain and l not in below]
+        return [{"layer": l, "on_chip": True} for l in below + chain] + [{"layer": l, "on_chip": False} for l in rest]
+
     def metal_stack(self) -> list[tuple[str, str, str]]:
         """(lower, cut, upper) triples derived from the via definitions, metal-to-metal only."""
         if "_metal_stack" not in self.__dict__:
@@ -238,6 +268,8 @@ class Pdk:
         t = self.tech
         return {
             "name": self.name, "config": str(self.config_path), "dbu_um": self.dbu,
+            "layer_stack": [l["layer"] for l in self.layer_order() if l["on_chip"]],     # bottom to top
+            "marker_layers": [l["layer"] for l in self.layer_order() if not l["on_chip"]],
             "mfg_grid_um": self.mfg_grid, "techfile": t.path,
             "constraint_groups": t.groups, "drc_groups": self.drc_groups,
             "n_rules_checked": len(t.rules_for(self.drc_groups)),

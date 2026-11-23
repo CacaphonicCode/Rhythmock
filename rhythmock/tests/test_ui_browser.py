@@ -208,8 +208,12 @@ def test_layers_are_chosen_with_checkboxes_on_the_left(ui, tmp_path):
         assert n > 10 and all(boxes.nth(i).is_checked() for i in range(n))  # everything shown at first
         box = page.locator("#layerpanel").bounding_box()
         assert box["x"] < 5 and box["width"] < 220                          # a column on the far left
-        names = page.inner_text("#lplist").split()
-        assert names.index("metal2") < names.index("metal10")              # in natural order
+        names = [x for x in page.inner_text("#lplist").split("\n") if x.strip()]
+        assert names[0].startswith("↑ top of the chip") and names[1] == "metal10"   # as on the chip, top first
+        assert names.index("via1") < names.index("metal1") < names.index("contact") < names.index("poly")
+        assert names.index("pwell") < names.index("↓ silicon") < names.index("markers (not on the chip)")
+        assert names[-1] == "comment"
+        assert page.eval_on_selector("#rlayer", "s=>s.options[0].value") == "metal10"
         page.wait_for_function("document.getElementById('img').src.startsWith('blob:')")
         requests.clear()
         page.uncheck("#lplist input[data-layer=metal1]")
