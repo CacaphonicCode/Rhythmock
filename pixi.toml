@@ -35,5 +35,5 @@ rhythmock = { path = "./rhythmock", editable = true, extras = ["dev", "browser"]
 [tasks]
 browser = { cmd = "python -m playwright install chromium", description = "download the browser for the web-UI tests (once per computer)" }
 test = { cmd = "pytest", cwd = "rhythmock", depends-on = ["browser"], description = "run all tests" }
-ui = { cmd = "rhythmock mcp --transport streamable-http --port 8765", description = "rhythmock for people and agents in one program: the web UI at http://127.0.0.1:8800, and the MCP server agents connect to at http://127.0.0.1:8765/mcp" }
+ui = { cmd = "rhythmock mcp --transport streamable-http --port 8765", description = "starts rhythmock for people and agents: the web UI and the MCP server agents connect to (http://127.0.0.1:8765/mcp). Wait until it prints 'web UI ready' before opening http://127.0.0.1:8800 (the first start after an update or a restart can take a minute)" }
 mcp = { cmd = "rhythmock mcp", description = "the same, for agent programs that can only start a server themselves (over its input/output); also serves the web UI" }

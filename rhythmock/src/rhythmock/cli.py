@@ -53,7 +53,8 @@ installs everything by itself (a few minutes, needs internet).
 Getting started
   pixi run test              check that everything works (runs all tests)
   pixi run ui                start rhythmock: the web UI at http://127.0.0.1:8800 (open it in a
-                             browser) and, in the same program, the MCP server for AI agents at
+                             browser once it prints "web UI ready"; the first start can take a
+                             minute) and, in the same program, the MCP server for AI agents at
                              http://127.0.0.1:8765/mcp. In the web UI: Verilog -> schematic ->
                              layout -> DRC and LVS -> SPICE simulation
   pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4

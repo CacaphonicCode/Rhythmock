@@ -246,6 +246,15 @@ sentences, what is missing and how to fix it.
 
 ## 8. Questions you may have
 
+**The browser says "unable to connect" to http://127.0.0.1:8800.** rhythmock
+is not listening yet (or not running). After `pixi run ui`, wait until the
+terminal shows `rhythmock: web UI ready: open http://127.0.0.1:8800 in your
+browser`, then reload the page. Usually that takes a second or two; the first
+start after an update or after the computer restarts can take about a minute,
+while pixi prepares things and shows nothing. If the terminal says `port 8800
+is in use`, an earlier rhythmock is still running somewhere: use that one, or
+stop it (Ctrl+C in its terminal) and start again.
+
 **How do I ask an AI for help while I work in the web UI?** Open the
 **Assistant** tab, pick an assistant, type your request and press Ask; its
 answer appears below, and any change it makes shows up in the picture (Undo
