@@ -177,8 +177,14 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         found, err = [], str(e)
                     return self._json({"config": str(apath), "exists": apath.exists(), "error": err,
                                        "mcp_url": mcp_url(), "running": runner.status()["run"],
+                                       "workspace_name": Path(S.ws).name,
                                        "assistants": [{"name": a["name"], "program": a["command"][0],
-                                                       "found": a["found"], "untested": _assist.trust(a)}
+                                                       "found": a["found"], "untested": _assist.trust(a),
+                                                       "install": a.get("install"),
+                                                       "setup": (a.get("setup") or "").replace(
+                                                           "{mcp_url}", mcp_url() or "http://127.0.0.1:8765/mcp"),
+                                                       "models": bool(a.get("model_args")),
+                                                       "output": a.get("output", "text")}
                                                       for a in found]})
                 if u.path == "/api/assistant/run":
                     return self._json(runner.status(int(q.get("since", 0))))
@@ -252,6 +258,12 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         if req.get("name") not in found:
                             raise _assist.AssistantError(f"no assistant called {req.get('name')!r} in {apath}")
                         a = found[req["name"]]
+                        if req.get("model"):
+                            from .autorun import RunError, with_model
+                            try:
+                                a = with_model(a, str(req["model"]).strip(), apath)
+                            except RunError as e:
+                                raise _assist.AssistantError(str(e)) from None
                         if req.get("context") is False:
                             a = {**a, "context": False}
                         return self._json({"result": runner.start(a, str(req.get("request", "")),
@@ -408,7 +420,8 @@ button:hover:not(:disabled){background:#eef2f7} button:disabled{opacity:.45;curs
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff} button.primary:hover:not(:disabled){background:#1d4fd7}
 input,select{font:inherit;padding:2px 6px;border:1px solid #9aa6b5;border-radius:6px;background:#fff}
 table{border-collapse:collapse;width:100%} td{padding:3px 4px;border-bottom:1px solid #eef0f3;vertical-align:top}
-.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0} .lnk{color:var(--accent);cursor:pointer}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}
+ol.steps{margin:4px 0 8px;padding-left:20px} ol.steps li{margin:2px 0} #aother code{user-select:all} .lnk{color:var(--accent);cursor:pointer}
 code{background:#eef0f3;padding:0 3px;border-radius:3px}
 .muted{color:var(--muted)} .out{white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:6px;max-height:300px;overflow:auto;margin:4px 0;border-radius:6px}
 textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:6px;padding:5px}
@@ -468,7 +481,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 <div id="right">
  <div id="tabs">
   <button data-tab="design">Design</button><button data-tab="layout">Layout</button><button data-tab="check">Check</button>
-  <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent">Agent</button><button data-tab="assist">Assistant</button><button data-tab="tools">All tools</button></div>
+  <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent" title="every tool call, by agents and from this page">Activity</button><button data-tab="assist" title="give an AI agent a task; which agents are available">AI agents</button><button data-tab="tools">All tools</button></div>
 
  <div class="pane" id="pane-design">
  <h3>New design</h3>
@@ -563,8 +576,9 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  </div>
 
  <div class="pane" id="pane-agent">
- <h3>Agent</h3>
+ <h3>Activity</h3>
  <div class="muted">An AI agent works on this workspace through the MCP server; this page shows its edits as they happen.
+  To give an agent a task, see the <span class="lnk" onclick="tab('assist')">AI agents</span> tab.
   Areas you mark (Keep-out, Locked) belong to you: the agent sees them, but cannot remove them.</div>
  <div class="muted">Your keep-out and locked areas are listed in the Layout tab.</div>
  <h3>Activity (tool calls by agents and from this page)</h3>
@@ -574,27 +588,32 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  </div>
 
  <div class="pane" id="pane-assist">
- <h3>Ask an assistant</h3>
- <div class="muted">Starts an AI agent program of your choice (any provider) with your request. It works on this
-  workspace through the same tools as any agent: its changes appear in the picture as it makes them, and Undo takes
-  them back. The programs are listed in <code id="aconf">assistants.toml</code>.</div>
+ <h3>Give an AI agent a task</h3>
+ <ol class="steps"><li>Pick an agent in the list below: it shows which agent programs are installed here and ready.</li>
+  <li>Type the task, for example <i>Design a 4-bit adder and take it to a done summary</i>, or <i>Route the open design until DRC is clean</i>.</li>
+  <li>Press <b>Run</b>. Its reasoning and steps appear below, its edits appear in the picture as it makes them, and Undo takes them back.</li></ol>
  <div id="anone" class="card" style="display:none"></div>
- <div class="row"><select id="aname" onchange="showChosenUntested()"></select>
-  <button id="bacheck" onclick="checkAssistants()" title="is each program installed, does it start, is it connected to rhythmock? (free, a few seconds)">Check</button>
-  <button id="batest" onclick="testAssistant()" title="runs the chosen assistant once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button>
-  <label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label></div>
- <div id="auntested"></div>
+ <h3>Available agents</h3>
  <div id="ahealth"></div>
- <div class="row"><label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
-  <input type="checkbox" id="apask" onchange="setAsk()"> Ask me before agents change designs</label>
-  <span class="muted">(any agent, from any program; a question unanswered for 10 minutes counts as Deny)</span></div>
- <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter asks)"></textarea>
- <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Ask</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
+ <div class="row"><button id="bacheck" onclick="checkAssistants()" title="is each program installed, does it start, is it connected to rhythmock? (free, a few seconds)">Check again</button>
+  <span class="muted">The list comes from <code id="aconf">assistants.toml</code>; add or remove agent programs there.</span></div>
+ <h3>The task</h3>
+ <div class="row"><span class="opt">agent <select id="aname" onchange="showChosenUntested()"></select></span>
+  <span class="opt" title="the AI model to use, if the agent program lets you choose (e.g. opus, sonnet, haiku for Claude Code); empty = its default">model <input id="amodel" size="10" placeholder="(its default)"></span>
+  <button id="batest" onclick="testAssistant()" title="runs the chosen agent once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button></div>
+ <div id="auntested"></div>
+ <div class="row"><label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label>
+  <label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
+  <input type="checkbox" id="apask" onchange="setAsk()"> ask me before it changes designs</label></div>
+ <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter runs)"></textarea>
+ <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Run</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
   <span id="astat" class="muted"></span></div>
  <div id="arununtested"></div>
  <div id="awarn"></div>
  <pre id="aout" class="out" style="max-height:55vh;min-height:120px"></pre>
  <div id="acalls" class="muted"></div>
+ <h3>Other ways to use an agent</h3>
+ <div id="aother" class="muted"></div>
  <div id="amcp" class="muted"></div>
  </div>
 
@@ -626,12 +645,13 @@ async function call(method,args){say('');try{const r=await fetch('/api/call',{me
   const j=await r.json();if(j.error){say(j.error);return null}
   const w=(j.result.added||[j.result]).flatMap(a=>a&&a.constraint_warnings||[]);if(w.length)say('warning: enters '+w.map(x=>x.kind+' '+x.constraint).join(', '));
   await refresh();return j.result}catch(e){say(e.message);return null}}
-function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace.';return}
+function agentPill(a){const p=$('agent');p.style.cursor='pointer';p.onclick=()=>tab('assist');
+  if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace. Click: how to give an AI agent a task.';return}
   const byUrl=a.transport&&a.transport!='stdio',recent=a.seconds_since_agent_call!=null&&a.seconds_since_agent_call<120;
   p.className='pill '+(byUrl&&!recent?'na':'ok');
   p.textContent=(byUrl?(recent?'agent active':'ready for agents'):'agent attached')+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
   p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address+'/mcp':''}`+
-    (a.seconds_since_agent_call!=null?`; last agent call ${Math.round(a.seconds_since_agent_call)} s ago`:'')}
+    (a.seconds_since_agent_call!=null?`; last agent call ${Math.round(a.seconds_since_agent_call)} s ago`:'')+'. Click: the AI agents tab.'}
 // The layer list on the left: which layers the picture shows. Hidden ones are remembered in
 // this browser (layers never touched stay visible); nothing is sent to the workspace.
 let layerList=null,hiddenLayers=new Set();
@@ -973,7 +993,16 @@ function aLabel(a){const h=aHealth&&aHealth[a.name];
   return esc(a.name)+((aUntested[a.name]||[]).length?' (untested)':'')+(h?(!h.installed?' (not installed)':h.connected===false?' (not connected)':!h.ready?' (problem)':''):a.found?'':' (not installed)')}
 function untestedCards(ws){return (ws||[]).map(x=>`<div class="card untested"><span class="pill ${x.startsWith('WARNING')?'bad':'warn'}">${x.startsWith('WARNING')?'untested':'note'}</span> ${esc(x)}</div>`).join('')}
 function showChosenUntested(){const n=$('aname').value;$('auntested').innerHTML=untestedCards(aUntested[n])}
-async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;
+let aList=[];
+function otherWays(j){const url=j.mcp_url||'http://127.0.0.1:8765/mcp',ws=j.workspace_name||'NAME';
+  const ready=aList.filter(a=>aHealth&&aHealth[a.name]&&aHealth[a.name].ready).map(a=>a.name);const ex=ready[0]||(aList[0]||{}).name||'claude';
+  $('aother').innerHTML=`<ul><li><b>Unattended, with a summary, the full log, the agent's reasoning and its token count</b> (in runs/ of the workspace):
+   in a terminal in the Rhythmock folder,<br><code>pixi run rhythmock -w ${esc(ws)} agent prompt "your task" -a "${esc(ex)}"</code>
+   <br>(<code>pixi run rhythmock -w ${esc(ws)} report --all</code> lists the runs.)</li>
+   <li><b>An agent program you run yourself</b> (in its own window) can use rhythmock while this program runs: connect it once to
+   <code>${esc(url)}</code>. ${aList.filter(a=>a.setup).map(a=>`${esc(a.name)}: ${esc(a.setup)}`).join('; ')||''}</li>
+   <li><b>More agent programs</b>: add them to <code>${esc(j.config)}</code> (see assistants.example.toml next to it), then Check again.</li></ul>`}
+async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;aList=j.assistants;otherWays(j);
   const s=$('aname'),old=s.value;
   aUntested={};for(const a of j.assistants)aUntested[a.name]=a.untested||[];
   s.innerHTML=j.assistants.map(a=>`<option value="${esc(a.name)}">${aLabel(a)}</option>`).join('');
@@ -982,7 +1011,7 @@ async function loadAssistants(){try{const j=await get('/api/assistants');$('acon
   showChosenUntested();
   const none=!j.assistants.length;$('anone').style.display=(none||j.error)?'':'none';
   $('anone').innerHTML=j.error?`<span class="pill bad">error</span> ${esc(j.error)}`:none?
-    `No assistants are set up yet. Copy <code>assistants.example.toml</code> (in USER-DATA/agents/) to <code>${esc(j.config)}</code>
+    `No AI agents are set up yet. Copy <code>assistants.example.toml</code> (in USER-DATA/agents/) to <code>${esc(j.config)}</code>
      and press Check: it shows which of the listed programs are installed here and how to connect each one to rhythmock${j.mcp_url?' (at <code>'+esc(j.mcp_url)+'</code>)':''}.`:'';
   $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
     'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';
@@ -994,18 +1023,26 @@ async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">chec
     aHealth={};for(const h of j.results)aHealth[h.name]=h;
     const verdict=h=>!h.installed?'<span class="pill na">not installed</span>':h.starts===false?'<span class="pill bad">does not start</span>':
       h.connected===false?'<span class="pill bad">not connected</span>':h.connected?'<span class="pill ok">ready</span>':'<span class="pill warn">installed; press Test</span>';
-    $('ahealth').innerHTML=j.results.map(h=>`<div class="hrow"><b>${esc(h.name)}</b> ${verdict(h)} <span class="muted">${esc(h.version||'')}</span>`+
-      (h.installed&&h.connection?`<div class="muted">connection: ${esc(h.connection)}</div>`:'')+(h.hint?`<div class="muted">${esc(h.hint)}</div>`:'')+
-      (h.untested||[]).map(x=>`<div><span class="pill ${x.startsWith('WARNING')?'bad':'warn'}">${x.startsWith('WARNING')?'untested':'note'}</span> <span class="muted">${esc(x)}</span></div>`).join('')+'</div>').join('');
+    const tested=h=>(h.untested||[]).some(x=>x.startsWith('WARNING'))?'<span class="pill bad">untested</span>':'<span class="pill ok">tested</span>';
+    const info=n=>aList.find(a=>a.name==n)||{};
+    $('ahealth').innerHTML=j.results.map(h=>`<div class="hrow" data-agent="${esc(h.name)}"><b>${esc(h.name)}</b> ${verdict(h)} ${tested(h)} <span class="muted">${esc(h.version||'')}</span>`+
+      (h.ready?` <button onclick="useAgent('${esc(h.name)}')">Use</button>`:'')+
+      (!h.installed&&info(h.name).install?`<div class="muted">to install it: ${esc(info(h.name).install)}</div>`:h.hint?`<div class="muted">${esc(h.hint)}</div>`:'')+
+      (h.installed&&h.connection?`<div class="muted">connection: ${esc(h.connection)}</div>`:'')+
+      (h.installed&&(h.untested||[]).length?`<div class="muted" title="${esc(h.untested.join(' '))}">${(h.untested||[]).some(x=>x.startsWith('WARNING'))?
+        'not yet tested with rhythmock: its results and token counts are not confirmed (hover for details; how to test it: rhythmock/docs/TESTING_AGENTS.md)':
+        esc(h.untested.join(' '))}</div>`:'')+'</div>').join('');
+    otherWays({config:$('aconf').textContent,workspace_name:$('wsname').textContent});
     const s=$('aname'),old=s.value;for(const o of s.options){const h=aHealth[o.value];if(h)o.innerHTML=aLabel({name:o.value,found:h.installed})}
     const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name;showChosenUntested()}
   catch(e){$('ahealth').innerHTML='<span class="pill bad">the check failed</span>'}finally{$('bacheck').disabled=false}}
-async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true})});
+function useAgent(n){$('aname').value=n;showChosenUntested();$('areq').focus()}
+async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:$('amodel').value.trim()||null})});
   const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}
   const ctx=$('actx').checked,o=selObj;
   const sel=ctx&&o?{id:o.id,type:o.type,layer:o.layer,viadef:o.viadef,name:o.name,master:o.master,text:o.text,net:o.net,bbox_abs:o.bbox_abs}:null;
-  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx})});
+  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx,model:$('amodel').value.trim()||null})});
   const j=await r.json();if(j.error){say(j.error);return}
   say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function pollAssistant(){clearTimeout(aTimer);aTimer=null;

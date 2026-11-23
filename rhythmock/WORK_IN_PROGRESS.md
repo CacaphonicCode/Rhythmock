@@ -30,7 +30,7 @@ workspace). The handler gets the restart as a function, so tests never exec.
    and what goes in each, check with doctor), the workspace's kit (change
    while empty). APIs + restart (server and `rhythmock ui`), refusals. Tests:
    API, a real restart of a server process, the panel in a browser.
-3. [ ] Agents: the tabs "Agent" -> "Activity" and "Assistant" -> "AI agents";
+3. [x] Agents: the tabs "Agent" -> "Activity" and "Assistant" -> "AI agents";
    in it, how to give an agent a task in three steps, every listed agent with
    its state (ready / not installed / not connected, tested or not) and what to
    do, a model field, and the other ways (terminal `agent prompt`, connecting
