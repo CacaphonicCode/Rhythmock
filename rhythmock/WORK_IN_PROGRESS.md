@@ -16,7 +16,7 @@ should follow the order of the layers on the chip, not names.
 
 **Plan** (each step is its own commit):
 
-1. [ ] Right-drag moves the view (no context menu on the picture); a sideways
+1. [x] Right-drag moves the view (no context menu on the picture); a sideways
    scroll (touchpad, Shift+wheel) moves the view sideways instead of zooming;
    the header wraps instead of widening the page. Browser test.
 2. [ ] `Pdk.layer_order()`: the drawable layers bottom to top: the kit's own
