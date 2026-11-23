@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import inspect
 import json
+import os
 import tempfile
 import threading
 import time
@@ -80,6 +81,9 @@ def _legend(S: Session) -> list[dict]:
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
+# When this process started: the page compares it to see that a restart (restart.py) is done.
+STARTED = f"{os.getpid()}-{time.time():.3f}"
+
 
 def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1",
                  restart=None, restart_refusal: str | None = None):
@@ -92,7 +96,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     apath = Path(assistants_path) if assistants_path else assistants_file()
     # agents start in the workspace's runs/web/, or in a temporary folder when the
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
-    runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws)
+    runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws, record_runs=True)
     approvals = Approvals(S.ws)
 
     def why_not_switch() -> str | None:
@@ -116,6 +120,9 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                             "kit": _kits.label(S.pdk.dir), "kit_title": S.pdk.name,
                             "designs": S.list_designs()["designs"]},
                 "workspaces": items, "root": str(_ws.root()), "kits": _kits.list_kits(),
+                "runs": _ws.Workspace(cur).run_rows(),
+                "snapshots": [{k: s.get(k) for k in ("name", "created", "designs", "note")}
+                              for s in _ws.Workspace(cur).snapshots()] if named else [],
                 "kits_dir": str(_kits.kits_dir()), "folders": FOLDERS,
                 "switch": {"ok": why is None, "why_not": why}}
 
@@ -204,9 +211,22 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     if u.path == "/api/designs":
                         from .kits import label as _label
                         return self._json({**S.list_designs(), "pdk": S.pdk.name, "kit": _label(S.pdk.dir),
-                                           "workspace_name": Path(S.ws).name})
+                                           "workspace_name": Path(S.ws).name, "server_started": STARTED})
                     if u.path == "/api/workspaces":
                         return self._json(workspaces_view())
+                    if u.path == "/api/runs/file":
+                        w = _ws.Workspace(S.ws)
+                        name = q.get("file", "summary.txt")
+                        if name not in _ws.RUN_FILES:
+                            return self._json({"error": f"not a run file: {name}"}, 400)
+                        try:
+                            f = w.find_run(q.get("run"))
+                        except _ws.WorkspaceError as e:
+                            return self._json({"error": str(e)}, 400)
+                        if f.name != q.get("run") or not (f / name).exists():
+                            return self._json({"error": f"{name} of run {q.get('run')} does not exist (yet)"}, 404)
+                        return self._json({"run": f.name, "file": name,
+                                           "text": (f / name).read_text(encoding="utf-8", errors="replace")})
                     if u.path == "/api/kits/check":
                         from . import doctor, kits as _kits
                         try:
@@ -268,7 +288,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                             a = {**a, "context": False}
                         return self._json({"result": runner.start(a, str(req.get("request", "")),
                                                                   req.get("design"), req.get("selected"), mcp_url(),
-                                                                  test=bool(req.get("test")))})
+                                                                  test=bool(req.get("test")),
+                                                                  model=(req.get("model") or None))})
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/assistant/stop":
@@ -285,6 +306,35 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                             return self._json({"result": out})
                         if u.path == "/api/workspaces/open":
                             return self._json({"result": switch_to(str(req.get("name", "")))})
+                        if u.path.startswith("/api/workspaces/snapshot"):
+                            cur = Path(S.ws).resolve()
+                            if not (cur / _ws.META).exists():
+                                raise _ws.WorkspaceError("this is not a named workspace, so it has no snapshots; "
+                                                         "open or make a named one")
+                            w = _ws.Workspace(cur)
+                            if u.path == "/api/workspaces/snapshot/new":
+                                s = w.snapshot(str(req.get("name", "")), note=str(req.get("note") or "made in the web UI"))
+                                return self._json({"result": {"snapshot": s["name"]}})
+                            if u.path == "/api/workspaces/snapshot/diverge":
+                                n = w.diverge(str(req.get("name", "")), str(req.get("new_workspace", "")).strip())
+                                out = {"created": n.name}
+                                if req.get("open"):
+                                    out.update(switch_to(n.name))
+                                return self._json({"result": out})
+                            if u.path == "/api/workspaces/snapshot/restore":
+                                why = why_not_switch()
+                                if why:
+                                    raise _ws.WorkspaceError(f"cannot restore here: {why} (the command line can: "
+                                                             f"rhythmock -w {cur.name} snapshot restore NAME)")
+                                busy = (S.agent_server() or {}).get("seconds_since_agent_call")
+                                if busy is not None and busy < 60 and not req.get("force"):
+                                    raise _ws.WorkspaceError(f"an AI agent used this workspace {busy:.0f} s ago; "
+                                                             "restoring now would pull its work away. Stop it first, "
+                                                             "or restore anyway")
+                                r = w.restore(str(req.get("name", "")))
+                                restart(cur.name)          # nothing stale stays in memory
+                                return self._json({"result": {**{k: v for k, v in r.items() if k != "folder"},
+                                                              "restarting": True, "workspace": cur.name}})
                         if u.path == "/api/kits/new":
                             return self._json({"result": _kits.new(str(req.get("name", "")).strip())})
                         if u.path == "/api/workspace/kit":
@@ -376,7 +426,7 @@ header .pill,header button{white-space:nowrap}
 #wsdlg.on{display:flex}
 #wsbox{background:#fff;border-radius:10px;width:min(860px,95vw);max-height:88vh;overflow:auto;padding:12px 18px 18px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
 #wsbox h2{font-size:16px;margin:4px 0 8px;display:flex;align-items:center} #wsbox h2 button{margin-left:auto}
-#wsbox td.cur{font-weight:600} #wsbox .folders td:first-child{white-space:nowrap;font-family:ui-monospace,monospace}
+#wsbox td.cur{font-weight:600} #wsbox table.runs td{font-size:12px;white-space:nowrap} #wsbox table.runs button{padding:0 6px;font-size:12px} #wsbox .folders td:first-child{white-space:nowrap;font-family:ui-monospace,monospace}
 #restarting{position:fixed;inset:0;background:rgba(255,255,255,.85);z-index:90;display:none;align-items:center;justify-content:center;font-size:16px}
 header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:hover:not(:disabled){background:#3a475c}
 .sep{width:1px;height:22px;background:#3c475a;margin:0 2px}
@@ -686,6 +736,8 @@ function renderWs(){const v=wsv,c=v.current,sw=v.switch;
   <div class="card">Open now: workspace <b>${esc(c.name||c.path)}</b> with the kit <b>${esc(c.kit)}</b> (${esc(c.kit_title)}),
    ${c.designs.length} design${c.designs.length==1?'':'s'}. <span class="muted">A workspace holds designs, the files given to AI agents,
    their runs and snapshots; each one keeps its kit. All of them are in ${esc(v.root)}.</span></div>${no}
+  <h3>AI runs in this workspace</h3>${runsTable(v.runs)}<div id="runview"></div>
+  <h3>Snapshots of this workspace</h3>${c.named?snapsHtml(v.snapshots,sw):'<div class="muted">Only a named workspace has snapshots.</div>'}
   <h3>Open a workspace</h3><table>${rows||'<tr><td class="muted">none yet</td></tr>'}</table>
   <div class="muted">Opening another workspace restarts rhythmock there (a few seconds); this page follows.
    An AI agent connected to rhythmock is disconnected briefly and reconnects to the new workspace.</div>
@@ -706,6 +758,40 @@ function renderWs(){const v=wsv,c=v.current,sw=v.switch;
   <div class="muted">Makes the kit's folder with one labeled folder for each kind of file. Copy the kit's files into them
    (that is all: rhythmock reads them from there), then press Check. The folders:</div>
   <table class="folders">${folders}</table><div id="nkout"></div>`}
+function runWhen(n){const m=/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(n);return m?`${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`:n}
+function runsTable(rs){if(!rs.length)return '<div class="muted">none yet. Give an AI agent a task in the AI agents tab (or with <code>agent prompt</code>); each run keeps its summary, full log, reasoning and token count here.</div>';
+  const n=v=>v==null?'-':Number(v).toLocaleString('en-US');
+  const btn=(r,f,l)=>r.files.includes(f)?`<button onclick="showRunFile('${esc(r.run)}','${f}')">${l}</button>`:'';
+  return `<table class="runs"><tr class="muted"><td>when</td><td>agent</td><td>from</td><td>min</td><td>calls</td><td>tokens</td><td>done</td><td></td></tr>`+
+    rs.slice().reverse().map(r=>`<tr title="${esc(r.run)}"><td>${esc(runWhen(r.run))}</td>
+      <td>${r.untested?'<span class="pill bad" title="an agent program not tested with rhythmock: results and token counts are not confirmed">!</span> ':''}${esc(r.assistant||'?')}${r.model?' ('+esc(r.model)+')':''}</td>
+      <td>${esc(r.source||'-')}</td><td>${r.minutes??'-'}</td><td>${r.calls??'-'}${r.failed_calls?` (${r.failed_calls} failed)`:''}</td>
+      <td title="${r.tokens_in!=null?n(r.tokens_in)+' in, '+n(r.tokens_out)+' out'+(r.cost_usd!=null?', $'+r.cost_usd:''):'not reported by the program'}">${n(r.tokens)}</td>
+      <td>${r.unfinished?'<span class="pill warn">running / cut off</span>':r.success?'<span class="pill ok">yes</span>':'<span class="pill bad">no</span>'}</td>
+      <td>${btn(r,'summary.txt','Summary')}${btn(r,'report.txt','Full log')}${btn(r,'verbose-log.txt','Reasoning')}</td></tr>`).join('')+'</table>'}
+function snapsHtml(ss,sw){
+  const rows=ss.slice().reverse().map(s=>`<tr><td>${esc(s.name)}</td><td class="muted">${esc(s.created||'')}</td>
+    <td class="muted">${(s.designs||[]).length} design${(s.designs||[]).length==1?'':'s'}${s.note?' · '+esc(s.note):''}</td>
+    <td><button onclick="restoreSnap('${esc(s.name)}')"${sw.ok?'':' disabled'} title="put the designs and input files back as they were (the current state is saved as a snapshot first, so this can be undone)">Restore</button>
+     <button onclick="divergeSnap('${esc(s.name)}')" title="a new workspace that starts from this snapshot; this one stays as it is">New workspace from it</button></td></tr>`).join('');
+  return `<div class="muted">A snapshot is a copy of the designs and input files to go back to. Every AI run from
+    <code>agent prompt</code> takes one first. Runs and the activity log are never rolled back.</div>
+    <div class="row"><input id="snname" size="22" placeholder="name, e.g. before routing"><button onclick="takeSnap()">Take a snapshot</button></div>
+    ${rows?`<table>${rows}</table>`:'<div class="muted">none yet</div>'}`}
+async function takeSnap(){try{const r=await post('/api/workspaces/snapshot/new',{name:$('snname').value.trim()});
+  say(`Snapshot "${r.snapshot}" taken.`);openWs()}catch(e){say(e.message)}}
+async function restoreSnap(n,force){
+  if(!force&&!confirm(`Put the designs back as they were in snapshot "${n}"?\n\nThe current state is saved as a snapshot first, so this can be undone. rhythmock restarts in this workspace (a few seconds).`))return;
+  try{const r=await post('/api/workspaces/snapshot/restore',{name:n,force:!!force});waitRestart(r.workspace)}
+  catch(e){if(/restore anyway/.test(e.message)&&confirm(e.message+'\n\nRestore anyway?'))return restoreSnap(n,true);say(e.message)}}
+async function divergeSnap(n){const w=prompt(`Name of the new workspace that starts from snapshot "${n}":`);if(!w)return;
+  try{const r=await post('/api/workspaces/snapshot/diverge',{name:n,new_workspace:w.trim(),open:wsv.switch.ok});
+    if(r.restarting)return waitRestart(r.workspace);say(`Workspace ${r.created} made from snapshot "${n}".`);openWs()}catch(e){say(e.message)}}
+async function showRunFile(run,file){const box=$('runview');box.innerHTML='<div class="muted">loading...</div>';
+  try{const r=await get(`/api/runs/file?run=${encodeURIComponent(run)}&file=${encodeURIComponent(file)}`);
+    const label={'summary.txt':'Summary','report.txt':'Full log','verbose-log.txt':'Reasoning and steps'}[file]||file;
+    box.innerHTML=`<div class="row"><b>${esc(label)}</b> <span class="muted">${esc(run)}</span><button onclick="$('runview').innerHTML=''" style="margin-left:auto">Close</button></div><pre class="out" style="max-height:45vh">${esc(r.text)}</pre>`}
+  catch(e){box.innerHTML=`<span class="pill bad">error</span> ${esc(e.message)}`}}
 async function post(path,body){const r=await fetch(path,{method:'POST',body:JSON.stringify(body)});const j=await r.json();
   if(j.error)throw new Error(j.error);return j.result}
 async function newWs(){try{const r=await post('/api/workspaces/new',{name:$('nwname').value.trim(),kit:$('nwkit').value,
@@ -720,11 +806,12 @@ async function newKit(){try{const r=await post('/api/kits/new',{name:$('nkname')
 async function checkKit(n){const o=$('kitcheck');o.style.display='';o.textContent='checking '+n+'...';
   try{const r=await get('/api/kits/check?name='+encodeURIComponent(n));o.textContent=r.text}catch(e){o.textContent=e.message}}
 function waitRestart(name){closeWs();const box=$('restarting');box.style.display='flex';
-  box.textContent=`Restarting rhythmock in workspace ${name}...`;const t0=Date.now();
-  const poll=async()=>{try{const j=await get('/api/designs');if(j.workspace_name==name){location.reload();return}}catch(e){}
+  box.textContent=`Restarting rhythmock in workspace ${name}...`;const t0=Date.now(),old=SRV_START;
+  const poll=async()=>{try{const j=await get('/api/designs');if(j.workspace_name==name&&j.server_started!=old){location.reload();return}}catch(e){}
     if(Date.now()-t0>60000){box.textContent=`rhythmock did not come back in workspace ${name}: see its terminal.`;return}
     setTimeout(poll,500)};setTimeout(poll,700)}
-async function init(){const j=await get('/api/designs');$('wsname').textContent=j.workspace_name;$('wskit').textContent='· kit '+j.kit;
+let SRV_START=null;
+async function init(){const j=await get('/api/designs');SRV_START=j.server_started;$('wsname').textContent=j.workspace_name;$('wskit').textContent='· kit '+j.kit;
   $('bws').title=`Workspace ${j.workspace} with the kit ${j.kit} (${j.pdk}). Click: workspaces and kits (open another, make a new one, add a kit).`;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
   $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "New design" in the Design tab on the right (or let an agent create one).';

@@ -272,18 +272,7 @@ def _workspace_command(a, W, show):
 def _report(a, W):
     w = W.Workspace(a.workspace)
     if a.all:
-        rows = []
-        for r in w.runs():
-            try:
-                s = json.loads((r / "summary.json").read_text())
-            except (OSError, ValueError):
-                s = {"run": r.name, "unfinished": True}
-            t = s.get("tokens") or {}
-            rows.append({"run": r.name, "assistant": s.get("assistant"), "model": s.get("model"),
-                         "minutes": s.get("minutes"), "calls": (s.get("calls") or {}).get("n"),
-                         "failed_calls": (s.get("calls") or {}).get("failed"), "tokens": t.get("total"),
-                         "tokens_in": t.get("input"), "tokens_out": t.get("output"), "cost_usd": t.get("cost_usd"),
-                         "success": s.get("success"), "untested": bool(s.get("untested"))})
+        rows = w.run_rows()
         if a.json:
             print(json.dumps(rows, indent=1))
             return 0

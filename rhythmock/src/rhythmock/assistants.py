@@ -235,8 +235,11 @@ def build_prompt(request: str, design: str | None, selected: dict | None, mcp_ur
 class Runner:
     """At most one assistant run at a time, per web server."""
 
-    def __init__(self, workdir: Path, workspace: Path | None = None):
+    def __init__(self, workdir: Path, workspace: Path | None = None, record_runs: bool = False):
+        """record_runs: each run (not a Test) leaves a run folder in the workspace's runs/
+        (the web UI; `agent prompt` writes its own)."""
         self.workdir = workdir
+        self.record_runs = record_runs and workspace is not None
         self.activity = Path(workspace) / "activity.jsonl" if workspace else None
         self.lock = threading.Lock()
         self.run: dict | None = None
@@ -244,7 +247,7 @@ class Runner:
         self.n = 0
 
     def start(self, a: dict, request: str, design: str | None, selected: dict | None, mcp_url: str | None,
-              test: bool = False) -> dict:
+              test: bool = False, model: str | None = None) -> dict:
         if test:
             request, design, selected, a = TEST_REQUEST, None, None, {**a, "context": True}
         if not request.strip():
@@ -280,8 +283,10 @@ class Runner:
                         "log_from": self._log_size(), "calls": [],
                         # the program's output read in its format: reasoning, actions, token use (agentlog.py)
                         "stream": AgentStream(a.get("output", "text"), a["name"]), "output": a.get("output", "text"),
-                        "trust": trust(a)}
+                        "trust": trust(a), "entry": a, "model": model, "prompt_sent": prompt, "folder": None}
             run = self.run
+            if not test and self.record_runs:             # a run folder in the workspace, like `agent prompt`
+                run["folder"] = self._new_run_folder(request)
         if not uses_prompt:
             try:
                 proc.stdin.write(prompt.encode())
@@ -306,6 +311,11 @@ class Runner:
             add(stream.feed(raw.decode("utf-8", "replace").rstrip("\n")))
         add(stream.finish())
         run["exit_code"] = proc.wait()
+        if run.get("folder"):
+            try:
+                self._write_run(run)
+            except Exception as e:                     # the run's result must not be lost over its files
+                run["lines"].append(f"[rhythmock: could not write the run folder: {type(e).__name__}: {e}]")
         run["running"] = False
 
     def _watch(self, proc, run, timeout_s):
@@ -334,6 +344,73 @@ class Runner:
             self._kill(self.proc)
         return {"stopped": True}
 
+    # ---------------------------------------------- the run folder (runs/<time>-web-<words>/)
+    def _new_run_folder(self, request: str) -> Path:
+        from .autorun import _slug
+        runs = self.activity.parent / "runs"
+        name = f"{time.strftime('%Y%m%d-%H%M%S')}-web-{_slug(request)}"
+        folder = runs / name
+        k = 2
+        while folder.exists():
+            folder, k = runs / f"{name}-{k}", k + 1
+        folder.mkdir(parents=True)
+        (folder / "prompt.txt").write_text(request.strip() + "\n", encoding="utf-8")
+        return folder
+
+    def _write_run(self, run: dict):
+        """summary.txt/.json, report.txt/.json and verbose-log.txt/.jsonl of a run started
+        from the web page: the same files as `agent prompt`, without its design summary
+        (a page task is often one step; `rhythmock summary` shows where designs stand)."""
+        from .agentlog import AgentStream, describe_tokens
+        from .autorun import _last_words, _VerboseLog
+        folder, t0, a = Path(run["folder"]), run["started"], run["entry"]
+        ws = self.activity.parent
+        calls = self._calls(run)
+        tokens = run["stream"].tokens()
+        notes = list(run.get("trust", []))
+        warnings = [w for w in notes if w.startswith("WARNING")]
+        minutes = (time.time() - t0) / 60
+        failed = sum(not c.get("ok") for c in calls)
+        end = "stopped by the owner" if run["stopped"] else f"agent exit code {run['exit_code']}"
+        model = run.get("model")
+        vlog = _VerboseLog(folder, t0)
+        vlog.header(folder.name, ws.name, a, model, run["prompt_sent"], notes)
+        vlog.write(run)
+        vlog.footer(describe_tokens(tokens), end, minutes)
+        vlog.close()
+        # report.txt: the agent's output and the design-tool calls, in time order
+        stamp = lambda ts: "[%02d:%02d]" % divmod(max(0, int(ts - t0)), 60)
+        events = [(e.get("t", t0), "agent", line) for e in run["stream"].events for line in AgentStream.render(e)]
+        events += [(c.get("ts", t0), "call", f"{c.get('tool')}" + (f"  {c['design']}" if c.get("design") else "")
+                    + (f"  {c.get('args', '')}" if c.get("args") else "")
+                    + ("" if c.get("ok") else f"  ERROR: {c.get('error', '')}")) for c in calls]
+        events.sort(key=lambda x: x[0])
+        head = notes + [f"Run {folder.name} in workspace {ws.name}, started from the web page: {a['name']}"
+                        + (f" ({model})" if model else "") + f", {minutes:.1f} min, {len(calls)} design-tool calls "
+                        f"({failed} failed), {end}", describe_tokens(tokens)]
+        last = _last_words(run, run["lines"])
+        summary = ("\n".join(head) + "\n\nThe request:\n  " + run["request"].strip().replace("\n", "\n  ")
+                   + "\n\nThe agent's last words:\n" + ("\n".join("  " + l for l in last) if last else "  (none)")
+                   + f"\n\nWhere each design stands now: pixi run rhythmock -w {ws.name} summary\n")
+        (folder / "summary.txt").write_text(summary, encoding="utf-8")
+        report = ("\n".join(head) + "\n\n----- the request sent to the agent -----\n" + run["prompt_sent"]
+                  + "\n\n----- the run: agent = the agent's output, call = a design-tool call -----\n"
+                  + "".join(f"{stamp(ts)} {kind:<6} {line}\n" for ts, kind, line in events)
+                  + f"\n----- end: {end}, {minutes:.1f} min -----\n\n----- summary -----\n" + summary)
+        (folder / "report.txt").write_text(report, encoding="utf-8")
+        info = {"run": folder.name, "folder": str(folder), "workspace": ws.name, "workspace_path": str(ws),
+                "assistant": a["name"], "model": model, "source": "web page", "prompt": run["request"],
+                "minutes": round(minutes, 2), "interrupted": run["stopped"], "exit_code": run["exit_code"],
+                "success": run["exit_code"] == 0 and not run["stopped"],
+                "calls": {"n": len(calls), "failed": failed}, "tokens": tokens,
+                "output_format": a.get("output", "text"), "untested": warnings, "notes": notes,
+                "verified": a.get("verified")}
+        (folder / "summary.json").write_text(json.dumps(info, indent=1, default=str), encoding="utf-8")
+        (folder / "report.json").write_text(json.dumps({**info, "request": run["prompt_sent"], "calls_made": calls,
+                                                        "agent_output": run["lines"],
+                                                        "agent_events": "verbose-log.jsonl"},
+                                                       indent=1, default=str), encoding="utf-8")
+
     # ---------------------------------------------- what the agent did in rhythmock
     def _log_size(self) -> int:
         try:
@@ -361,7 +438,7 @@ class Runner:
                 except ValueError:
                     continue
                 if rec.get("source") == "mcp":
-                    r["calls"].append({k: rec.get(k) for k in ("t", "tool", "design", "ok", "error")
+                    r["calls"].append({k: rec.get(k) for k in ("t", "ts", "tool", "design", "ok", "error", "args", "ms")
                                        if rec.get(k) is not None})
             return list(r["calls"])
 

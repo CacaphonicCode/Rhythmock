@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.24.0, 187
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.25.0, 192
 tests): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
@@ -104,7 +104,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (187, about a minute and a half). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (192, about a minute and a half). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser once the terminal says `web UI ready`; the first start after an update or a restart can take a minute, and until then the browser says "unable to connect") and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
@@ -257,7 +257,11 @@ workspace, make a new one (empty or a copy, with a kit), change an empty
 workspace's kit, check a kit and make a new kit's folders. Opening another
 workspace restarts rhythmock there (a second or two) and the page follows; it
 is refused while an AI started from the page is working, in `agent prompt`
-runs, and when an AI program started rhythmock itself. The **Layers** list on
+runs, and when an AI program started rhythmock itself. The same panel lists
+the workspace's AI runs (from the page or `agent prompt`: agent, minutes,
+calls, tokens, done) with their summary, full log and reasoning, and takes,
+restores and branches off snapshots. A task given from the page leaves a run
+folder like `agent prompt` does. The **Layers** list on
 the left chooses which layers the picture shows.
 
 **Kits.** Every folder in `USER-DATA/ProcessDesignKit/` is one complete kit (its

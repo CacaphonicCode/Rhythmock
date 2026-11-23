@@ -145,6 +145,7 @@ def test_a_real_server_restarts_in_the_workspace_the_page_opens(tmp_path):
             assert time.time() - t0 < 60 and p.poll() is None, (tmp_path / "server.log").read_text()
             time.sleep(0.2)
         assert designs()["workspace_name"] == "First"
+        first_start = designs()["server_started"]
         assert (W.root() / "First" / "agent_server.json").exists()
         st, r = _req(ui, "POST", "/api/workspaces/open", {"name": "Second"})
         assert st == 200 and r["result"]["restarting"]
@@ -152,7 +153,8 @@ def test_a_real_server_restarts_in_the_workspace_the_page_opens(tmp_path):
         while (designs() or {}).get("workspace_name") != "Second":
             assert time.time() - t0 < 60 and p.poll() is None, (tmp_path / "server.log").read_text()
             time.sleep(0.2)
-        assert p.poll() is None                                                     # the same process
+        assert p.poll() is None                                                     # the same process,
+        assert designs()["server_started"] != first_start                          # started anew
         t0 = time.time()                                                            # the MCP server is back
         while True:                                                                 # (it starts just after the page)
             try:
@@ -193,5 +195,119 @@ def test_the_workspace_panel_in_a_browser(page, tmp_path):
         pg.wait_for_selector("#restarting >> text=Restarting rhythmock in workspace Made")
         assert calls == ["Made"] and (W.root() / "Made").exists()
         pg.screenshot(path=str(Path(os.environ.get("RHYTHMOCK_SHOTS", tmp_path)) / "ws_after.png"))
+        assert errors == [], errors
+        browser.close()
+
+
+def _fake_run(ws_path, name, **info):
+    f = ws_path / "runs" / name
+    f.mkdir(parents=True)
+    (f / "prompt.txt").write_text("Route it.\n")
+    (f / "summary.txt").write_text(f"Run {name}: the summary\ntokens: 1,234 total\n")
+    (f / "report.txt").write_text("the full log\n")
+    (f / "verbose-log.txt").write_text("✻ Thinking: route the clock first\n")
+    (f / "summary.json").write_text(json.dumps({"run": name, "assistant": "Claude Code", "model": "haiku",
+                                                "minutes": 0.7, "calls": {"n": 14, "failed": 1}, "success": True,
+                                                "tokens": {"total": 1234, "input": 1200, "output": 34}, **info}))
+    return f
+
+
+def test_the_page_lists_ai_runs_and_shows_their_files(page, tmp_path):
+    port, calls = page
+    a = W.root() / "A"
+    _fake_run(a, "20261123-101500-route-it")
+    _fake_run(a, "20261123-111500-web-check-it", source="web page", untested=["WARNING: x"])
+    st, v = _req(port, "GET", "/api/workspaces")
+    rows = v["runs"]
+    assert [r["run"] for r in rows] == ["20261123-101500-route-it", "20261123-111500-web-check-it"]
+    assert rows[0]["source"] == "agent prompt" and rows[1]["source"] == "web page" and rows[1]["untested"]
+    assert rows[0]["tokens"] == 1234 and rows[0]["calls"] == 14 and "verbose-log.txt" in rows[0]["files"]
+    st, r = _req(port, "GET", "/api/runs/file?run=20261123-101500-route-it&file=verbose-log.txt")
+    assert st == 200 and "route the clock first" in r["text"]
+    st, r = _req(port, "GET", "/api/runs/file?run=20261123-101500-route-it&file=../../workspace.json")
+    assert st == 400 and "not a run file" in r["error"]
+    st, r = _req(port, "GET", "/api/runs/file?run=route&file=summary.txt")       # a part of a name is not enough
+    assert st == 404
+    pw = pytest.importorskip("playwright.sync_api")
+    from test_ui_browser import _browser
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        pg = browser.new_page(viewport={"width": 1400, "height": 950})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{port}")
+        pg.click("#bws")
+        pg.wait_for_selector("#wsbox table.runs")
+        table = pg.inner_text("#wsbox table.runs")
+        assert "2026-11-23 11:15" in table and "web page" in table and "1,234" in table and "haiku" in table
+        assert table.index("11:15") < table.index("10:15")                         # newest first
+        pg.click("#wsbox table.runs tr:has-text('10:15') button:has-text('Reasoning')")
+        pg.wait_for_selector("#runview >> text=route the clock first")
+        pg.click("#wsbox table.runs tr:has-text('10:15') button:has-text('Summary')")
+        pg.wait_for_selector("#runview >> text=the summary")
+        assert errors == [], errors
+        browser.close()
+
+
+def test_snapshots_on_the_page_take_restore_and_branch_off(page, pdk):
+    port, calls = page
+    a = W.root() / "A"
+    st, r = _req(port, "POST", "/api/workspaces/snapshot/new", {"name": "before routing"})
+    assert st == 200 and r["result"]["snapshot"] == "before routing"
+    st, v = _req(port, "GET", "/api/workspaces")
+    assert [s["name"] for s in v["snapshots"]] == ["before routing"] and v["snapshots"][0]["designs"] == ["d"]
+    st, r = _req(port, "POST", "/api/workspaces/snapshot/new", {"name": "before routing"})
+    assert st == 400 and "already has a snapshot" in r["error"]
+    Session(pdk, a).layout_add_shapes("e", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 1, 1]}])
+    assert W.Workspace(a).designs() == ["d", "e"]
+    # an agent that was busy a moment ago: the restore asks for "anyway"
+    s = Session(pdk, a)
+    s.announce_agent_server({"transport": "streamable-http"})
+    s.log_call("mcp", "run_drc", {"design": "e"}, True)
+    st, r = _req(port, "POST", "/api/workspaces/snapshot/restore", {"name": "before routing"})
+    assert st == 400 and "restore anyway" in r["error"] and calls == []
+    st, r = _req(port, "POST", "/api/workspaces/snapshot/restore", {"name": "before routing", "force": True})
+    assert st == 200 and r["result"]["restarting"] and calls == ["A"]
+    assert W.Workspace(a).designs() == ["d"]                                   # back as it was
+    assert r["result"]["saved_current_as"].startswith("before restoring")     # and undoable
+    s.withdraw_agent_server()
+    st, r = _req(port, "POST", "/api/workspaces/snapshot/diverge",
+                 {"name": "before routing", "new_workspace": "A2", "open": True})
+    assert st == 200 and r["result"]["created"] == "A2" and calls == ["A", "A2"]
+    assert W.Workspace(W.root() / "A2").designs() == ["d"]
+
+
+def test_restoring_is_refused_where_switching_is(pdk):
+    a = W.create("NoSwitch")
+    a.snapshot("s")
+    httpd = serve(Session(pdk, a.path), port=0, block=False, restart=None,
+                  restart_refusal="this is the server of an unattended agent run")
+    port = httpd.server_address[1]
+    try:
+        st, r = _req(port, "POST", "/api/workspaces/snapshot/restore", {"name": "s"})
+        assert st == 400 and "cannot restore here" in r["error"] and "snapshot restore" in r["error"]
+    finally:
+        httpd.shutdown()
+
+
+def test_the_snapshot_section_in_a_browser(page):
+    pw = pytest.importorskip("playwright.sync_api")
+    from test_ui_browser import _browser
+    port, calls = page
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        pg = browser.new_page(viewport={"width": 1400, "height": 950})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.on("dialog", lambda d: d.accept())                                      # "Put the designs back?"
+        pg.goto(f"http://127.0.0.1:{port}")
+        pg.click("#bws")
+        pg.wait_for_selector("#snname")
+        pg.fill("#snname", "first try")
+        pg.click("#wsbox button:has-text('Take a snapshot')")
+        pg.wait_for_selector("#wsbox tr:has-text('first try')")
+        pg.click("#wsbox tr:has-text('first try') button:has-text('Restore')")
+        pg.wait_for_selector("#restarting >> text=Restarting rhythmock in workspace A")
+        assert calls == ["A"]
         assert errors == [], errors
         browser.close()

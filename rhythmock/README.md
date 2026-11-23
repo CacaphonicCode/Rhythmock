@@ -101,7 +101,13 @@ exit functions run first). `make_handler(..., restart, restart_refusal)`:
 `server.py` refuses for stdio (it would cut off the agent program) and
 `--fixed-workspace` (`agent prompt` runs); the page also refuses while an
 Assistant run is going. These requests deliberately have no MCP tool
-(`test_parity.py`). **Layers**: a checkbox list on the left (hidden layers in
+(`test_parity.py`). The panel also lists the workspace's runs
+(`Workspace.run_rows()`, shared with `report --all`; `/api/runs/file` shows
+summary / report / verbose log) and snapshots (`/api/workspaces/snapshot/new
+|restore|diverge`; a restore restarts the process in the same workspace, and
+asks for "anyway" when an agent called less than a minute ago). The page
+waits for a new `server_started` id after a restart. A task from the AI agents
+tab writes `runs/<time>-web-<words>/` (`Runner(record_runs=True)`). **Layers**: a checkbox list on the left (hidden layers in
 the browser's localStorage), sent as `/img?layers=...`.
 
 **AI agents tab** (formerly "Assistant"). Starts an AI agent program listed in `assistants.toml`
