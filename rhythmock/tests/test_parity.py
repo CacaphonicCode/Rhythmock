@@ -49,6 +49,7 @@ UI_ENDPOINTS = {
     "/api/workspace/kit": None,
     "/api/kits/new": None,
     "/api/kits/check": None,          # = `rhythmock --pdk KIT doctor`
+    "/api/runs/file": None,           # a run's summary / logs: the owner's record (= `rhythmock report`)
 }
 
 

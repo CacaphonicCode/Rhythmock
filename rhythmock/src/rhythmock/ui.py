@@ -116,6 +116,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                             "kit": _kits.label(S.pdk.dir), "kit_title": S.pdk.name,
                             "designs": S.list_designs()["designs"]},
                 "workspaces": items, "root": str(_ws.root()), "kits": _kits.list_kits(),
+                "runs": _ws.Workspace(cur).run_rows(),
                 "kits_dir": str(_kits.kits_dir()), "folders": FOLDERS,
                 "switch": {"ok": why is None, "why_not": why}}
 
@@ -207,6 +208,19 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                                            "workspace_name": Path(S.ws).name})
                     if u.path == "/api/workspaces":
                         return self._json(workspaces_view())
+                    if u.path == "/api/runs/file":
+                        w = _ws.Workspace(S.ws)
+                        name = q.get("file", "summary.txt")
+                        if name not in _ws.RUN_FILES:
+                            return self._json({"error": f"not a run file: {name}"}, 400)
+                        try:
+                            f = w.find_run(q.get("run"))
+                        except _ws.WorkspaceError as e:
+                            return self._json({"error": str(e)}, 400)
+                        if f.name != q.get("run") or not (f / name).exists():
+                            return self._json({"error": f"{name} of run {q.get('run')} does not exist (yet)"}, 404)
+                        return self._json({"run": f.name, "file": name,
+                                           "text": (f / name).read_text(encoding="utf-8", errors="replace")})
                     if u.path == "/api/kits/check":
                         from . import doctor, kits as _kits
                         try:
@@ -377,7 +391,7 @@ header .pill,header button{white-space:nowrap}
 #wsdlg.on{display:flex}
 #wsbox{background:#fff;border-radius:10px;width:min(860px,95vw);max-height:88vh;overflow:auto;padding:12px 18px 18px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
 #wsbox h2{font-size:16px;margin:4px 0 8px;display:flex;align-items:center} #wsbox h2 button{margin-left:auto}
-#wsbox td.cur{font-weight:600} #wsbox .folders td:first-child{white-space:nowrap;font-family:ui-monospace,monospace}
+#wsbox td.cur{font-weight:600} #wsbox table.runs td{font-size:12px;white-space:nowrap} #wsbox table.runs button{padding:0 6px;font-size:12px} #wsbox .folders td:first-child{white-space:nowrap;font-family:ui-monospace,monospace}
 #restarting{position:fixed;inset:0;background:rgba(255,255,255,.85);z-index:90;display:none;align-items:center;justify-content:center;font-size:16px}
 header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:hover:not(:disabled){background:#3a475c}
 .sep{width:1px;height:22px;background:#3c475a;margin:0 2px}
@@ -687,6 +701,7 @@ function renderWs(){const v=wsv,c=v.current,sw=v.switch;
   <div class="card">Open now: workspace <b>${esc(c.name||c.path)}</b> with the kit <b>${esc(c.kit)}</b> (${esc(c.kit_title)}),
    ${c.designs.length} design${c.designs.length==1?'':'s'}. <span class="muted">A workspace holds designs, the files given to AI agents,
    their runs and snapshots; each one keeps its kit. All of them are in ${esc(v.root)}.</span></div>${no}
+  <h3>AI runs in this workspace</h3>${runsTable(v.runs)}<div id="runview"></div>
   <h3>Open a workspace</h3><table>${rows||'<tr><td class="muted">none yet</td></tr>'}</table>
   <div class="muted">Opening another workspace restarts rhythmock there (a few seconds); this page follows.
    An AI agent connected to rhythmock is disconnected briefly and reconnects to the new workspace.</div>
@@ -707,6 +722,22 @@ function renderWs(){const v=wsv,c=v.current,sw=v.switch;
   <div class="muted">Makes the kit's folder with one labeled folder for each kind of file. Copy the kit's files into them
    (that is all: rhythmock reads them from there), then press Check. The folders:</div>
   <table class="folders">${folders}</table><div id="nkout"></div>`}
+function runWhen(n){const m=/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(n);return m?`${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`:n}
+function runsTable(rs){if(!rs.length)return '<div class="muted">none yet. Give an AI agent a task in the AI agents tab (or with <code>agent prompt</code>); each run keeps its summary, full log, reasoning and token count here.</div>';
+  const n=v=>v==null?'-':Number(v).toLocaleString('en-US');
+  const btn=(r,f,l)=>r.files.includes(f)?`<button onclick="showRunFile('${esc(r.run)}','${f}')">${l}</button>`:'';
+  return `<table class="runs"><tr class="muted"><td>when</td><td>agent</td><td>from</td><td>min</td><td>calls</td><td>tokens</td><td>done</td><td></td></tr>`+
+    rs.slice().reverse().map(r=>`<tr title="${esc(r.run)}"><td>${esc(runWhen(r.run))}</td>
+      <td>${r.untested?'<span class="pill bad" title="an agent program not tested with rhythmock: results and token counts are not confirmed">!</span> ':''}${esc(r.assistant||'?')}${r.model?' ('+esc(r.model)+')':''}</td>
+      <td>${esc(r.source||'-')}</td><td>${r.minutes??'-'}</td><td>${r.calls??'-'}${r.failed_calls?` (${r.failed_calls} failed)`:''}</td>
+      <td title="${r.tokens_in!=null?n(r.tokens_in)+' in, '+n(r.tokens_out)+' out'+(r.cost_usd!=null?', $'+r.cost_usd:''):'not reported by the program'}">${n(r.tokens)}</td>
+      <td>${r.unfinished?'<span class="pill warn">running / cut off</span>':r.success?'<span class="pill ok">yes</span>':'<span class="pill bad">no</span>'}</td>
+      <td>${btn(r,'summary.txt','Summary')}${btn(r,'report.txt','Full log')}${btn(r,'verbose-log.txt','Reasoning')}</td></tr>`).join('')+'</table>'}
+async function showRunFile(run,file){const box=$('runview');box.innerHTML='<div class="muted">loading...</div>';
+  try{const r=await get(`/api/runs/file?run=${encodeURIComponent(run)}&file=${encodeURIComponent(file)}`);
+    const label={'summary.txt':'Summary','report.txt':'Full log','verbose-log.txt':'Reasoning and steps'}[file]||file;
+    box.innerHTML=`<div class="row"><b>${esc(label)}</b> <span class="muted">${esc(run)}</span><button onclick="$('runview').innerHTML=''" style="margin-left:auto">Close</button></div><pre class="out" style="max-height:45vh">${esc(r.text)}</pre>`}
+  catch(e){box.innerHTML=`<span class="pill bad">error</span> ${esc(e.message)}`}}
 async function post(path,body){const r=await fetch(path,{method:'POST',body:JSON.stringify(body)});const j=await r.json();
   if(j.error)throw new Error(j.error);return j.result}
 async function newWs(){try{const r=await post('/api/workspaces/new',{name:$('nwname').value.trim(),kit:$('nwkit').value,

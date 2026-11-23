@@ -195,3 +195,53 @@ def test_the_workspace_panel_in_a_browser(page, tmp_path):
         pg.screenshot(path=str(Path(os.environ.get("RHYTHMOCK_SHOTS", tmp_path)) / "ws_after.png"))
         assert errors == [], errors
         browser.close()
+
+
+def _fake_run(ws_path, name, **info):
+    f = ws_path / "runs" / name
+    f.mkdir(parents=True)
+    (f / "prompt.txt").write_text("Route it.\n")
+    (f / "summary.txt").write_text(f"Run {name}: the summary\ntokens: 1,234 total\n")
+    (f / "report.txt").write_text("the full log\n")
+    (f / "verbose-log.txt").write_text("✻ Thinking: route the clock first\n")
+    (f / "summary.json").write_text(json.dumps({"run": name, "assistant": "Claude Code", "model": "haiku",
+                                                "minutes": 0.7, "calls": {"n": 14, "failed": 1}, "success": True,
+                                                "tokens": {"total": 1234, "input": 1200, "output": 34}, **info}))
+    return f
+
+
+def test_the_page_lists_ai_runs_and_shows_their_files(page, tmp_path):
+    port, calls = page
+    a = W.root() / "A"
+    _fake_run(a, "20261123-101500-route-it")
+    _fake_run(a, "20261123-111500-web-check-it", source="web page", untested=["WARNING: x"])
+    st, v = _req(port, "GET", "/api/workspaces")
+    rows = v["runs"]
+    assert [r["run"] for r in rows] == ["20261123-101500-route-it", "20261123-111500-web-check-it"]
+    assert rows[0]["source"] == "agent prompt" and rows[1]["source"] == "web page" and rows[1]["untested"]
+    assert rows[0]["tokens"] == 1234 and rows[0]["calls"] == 14 and "verbose-log.txt" in rows[0]["files"]
+    st, r = _req(port, "GET", "/api/runs/file?run=20261123-101500-route-it&file=verbose-log.txt")
+    assert st == 200 and "route the clock first" in r["text"]
+    st, r = _req(port, "GET", "/api/runs/file?run=20261123-101500-route-it&file=../../workspace.json")
+    assert st == 400 and "not a run file" in r["error"]
+    st, r = _req(port, "GET", "/api/runs/file?run=route&file=summary.txt")       # a part of a name is not enough
+    assert st == 404
+    pw = pytest.importorskip("playwright.sync_api")
+    from test_ui_browser import _browser
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        pg = browser.new_page(viewport={"width": 1400, "height": 950})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(f"http://127.0.0.1:{port}")
+        pg.click("#bws")
+        pg.wait_for_selector("#wsbox table.runs")
+        table = pg.inner_text("#wsbox table.runs")
+        assert "2026-11-23 11:15" in table and "web page" in table and "1,234" in table and "haiku" in table
+        assert table.index("11:15") < table.index("10:15")                         # newest first
+        pg.click("#wsbox table.runs tr:has-text('10:15') button:has-text('Reasoning')")
+        pg.wait_for_selector("#runview >> text=route the clock first")
+        pg.click("#wsbox table.runs tr:has-text('10:15') button:has-text('Summary')")
+        pg.wait_for_selector("#runview >> text=the summary")
+        assert errors == [], errors
+        browser.close()

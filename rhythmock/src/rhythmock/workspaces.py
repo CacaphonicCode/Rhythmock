@@ -39,6 +39,9 @@ NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*")
 META = "workspace.json"
 # folders and files of a workspace that are not designs (a design may not take these names)
 RESERVED = frozenset({"inputs", "runs", "snapshots", "approvals", "_verilog_sim"})
+# the files of a run the web UI may show (and `rhythmock report` prints)
+RUN_FILES = ("summary.txt", "report.txt", "verbose-log.txt", "prompt.txt")
+
 NOT_IN_SNAPSHOT = frozenset({"runs", "snapshots", "approvals", "activity.jsonl", "agent_server.json", META})
 
 
@@ -241,6 +244,26 @@ class Workspace:
         d = self.runs_dir
         # a run is a folder with its prompt (runs/web/ is where the web UI's agents start, not a run)
         return sorted(p for p in d.iterdir() if p.is_dir() and (p / "prompt.txt").exists()) if d.is_dir() else []
+
+    def run_rows(self) -> list[dict]:
+        """One row per run (oldest first): agent, model, where it was started, minutes,
+        calls, tokens, success, untested. For `report --all` and the web UI."""
+        rows = []
+        for r in self.runs():
+            try:
+                s = json.loads((r / "summary.json").read_text())
+            except (OSError, ValueError):
+                s = {"run": r.name, "unfinished": True}
+            t = s.get("tokens") or {}
+            rows.append({"run": r.name, "assistant": s.get("assistant"), "model": s.get("model"),
+                         "source": s.get("source") or ("agent prompt" if not s.get("unfinished") else None),
+                         "minutes": s.get("minutes"), "calls": (s.get("calls") or {}).get("n"),
+                         "failed_calls": (s.get("calls") or {}).get("failed"), "tokens": t.get("total"),
+                         "tokens_in": t.get("input"), "tokens_out": t.get("output"), "cost_usd": t.get("cost_usd"),
+                         "success": s.get("success"), "untested": bool(s.get("untested")),
+                         "unfinished": bool(s.get("unfinished")),
+                         "files": sorted(p.name for p in r.iterdir() if p.name in RUN_FILES)})
+        return rows
 
     def find_run(self, which: str | None = None) -> Path:
         runs = self.runs()

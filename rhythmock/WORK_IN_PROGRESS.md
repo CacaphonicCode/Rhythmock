@@ -18,7 +18,7 @@ task given from the page left no run folder.
    `agent prompt`: prompt.txt, summary.txt/.json (agent, model, minutes,
    calls, tokens, untested warnings, last words), report.txt, verbose-log
    .txt/.jsonl. The Test button's tiny runs leave none.
-2. [ ] The workspace panel lists the AI runs (the `report --all` table:
+2. [x] The workspace panel lists the AI runs (the `report --all` table:
    agent, minutes, calls, tokens, done, untested) with buttons to read each
    run's summary, full log and reasoning.
 3. [ ] Snapshots in the panel: take one, restore one (rhythmock restarts in the
