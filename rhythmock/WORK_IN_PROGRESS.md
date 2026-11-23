@@ -21,7 +21,7 @@ task given from the page left no run folder.
 2. [x] The workspace panel lists the AI runs (the `report --all` table:
    agent, minutes, calls, tokens, done, untested) with buttons to read each
    run's summary, full log and reasoning.
-3. [ ] Snapshots in the panel: take one, restore one (rhythmock restarts in the
+3. [x] Snapshots in the panel: take one, restore one (rhythmock restarts in the
    same workspace, so nothing stale stays in memory; refused where switching
    is), make a new workspace from one.
 4. [ ] Docs, v0.25.0.
