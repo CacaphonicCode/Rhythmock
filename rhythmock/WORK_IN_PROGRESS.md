@@ -6,14 +6,24 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-21, v0.23.0)
+## Goal (2026-11-23): say clearly when the web UI is ready
 
-The last goal (warnings for untested agent programs, `agent verify`) is
-done; see `HANDOFF.md` ("v0.23.0"). Testing the other agent programs is
-BACKLOG B10 (`docs/TESTING_AGENTS.md`).
+**Why.** The owner ran `pixi run ui`, opened http://127.0.0.1:8800 and got
+"unable to connect": pixi took about a minute before it started rhythmock
+(cause not found; it did not recur: 0.3 s afterwards), and meanwhile the only
+line on screen was the task's description, which already names the address.
+rhythmock itself is listening within about a second once started.
 
-**What to do next is in `docs/BACKLOG.md`.** Write the goal and plan here
-(template below) and commit before starting.
+**Plan:**
+
+1. [ ] The `ui`/`mcp` task descriptions say to wait for "web UI ready" (the
+   first start can take a minute); the server prints "web UI ready: open ...
+   in your browser" once the page answers; README and OWNER_GUIDE mention it.
+
+**If you pick this up half-way:** `git log` shows which steps are
+committed. A step that is not ticked here and has no commit has not been
+started, whatever files you find; run `git status` and
+`pixi run test` first.
 
 ## Template
 
