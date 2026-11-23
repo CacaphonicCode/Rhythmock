@@ -7,6 +7,7 @@ a Chrome or Chromium (`playwright install chromium`); skipped otherwise.
 import os
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -186,3 +187,53 @@ def test_ui_in_a_real_browser(ui, tmp_path):
         browser.close()
     assert errors == [], errors                             # no script errors on the page
     assert failed == [(400, "api/call")], failed            # only the deliberately wrong tool call
+
+
+def test_layers_are_chosen_with_checkboxes_on_the_left(ui, tmp_path):
+    """The owner's request: a list of checkboxes on the left, not typed layer names."""
+    agent, url = ui
+    shot = Path(os.environ.get("RHYTHMOCK_SHOTS", tmp_path)) / "layers.png"
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page(viewport={"width": 1500, "height": 1000})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        requests = []
+        page.on("request", lambda r: requests.append(r.url) if "/img?" in r.url else None)
+        page.goto(url)
+        page.wait_for_selector("#lplist input[data-layer=metal1]")
+        assert page.locator("#layers").count() == 0                      # the text field is gone
+        boxes = page.locator("#lplist input[data-layer]")
+        n = boxes.count()
+        assert n > 10 and all(boxes.nth(i).is_checked() for i in range(n))  # everything shown at first
+        box = page.locator("#layerpanel").bounding_box()
+        assert box["x"] < 5 and box["width"] < 220                          # a column on the far left
+        names = page.inner_text("#lplist").split()
+        assert names.index("metal2") < names.index("metal10")              # in natural order
+        page.wait_for_function("document.getElementById('img').src.startsWith('blob:')")
+        requests.clear()
+        page.uncheck("#lplist input[data-layer=metal1]")
+        page.wait_for_function("1", polling=100)
+        page.wait_for_timeout(400)
+        last = requests[-1]
+        from urllib.parse import unquote
+        shown = unquote(last.split("layers=")[1].split("&")[0]).split(",")
+        assert "metal1" not in shown and "metal2" in shown and "metal10" in shown
+        page.screenshot(path=str(shot))
+        page.reload()                                                       # remembered in this browser
+        page.wait_for_selector("#lplist input[data-layer=metal1]")
+        assert not page.is_checked("#lplist input[data-layer=metal1]")
+        assert page.is_checked("#lplist input[data-layer=metal2]")
+        requests.clear()
+        page.click("#layerpanel button:has-text('None')")
+        page.wait_for_timeout(400)
+        assert "layers=(none)" in requests[-1] and not page.is_checked("#lplist input[data-layer=metal2]")
+        page.click("#layerpanel button:has-text('All')")
+        page.wait_for_timeout(400)
+        assert "layers=&" in requests[-1] or requests[-1].endswith("layers=")
+        page.click("#lpfold")
+        assert page.locator("#layerpanel").bounding_box()["width"] < 40 and not page.is_visible("#lplist")
+        page.click("#lpfold")
+        assert page.is_visible("#lplist")
+        assert errors == [], errors
+        browser.close()

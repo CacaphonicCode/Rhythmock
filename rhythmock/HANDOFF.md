@@ -16,6 +16,25 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.24.0 (2026-11-23): web UI: workspaces, kits, AI agents and layers made plain
+
+The owner, using the web UI: not obvious how to give an agent a task or which
+agents exist, how to switch or create a workspace, how to create or switch a
+kit; layers should be checkboxes on the left.
+* Layers: a checkbox list at the far left (natural order, All / None, fold),
+  hidden layers kept in the browser; the typed field and the legend are gone.
+* Workspaces and kits: the header's folder button opens a panel (open, new or
+  copy with a kit, the kit of an empty workspace, kits with Check, new kit).
+  Switching restarts the process in place (`restart.py`); refused for stdio
+  servers, `--fixed-workspace` (`agent prompt` runs) and during an Assistant
+  run. A real server process is restarted in a test.
+* AI agents tab (was "Assistant"; "Agent" is now "Activity"): three steps,
+  every agent with state / tested / version / Use / what to do, a model
+  field, and the other ways (terminal `agent prompt`, connecting a program to
+  the MCP address). The header's agent badge opens it.
+* Also on 2026-11-23: the `ui` task and the server say "web UI ready" (the
+  owner met a one-off minute-long pixi start with nothing on screen).
+
 ## v0.23.0 (2026-11-21): warnings for untested agent programs, `agent verify`
 
 The owner wants a WARNING whenever an agent program that is still untested is

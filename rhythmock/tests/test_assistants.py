@@ -160,8 +160,9 @@ def test_the_web_server_runs_assistants_only_for_its_own_page(pdk, tmp_path):
     port = httpd.server_address[1]
     try:
         st, j = _req(port, "GET", "/api/assistants")
-        assert st == 200 and [{k: v for k, v in x.items() if k != "untested"} for x in j["assistants"]] == \
-            [{"name": "Echo", "program": sys.executable, "found": True}]
+        assert st == 200 and [{k: x[k] for k in ("name", "program", "found", "models", "output")}
+                              for x in j["assistants"]] == \
+            [{"name": "Echo", "program": sys.executable, "found": True, "models": False, "output": "text"}]
         assert j["assistants"][0]["untested"][0].startswith('WARNING: "Echo" has not been tested')
         ask = {"name": "Echo", "request": "hi"}
         # another web site in the same browser, and a DNS-rebinding name, are refused
@@ -205,7 +206,7 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
     monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")             # about the page, not the deck
     S = Session(pdk, tmp_path / "ws")
     S.layout_add_shapes("d", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 2, 1]}])
-    f = write(tmp_path / "assistants.toml", ("Echo", ECHO + ["{prompt}"], ""))
+    f = write(tmp_path / "assistants.toml", ("Echo", ECHO + ["{prompt}"], 'model_args = ["--model", "{model}"]'))
     with_one = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=f)
     without = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=tmp_path / "none.toml")
     try:
@@ -220,14 +221,27 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
             assert page.is_disabled("#bask")
 
             page.goto(f"http://127.0.0.1:{with_one.server_address[1]}")
-            page.click("#tabs [data-tab=assist]")
+            assert page.inner_text("#tabs [data-tab=assist]") == "AI agents"
+            assert page.inner_text("#tabs [data-tab=agent]") == "Activity"
+            page.click("#agent")                                      # the header's agent badge leads here
             page.wait_for_function("document.getElementById('aname').options.length == 1")
+            assert page.is_visible("#pane-assist")
+            steps = page.inner_text("ol.steps")
+            assert "Pick an agent" in steps and "Type the task" in steps and "Press Run" in steps
+            page.wait_for_selector("#ahealth .hrow[data-agent=Echo] >> text=installed; press Test")
+            row = page.inner_text("#ahealth .hrow[data-agent=Echo]")
+            assert "untested" in row and "Use" in row
+            other = page.inner_text("#aother")
+            assert 'agent prompt "your task" -a "Echo"' in other and "report --all" in other and "/mcp" in other
+            page.click("#ahealth .hrow[data-agent=Echo] button:has-text('Use')")
+            page.fill("#amodel", "m1")                                # the model reaches the program's command
             assert "(untested)" in page.inner_text("#aname")                    # an entry without "verified"
             assert 'has not been tested with rhythmock' in page.inner_text("#auntested")
             page.fill("#areq", "Please check the metal1 rectangle.")
             page.keyboard.press("Control+Enter")
             page.wait_for_function("document.getElementById('astat').innerText.includes('finished')")
             assert "got: Please check the metal1 rectangle." in page.inner_text("#aout")
+            assert "argc 4" in page.inner_text("#aout")                          # ... --model m1
             assert "made no rhythmock calls" in page.inner_text("#awarn")           # the stand-in never calls rhythmock
             assert "unknown (not known: the program's output is plain text" in page.inner_text("#atokens")
             assert "has not been tested" in page.inner_text("#arununtested")      # beside the run, too

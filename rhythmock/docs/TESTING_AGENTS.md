@@ -13,7 +13,7 @@ untested, and every run of such a program says so with a **WARNING** (at the
 start of the run, at the top of `summary.txt`, `report.txt` and
 `verbose-log.txt`, in `summary.json`/`report.json` as `"untested"`, as `!` in
 `rhythmock report --all`, in `rhythmock assistants` and in the web UI's
-Assistant tab):
+AI agents tab):
 
 1. **The program's entry**: its command, flags, permissions and connection
    have never been run with rhythmock. An entry is tested when it has

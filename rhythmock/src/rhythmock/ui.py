@@ -81,7 +81,10 @@ def _legend(S: Session) -> list[dict]:
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1"):
+def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1",
+                 restart=None, restart_refusal: str | None = None):
+    """restart(name): restarts the process in the named workspace (restart.restart_in);
+    None when this process may not switch, with restart_refusal saying why."""
     from . import assistants as _assist
     from . import workspaces as _ws
     tools = tool_table(S)
@@ -91,6 +94,38 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
     runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws)
     approvals = Approvals(S.ws)
+
+    def why_not_switch() -> str | None:
+        if restart is None:
+            return restart_refusal or "this rhythmock was started for one workspace and cannot switch"
+        if runner.proc is not None and runner.proc.poll() is None:
+            return "an AI agent started from this page is still working; stop it first"
+        return None
+
+    def workspaces_view() -> dict:
+        from . import kits as _kits
+        from .kitlayout import FOLDERS
+        cur = Path(S.ws).resolve()
+        named = cur.parent == _ws.root() and (cur / _ws.META).exists()
+        items = []
+        for w in _ws.list_all():
+            items.append({"name": w["name"], "kit": w.get("pdk"), "designs": len(w["designs"]),
+                          "runs": len(_ws.Workspace(w["path"]).runs()), "current": Path(w["path"]).resolve() == cur})
+        why = why_not_switch()
+        return {"current": {"name": cur.name if named else None, "path": str(cur), "named": named,
+                            "kit": _kits.label(S.pdk.dir), "kit_title": S.pdk.name,
+                            "designs": S.list_designs()["designs"]},
+                "workspaces": items, "root": str(_ws.root()), "kits": _kits.list_kits(),
+                "kits_dir": str(_kits.kits_dir()), "folders": FOLDERS,
+                "switch": {"ok": why is None, "why_not": why}}
+
+    def switch_to(name: str) -> dict:
+        why = why_not_switch()
+        if why:
+            raise _ws.WorkspaceError(f"cannot switch now: {why}")
+        _ws.find(name)                                      # exists?
+        restart(name)
+        return {"restarting": True, "workspace": name}
 
     def mcp_url():
         a = S.agent_server()
@@ -142,8 +177,14 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         found, err = [], str(e)
                     return self._json({"config": str(apath), "exists": apath.exists(), "error": err,
                                        "mcp_url": mcp_url(), "running": runner.status()["run"],
+                                       "workspace_name": Path(S.ws).name,
                                        "assistants": [{"name": a["name"], "program": a["command"][0],
-                                                       "found": a["found"], "untested": _assist.trust(a)}
+                                                       "found": a["found"], "untested": _assist.trust(a),
+                                                       "install": a.get("install"),
+                                                       "setup": (a.get("setup") or "").replace(
+                                                           "{mcp_url}", mcp_url() or "http://127.0.0.1:8765/mcp"),
+                                                       "models": bool(a.get("model_args")),
+                                                       "output": a.get("output", "text")}
                                                       for a in found]})
                 if u.path == "/api/assistant/run":
                     return self._json(runner.status(int(q.get("since", 0))))
@@ -161,7 +202,18 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     return self._send(204, b"", "image/x-icon")
                 with lock:
                     if u.path == "/api/designs":
-                        return self._json({**S.list_designs(), "pdk": S.pdk.name})
+                        from .kits import label as _label
+                        return self._json({**S.list_designs(), "pdk": S.pdk.name, "kit": _label(S.pdk.dir),
+                                           "workspace_name": Path(S.ws).name})
+                    if u.path == "/api/workspaces":
+                        return self._json(workspaces_view())
+                    if u.path == "/api/kits/check":
+                        from . import doctor, kits as _kits
+                        try:
+                            res = doctor.check(_kits.resolve(q["name"], need_config=False), smoke=False)
+                        except _kits.KitError as e:
+                            return self._json({"error": str(e)}, 400)
+                        return self._json({**res, "text": doctor.render(res)})
                     if u.path == "/api/tools":
                         return self._json({"tools": describe_tools(tools)})
                     if u.path == "/api/activity":
@@ -206,6 +258,12 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         if req.get("name") not in found:
                             raise _assist.AssistantError(f"no assistant called {req.get('name')!r} in {apath}")
                         a = found[req["name"]]
+                        if req.get("model"):
+                            from .autorun import RunError, with_model
+                            try:
+                                a = with_model(a, str(req["model"]).strip(), apath)
+                            except RunError as e:
+                                raise _assist.AssistantError(str(e)) from None
                         if req.get("context") is False:
                             a = {**a, "context": False}
                         return self._json({"result": runner.start(a, str(req.get("request", "")),
@@ -215,6 +273,31 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/assistant/stop":
                     return self._json({"result": runner.stop()})
+                if u.path.startswith(("/api/workspaces/", "/api/kits/", "/api/workspace/")):
+                    from . import kits as _kits
+                    try:
+                        if u.path == "/api/workspaces/new":
+                            src = _ws.find(req["copy_from"]) if req.get("copy_from") else None
+                            w = _ws.create(str(req.get("name", "")).strip(), src, pdk=req.get("kit") or None)
+                            out = {"created": w.name, "kit": w.meta().get("pdk")}
+                            if req.get("open"):
+                                out.update(switch_to(w.name))
+                            return self._json({"result": out})
+                        if u.path == "/api/workspaces/open":
+                            return self._json({"result": switch_to(str(req.get("name", "")))})
+                        if u.path == "/api/kits/new":
+                            return self._json({"result": _kits.new(str(req.get("name", "")).strip())})
+                        if u.path == "/api/workspace/kit":
+                            cur = Path(S.ws).resolve()
+                            why = why_not_switch()
+                            if why:
+                                raise _ws.WorkspaceError(f"cannot change the kit now: {why}")
+                            r = _kits.use(cur, str(req.get("kit", "")))
+                            restart(cur.name)
+                            return self._json({"result": {**r, "restarting": True}})
+                    except (_ws.WorkspaceError, _kits.KitError, KeyError) as e:
+                        return self._json({"error": str(e)}, 400)
+                    return self._json({"error": f"no such request: {u.path}"}, 404)
                 if u.path == "/api/approvals/answer":
                     return self._json({"result": approvals.answer(str(req["id"]), bool(req["allow"]),
                                                                   "" if req["allow"] else str(req.get("note", "")))})
@@ -263,10 +346,12 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
 
 
 def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bool = True,
-          assistants_path: Path | str | None = None):
+          assistants_path: Path | str | None = None, restart=None, restart_refusal: str | None = None):
     """assistants_path: the assistants.toml for the Assistant tab (default:
-    USER-DATA/agents/assistants.toml)."""
-    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock(), assistants_path, host))
+    USER-DATA/agents/assistants.toml). restart: see make_handler (None: the page cannot
+    switch workspace or kit)."""
+    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock(), assistants_path, host,
+                                                           restart, restart_refusal))
     httpd.daemon_threads = True
     if block:
         print(f"rhythmock UI: http://{host}:{httpd.server_address[1]}  (workspace {session.ws})")
@@ -285,12 +370,25 @@ PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>rhythmock</ti
 *{box-sizing:border-box} html,body{height:100%} body{margin:0;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--soft);display:flex;flex-direction:column}
 header{display:flex;gap:8px;align-items:center;padding:7px 12px;background:#1c2330;color:#fff;white-space:nowrap;min-height:46px}
 header b{font-size:15px;letter-spacing:.02em;margin-right:4px} header select{font:inherit}
-header .pill,header button{white-space:nowrap} #pdk{overflow:hidden;text-overflow:ellipsis;max-width:12vw;color:#aab3c2}
-#wsp{overflow:hidden;text-overflow:ellipsis;min-width:40px;flex:1 1 0;text-align:right;color:#aab3c2}
+header .pill,header button{white-space:nowrap}
+#bws{max-width:26vw;overflow:hidden;text-overflow:ellipsis} #bws .k{color:#aab3c2;font-weight:400}
+#wsdlg{position:fixed;inset:0;background:rgba(20,25,35,.45);display:none;z-index:80;align-items:flex-start;justify-content:center;padding-top:5vh}
+#wsdlg.on{display:flex}
+#wsbox{background:#fff;border-radius:10px;width:min(860px,95vw);max-height:88vh;overflow:auto;padding:12px 18px 18px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+#wsbox h2{font-size:16px;margin:4px 0 8px;display:flex;align-items:center} #wsbox h2 button{margin-left:auto}
+#wsbox td.cur{font-weight:600} #wsbox .folders td:first-child{white-space:nowrap;font-family:ui-monospace,monospace}
+#restarting{position:fixed;inset:0;background:rgba(255,255,255,.85);z-index:90;display:none;align-items:center;justify-content:center;font-size:16px}
 header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:hover:not(:disabled){background:#3a475c}
 .sep{width:1px;height:22px;background:#3c475a;margin:0 2px}
 #savebar{display:flex;gap:6px;align-items:center}
 #wrap{display:flex;flex:1;min-height:0}
+#layerpanel{width:168px;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#fff;min-height:0}
+#layerpanel.folded{width:30px} #layerpanel.folded #lplist,#layerpanel.folded .lpbtns,#layerpanel.folded #lptitle{display:none}
+#lphead{display:flex;align-items:center;gap:4px;padding:8px 6px 4px 8px} #lptitle{font-weight:600;flex:1}
+#lphead button{padding:0 6px} .lpbtns{display:flex;gap:4px;padding:0 8px 6px} .lpbtns button{flex:1;padding:1px 4px;font-size:12px}
+#lplist{overflow:auto;flex:1;padding:0 6px 10px 8px;font-size:12.5px}
+#lplist label{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;white-space:nowrap}
+.lsw{display:inline-block;width:14px;height:10px;border:1.5px solid;flex:none}
 #left{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 8px 8px 10px;gap:6px}
 .bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 #tools{background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 6px}
@@ -322,7 +420,8 @@ button:hover:not(:disabled){background:#eef2f7} button:disabled{opacity:.45;curs
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff} button.primary:hover:not(:disabled){background:#1d4fd7}
 input,select{font:inherit;padding:2px 6px;border:1px solid #9aa6b5;border-radius:6px;background:#fff}
 table{border-collapse:collapse;width:100%} td{padding:3px 4px;border-bottom:1px solid #eef0f3;vertical-align:top}
-.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0} .lnk{color:var(--accent);cursor:pointer}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}
+ol.steps{margin:4px 0 8px;padding-left:20px} ol.steps li{margin:2px 0} #aother code{user-select:all} .lnk{color:var(--accent);cursor:pointer}
 code{background:#eef0f3;padding:0 3px;border-radius:3px}
 .muted{color:var(--muted)} .out{white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:6px;max-height:300px;overflow:auto;margin:4px 0;border-radius:6px}
 textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:6px;padding:5px}
@@ -331,10 +430,9 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 #hl .sw{left:-7px;bottom:-7px;cursor:nesw-resize} #hl .se{right:-7px;bottom:-7px;cursor:nwse-resize}
 #hl .nw{left:-7px;top:-7px;cursor:nwse-resize} #hl .ne{right:-7px;top:-7px;cursor:nesw-resize}
 #histl td{font-size:12px} .redo td{color:#99a}
-#legend{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px;font-size:12px}
-#legend span{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border:1.5px solid}
 </style></head><body>
-<header><b>rhythmock</b><span id="pdk"></span>
+<header><b>rhythmock</b>
+ <button id="bws" onclick="openWs()" title="Workspaces and kits: see them, open another workspace, make a new one, add a kit">&#x1F4C1; <span id="wsname">workspace</span> <span class="k" id="wskit"></span> &#x25BE;</button>
  <select id="design" title="design"></select>
  <span class="sep"></span>
  <span id="savebar"><button id="bundo" onclick="doUndo()" disabled>&#x27F2; Undo</button><button id="bredo" onclick="doRedo()" disabled>&#x27F3; Redo</button>
@@ -344,9 +442,15 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <button id="brevert" onclick="doRevert()" title="Go back to the last saved version">Revert&hellip;</button></span>
  <span class="sep"></span>
  <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
- <span id="live" class="muted"></span><span id="wsp"></span></header>
+ <span id="live" class="muted"></span></header>
+<div id="wsdlg" onclick="if(event.target===this)closeWs()"><div id="wsbox"></div></div>
+<div id="restarting"></div>
 <div id="apbar" style="display:none"></div>
-<div id="wrap"><div id="left">
+<div id="wrap"><div id="layerpanel" title="which layers the picture shows">
+ <div id="lphead"><span id="lptitle">Layers</span><button id="lpfold" onclick="foldLayers()" title="fold the layer list away / back">&#x25C0;</button></div>
+ <div class="lpbtns"><button onclick="allLayers(true)" title="show every layer">All</button><button onclick="allLayers(false)" title="hide every layer">None</button></div>
+ <div id="lplist" class="muted">(open a design)</div></div>
+<div id="left">
  <div id="tools" class="bar">
   <span class="seg" id="toolseg">
    <button data-tool="select" class="on" title="Select, move and resize objects; drag on empty space marks a region (V)">Select</button>
@@ -366,7 +470,6 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="bar">
   <button onclick="fit()" title="Show the whole design">Fit</button><button onclick="zoomSel()">Zoom to selection</button>
   <label><input type="checkbox" id="drc" onchange="draw()"> DRC markers</label>
-  <span class="opt">show layers <input id="layers" size="20" placeholder="all (e.g. metal1,metal2,via1)" onchange="draw()"></span>
   <a id="schlink" target="_blank" class="lnk">schematic</a>
   <span id="pos" class="muted" style="margin-left:auto"></span>
  </div>
@@ -378,7 +481,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 <div id="right">
  <div id="tabs">
   <button data-tab="design">Design</button><button data-tab="layout">Layout</button><button data-tab="check">Check</button>
-  <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent">Agent</button><button data-tab="assist">Assistant</button><button data-tab="tools">All tools</button></div>
+  <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent" title="every tool call, by agents and from this page">Activity</button><button data-tab="assist" title="give an AI agent a task; which agents are available">AI agents</button><button data-tab="tools">All tools</button></div>
 
  <div class="pane" id="pane-design">
  <h3>New design</h3>
@@ -429,8 +532,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="muted">Draw them with the Keep-out and Locked tools above the picture. An agent cannot remove the ones you make.</div>
  <div id="cons"></div>
  <h3>Layers</h3>
- <div class="muted">Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
- <div id="legend" class="card"></div>
+ <div class="muted">Choose which layers the picture shows in the list on the left (their colours are there too).
+  Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
  </div>
 
  <div class="pane" id="pane-check">
@@ -473,8 +576,9 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  </div>
 
  <div class="pane" id="pane-agent">
- <h3>Agent</h3>
+ <h3>Activity</h3>
  <div class="muted">An AI agent works on this workspace through the MCP server; this page shows its edits as they happen.
+  To give an agent a task, see the <span class="lnk" onclick="tab('assist')">AI agents</span> tab.
   Areas you mark (Keep-out, Locked) belong to you: the agent sees them, but cannot remove them.</div>
  <div class="muted">Your keep-out and locked areas are listed in the Layout tab.</div>
  <h3>Activity (tool calls by agents and from this page)</h3>
@@ -484,27 +588,32 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  </div>
 
  <div class="pane" id="pane-assist">
- <h3>Ask an assistant</h3>
- <div class="muted">Starts an AI agent program of your choice (any provider) with your request. It works on this
-  workspace through the same tools as any agent: its changes appear in the picture as it makes them, and Undo takes
-  them back. The programs are listed in <code id="aconf">assistants.toml</code>.</div>
+ <h3>Give an AI agent a task</h3>
+ <ol class="steps"><li>Pick an agent in the list below: it shows which agent programs are installed here and ready.</li>
+  <li>Type the task, for example <i>Design a 4-bit adder and take it to a done summary</i>, or <i>Route the open design until DRC is clean</i>.</li>
+  <li>Press <b>Run</b>. Its reasoning and steps appear below, its edits appear in the picture as it makes them, and Undo takes them back.</li></ol>
  <div id="anone" class="card" style="display:none"></div>
- <div class="row"><select id="aname" onchange="showChosenUntested()"></select>
-  <button id="bacheck" onclick="checkAssistants()" title="is each program installed, does it start, is it connected to rhythmock? (free, a few seconds)">Check</button>
-  <button id="batest" onclick="testAssistant()" title="runs the chosen assistant once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button>
-  <label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label></div>
- <div id="auntested"></div>
+ <h3>Available agents</h3>
  <div id="ahealth"></div>
- <div class="row"><label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
-  <input type="checkbox" id="apask" onchange="setAsk()"> Ask me before agents change designs</label>
-  <span class="muted">(any agent, from any program; a question unanswered for 10 minutes counts as Deny)</span></div>
- <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter asks)"></textarea>
- <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Ask</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
+ <div class="row"><button id="bacheck" onclick="checkAssistants()" title="is each program installed, does it start, is it connected to rhythmock? (free, a few seconds)">Check again</button>
+  <span class="muted">The list comes from <code id="aconf">assistants.toml</code>; add or remove agent programs there.</span></div>
+ <h3>The task</h3>
+ <div class="row"><span class="opt">agent <select id="aname" onchange="showChosenUntested()"></select></span>
+  <span class="opt" title="the AI model to use, if the agent program lets you choose (e.g. opus, sonnet, haiku for Claude Code); empty = its default">model <input id="amodel" size="10" placeholder="(its default)"></span>
+  <button id="batest" onclick="testAssistant()" title="runs the chosen agent once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button></div>
+ <div id="auntested"></div>
+ <div class="row"><label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label>
+  <label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
+  <input type="checkbox" id="apask" onchange="setAsk()"> ask me before it changes designs</label></div>
+ <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter runs)"></textarea>
+ <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Run</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
   <span id="astat" class="muted"></span></div>
  <div id="arununtested"></div>
  <div id="awarn"></div>
  <pre id="aout" class="out" style="max-height:55vh;min-height:120px"></pre>
  <div id="acalls" class="muted"></div>
+ <h3>Other ways to use an agent</h3>
+ <div id="aother" class="muted"></div>
  <div id="amcp" class="muted"></div>
  </div>
 
@@ -536,13 +645,87 @@ async function call(method,args){say('');try{const r=await fetch('/api/call',{me
   const j=await r.json();if(j.error){say(j.error);return null}
   const w=(j.result.added||[j.result]).flatMap(a=>a&&a.constraint_warnings||[]);if(w.length)say('warning: enters '+w.map(x=>x.kind+' '+x.constraint).join(', '));
   await refresh();return j.result}catch(e){say(e.message);return null}}
-function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace.';return}
+function agentPill(a){const p=$('agent');p.style.cursor='pointer';p.onclick=()=>tab('assist');
+  if(!a||!a.attached){p.className='pill na';p.textContent='no agent attached';p.title='No MCP server is running on this workspace. Click: how to give an AI agent a task.';return}
   const byUrl=a.transport&&a.transport!='stdio',recent=a.seconds_since_agent_call!=null&&a.seconds_since_agent_call<120;
   p.className='pill '+(byUrl&&!recent?'na':'ok');
   p.textContent=(byUrl?(recent?'agent active':'ready for agents'):'agent attached')+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
   p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address+'/mcp':''}`+
-    (a.seconds_since_agent_call!=null?`; last agent call ${Math.round(a.seconds_since_agent_call)} s ago`:'')}
-async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+(j.workspace.length>32?'…'+j.workspace.slice(-30):j.workspace);$('wsp').title='workspace: '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
+    (a.seconds_since_agent_call!=null?`; last agent call ${Math.round(a.seconds_since_agent_call)} s ago`:'')+'. Click: the AI agents tab.'}
+// The layer list on the left: which layers the picture shows. Hidden ones are remembered in
+// this browser (layers never touched stay visible); nothing is sent to the workspace.
+let layerList=null,hiddenLayers=new Set();
+try{hiddenLayers=new Set(JSON.parse(localStorage.getItem('rhythmock.hiddenLayers')||'[]'))}catch(e){}
+function swatch(l){return `border-color:${l.color};background:${l.look=='solid'?l.color:l.look=='hatched'?`repeating-linear-gradient(135deg,${l.color} 0 2px,transparent 2px 5px)`:'transparent'}`}
+function fillLayers(legend){legend=[...legend].sort((a,b)=>a.layer.localeCompare(b.layer,undefined,{numeric:true}));layerList=legend.map(l=>l.layer);
+  $('lplist').classList.remove('muted');
+  $('lplist').innerHTML=legend.map(l=>`<label title="${esc(l.layer)} (${esc(l.look)})"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span>${esc(l.layer)}</label>`).join('')}
+function keepHidden(){try{localStorage.setItem('rhythmock.hiddenLayers',JSON.stringify([...hiddenLayers]))}catch(e){}}
+function layerToggled(cb){const l=cb.dataset.layer;if(cb.checked)hiddenLayers.delete(l);else hiddenLayers.add(l);keepHidden();draw()}
+function allLayers(on){for(const cb of $('lplist').querySelectorAll('input[data-layer]')){cb.checked=on;if(on)hiddenLayers.delete(cb.dataset.layer);else hiddenLayers.add(cb.dataset.layer)}keepHidden();draw()}
+function shownLayers(){if(!layerList)return '';const shown=layerList.filter(l=>!hiddenLayers.has(l));
+  return shown.length==layerList.length?'':shown.length?shown.join(','):'(none)'}
+function foldLayers(){const p=$('layerpanel');p.classList.toggle('folded');$('lpfold').innerHTML=p.classList.contains('folded')?'&#x25B6;':'&#x25C0;';draw()}
+// Workspaces and kits (the folder button in the header). Opening another workspace or
+// changing the kit restarts rhythmock in that workspace; the page reloads when it is back.
+let wsv=null;
+async function openWs(){$('wsdlg').classList.add('on');$('wsbox').innerHTML='<div class="muted">loading...</div>';
+  try{wsv=await get('/api/workspaces');renderWs()}catch(e){$('wsbox').innerHTML=`<span class="pill bad">error</span> ${esc(e.message)}`}}
+function closeWs(){$('wsdlg').classList.remove('on')}
+function kitOpts(sel){return wsv.kits.map(k=>`<option value="${esc(k.name)}"${k.ready?'':' disabled'}${k.name==sel?' selected':''}>${esc(k.name)}${k.ready?'':' (not ready)'}</option>`).join('')}
+function renderWs(){const v=wsv,c=v.current,sw=v.switch;
+  const no=sw.ok?'':`<div class="card"><span class="pill warn">note</span> Switching is not possible here: ${esc(sw.why_not)}</div>`;
+  const rows=v.workspaces.map(w=>`<tr><td class="${w.current?'cur':''}">${esc(w.name)}${w.current?' (open now)':''}</td><td>${esc(w.kit||'-')}</td>
+    <td>${w.designs} design${w.designs==1?'':'s'}</td><td>${w.runs} AI run${w.runs==1?'':'s'}</td>
+    <td>${w.current?'':`<button onclick="openWorkspace('${esc(w.name)}')"${sw.ok?'':' disabled'}>Open</button>`}</td></tr>`).join('');
+  const kitRows=v.kits.map(k=>`<tr><td>${esc(k.name)}${k.name==c.kit?' (this workspace)':''}</td>
+    <td>${k.ready?'<span class="pill ok">ready</span> '+esc(k.title||''):'<span class="pill warn">not ready</span> <span class="muted">'+esc(k.problem||'')+'</span>'}</td>
+    <td><button onclick="checkKit('${esc(k.name)}')" title="what is in the kit, what is missing and how to fix it (rhythmock doctor)">Check</button></td></tr>`).join('');
+  const folders=Object.entries(v.folders).map(([f,w])=>`<tr><td>${esc(f)}/</td><td>${esc(w)}</td></tr>`).join('');
+  $('wsbox').innerHTML=`<h2>Workspaces and kits<button onclick="closeWs()">Close</button></h2>
+  <div class="card">Open now: workspace <b>${esc(c.name||c.path)}</b> with the kit <b>${esc(c.kit)}</b> (${esc(c.kit_title)}),
+   ${c.designs.length} design${c.designs.length==1?'':'s'}. <span class="muted">A workspace holds designs, the files given to AI agents,
+   their runs and snapshots; each one keeps its kit. All of them are in ${esc(v.root)}.</span></div>${no}
+  <h3>Open a workspace</h3><table>${rows||'<tr><td class="muted">none yet</td></tr>'}</table>
+  <div class="muted">Opening another workspace restarts rhythmock there (a few seconds); this page follows.
+   An AI agent connected to rhythmock is disconnected briefly and reconnects to the new workspace.</div>
+  <h3>New workspace</h3>
+  <div class="row"><input id="nwname" size="16" placeholder="name, e.g. Adder8"><span class="opt">kit <select id="nwkit">${kitOpts(c.kit)}</select></span>
+   <span class="opt">start <select id="nwfrom"><option value="">empty</option>${v.workspaces.map(w=>`<option value="${esc(w.name)}">as a copy of ${esc(w.name)}</option>`).join('')}</select></span>
+   <label><input type="checkbox" id="nwopen" checked${sw.ok?'':' disabled'}> open it</label><button class="primary" onclick="newWs()">Create</button></div>
+  <div class="muted">Names: letters, digits, _ - . (no spaces). A copy keeps the kit of the workspace it copies.</div>
+  <h3>Kit of this workspace</h3>
+  ${c.designs.length?`<div class="muted">It is <b>${esc(c.kit)}</b>. It cannot change while the workspace has designs (a layout made with one kit means nothing in another):
+     make a new workspace with the other kit instead.</div>`:
+   `<div class="row"><select id="cukit">${kitOpts(c.kit)}</select><button onclick="changeKit()"${sw.ok?'':' disabled'}>Use this kit</button>
+     <span class="muted">(possible while the workspace has no designs; rhythmock restarts with it)</span></div>`}
+  <h3>Kits</h3><div class="muted">Each kit is one folder in ${esc(v.kits_dir)}. Git never uploads them, except the free freepdk45.</div>
+  <table>${kitRows}</table><pre id="kitcheck" class="out" style="display:none"></pre>
+  <h3>New kit</h3>
+  <div class="row"><input id="nkname" size="16" placeholder="name, e.g. mykit"><button onclick="newKit()">Create kit folder</button></div>
+  <div class="muted">Makes the kit's folder with one labeled folder for each kind of file. Copy the kit's files into them
+   (that is all: rhythmock reads them from there), then press Check. The folders:</div>
+  <table class="folders">${folders}</table><div id="nkout"></div>`}
+async function post(path,body){const r=await fetch(path,{method:'POST',body:JSON.stringify(body)});const j=await r.json();
+  if(j.error)throw new Error(j.error);return j.result}
+async function newWs(){try{const r=await post('/api/workspaces/new',{name:$('nwname').value.trim(),kit:$('nwkit').value,
+    copy_from:$('nwfrom').value||null,open:$('nwopen').checked});
+  if(r.restarting)return waitRestart(r.workspace);say(`Workspace ${r.created} made (kit ${r.kit}).`);openWs()}catch(e){say(e.message)}}
+async function openWorkspace(n){try{const r=await post('/api/workspaces/open',{name:n});waitRestart(r.workspace)}catch(e){say(e.message)}}
+async function changeKit(){try{const r=await post('/api/workspace/kit',{kit:$('cukit').value});waitRestart(r.workspace)}catch(e){say(e.message)}}
+async function newKit(){try{const r=await post('/api/kits/new',{name:$('nkname').value.trim()});
+  $('nkout').innerHTML=`<div class="card"><span class="pill ok">made</span> ${esc(r.path)}<br>Now copy the kit's files into its folders
+   (${r.folders.map(f=>esc(f)+'/').join(', ')}), then press Check next to <b>${esc(r.kit)}</b> above.</div>`;
+  const keep=$('nkout').innerHTML;wsv=await get('/api/workspaces');renderWs();$('nkout').innerHTML=keep}catch(e){say(e.message)}}
+async function checkKit(n){const o=$('kitcheck');o.style.display='';o.textContent='checking '+n+'...';
+  try{const r=await get('/api/kits/check?name='+encodeURIComponent(n));o.textContent=r.text}catch(e){o.textContent=e.message}}
+function waitRestart(name){closeWs();const box=$('restarting');box.style.display='flex';
+  box.textContent=`Restarting rhythmock in workspace ${name}...`;const t0=Date.now();
+  const poll=async()=>{try{const j=await get('/api/designs');if(j.workspace_name==name){location.reload();return}}catch(e){}
+    if(Date.now()-t0>60000){box.textContent=`rhythmock did not come back in workspace ${name}: see its terminal.`;return}
+    setTimeout(poll,500)};setTimeout(poll,700)}
+async function init(){const j=await get('/api/designs');$('wsname').textContent=j.workspace_name;$('wskit').textContent='· kit '+j.kit;
+  $('bws').title=`Workspace ${j.workspace} with the kit ${j.kit} (${j.pdk}). Click: workspaces and kits (open another, make a new one, add a kit).`;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
   $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "New design" in the Design tab on the right (or let an agent create one).';
   if(firstInit){firstInit=false;if(!j.designs.length)tab('design')}
@@ -554,7 +737,7 @@ async function refresh(){if(!D||busy)return;busy=true;try{st=await get('/api/sta
 async function draw(){if(!D||!st){$('img').removeAttribute('src');return}
   if(!st.bbox){view=null;$('sel').style.display='none';           // no layout yet: show the schematic instead
     if(st.schematic)$('img').src='/schematic.svg?design='+encodeURIComponent(D)+'&r='+encodeURIComponent(st.rev);else $('img').removeAttribute('src');return}
-  let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent($('layers').value.replace(/\s/g,''))}`;
+  let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent(shownLayers())}`;
   if(cur)u+='&bbox='+cur.join(',');
   const r=await fetch(u);if(!r.ok){say((await r.json()).error);return}
   view=JSON.parse(r.headers.get('X-View'));$('img').src=URL.createObjectURL(await r.blob());showSel();showObj()}
@@ -810,7 +993,16 @@ function aLabel(a){const h=aHealth&&aHealth[a.name];
   return esc(a.name)+((aUntested[a.name]||[]).length?' (untested)':'')+(h?(!h.installed?' (not installed)':h.connected===false?' (not connected)':!h.ready?' (problem)':''):a.found?'':' (not installed)')}
 function untestedCards(ws){return (ws||[]).map(x=>`<div class="card untested"><span class="pill ${x.startsWith('WARNING')?'bad':'warn'}">${x.startsWith('WARNING')?'untested':'note'}</span> ${esc(x)}</div>`).join('')}
 function showChosenUntested(){const n=$('aname').value;$('auntested').innerHTML=untestedCards(aUntested[n])}
-async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;
+let aList=[];
+function otherWays(j){const url=j.mcp_url||'http://127.0.0.1:8765/mcp',ws=j.workspace_name||'NAME';
+  const ready=aList.filter(a=>aHealth&&aHealth[a.name]&&aHealth[a.name].ready).map(a=>a.name);const ex=ready[0]||(aList[0]||{}).name||'claude';
+  $('aother').innerHTML=`<ul><li><b>Unattended, with a summary, the full log, the agent's reasoning and its token count</b> (in runs/ of the workspace):
+   in a terminal in the Rhythmock folder,<br><code>pixi run rhythmock -w ${esc(ws)} agent prompt "your task" -a "${esc(ex)}"</code>
+   <br>(<code>pixi run rhythmock -w ${esc(ws)} report --all</code> lists the runs.)</li>
+   <li><b>An agent program you run yourself</b> (in its own window) can use rhythmock while this program runs: connect it once to
+   <code>${esc(url)}</code>. ${aList.filter(a=>a.setup).map(a=>`${esc(a.name)}: ${esc(a.setup)}`).join('; ')||''}</li>
+   <li><b>More agent programs</b>: add them to <code>${esc(j.config)}</code> (see assistants.example.toml next to it), then Check again.</li></ul>`}
+async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;aList=j.assistants;otherWays(j);
   const s=$('aname'),old=s.value;
   aUntested={};for(const a of j.assistants)aUntested[a.name]=a.untested||[];
   s.innerHTML=j.assistants.map(a=>`<option value="${esc(a.name)}">${aLabel(a)}</option>`).join('');
@@ -819,7 +1011,7 @@ async function loadAssistants(){try{const j=await get('/api/assistants');$('acon
   showChosenUntested();
   const none=!j.assistants.length;$('anone').style.display=(none||j.error)?'':'none';
   $('anone').innerHTML=j.error?`<span class="pill bad">error</span> ${esc(j.error)}`:none?
-    `No assistants are set up yet. Copy <code>assistants.example.toml</code> (in USER-DATA/agents/) to <code>${esc(j.config)}</code>
+    `No AI agents are set up yet. Copy <code>assistants.example.toml</code> (in USER-DATA/agents/) to <code>${esc(j.config)}</code>
      and press Check: it shows which of the listed programs are installed here and how to connect each one to rhythmock${j.mcp_url?' (at <code>'+esc(j.mcp_url)+'</code>)':''}.`:'';
   $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
     'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';
@@ -831,18 +1023,26 @@ async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">chec
     aHealth={};for(const h of j.results)aHealth[h.name]=h;
     const verdict=h=>!h.installed?'<span class="pill na">not installed</span>':h.starts===false?'<span class="pill bad">does not start</span>':
       h.connected===false?'<span class="pill bad">not connected</span>':h.connected?'<span class="pill ok">ready</span>':'<span class="pill warn">installed; press Test</span>';
-    $('ahealth').innerHTML=j.results.map(h=>`<div class="hrow"><b>${esc(h.name)}</b> ${verdict(h)} <span class="muted">${esc(h.version||'')}</span>`+
-      (h.installed&&h.connection?`<div class="muted">connection: ${esc(h.connection)}</div>`:'')+(h.hint?`<div class="muted">${esc(h.hint)}</div>`:'')+
-      (h.untested||[]).map(x=>`<div><span class="pill ${x.startsWith('WARNING')?'bad':'warn'}">${x.startsWith('WARNING')?'untested':'note'}</span> <span class="muted">${esc(x)}</span></div>`).join('')+'</div>').join('');
+    const tested=h=>(h.untested||[]).some(x=>x.startsWith('WARNING'))?'<span class="pill bad">untested</span>':'<span class="pill ok">tested</span>';
+    const info=n=>aList.find(a=>a.name==n)||{};
+    $('ahealth').innerHTML=j.results.map(h=>`<div class="hrow" data-agent="${esc(h.name)}"><b>${esc(h.name)}</b> ${verdict(h)} ${tested(h)} <span class="muted">${esc(h.version||'')}</span>`+
+      (h.ready?` <button onclick="useAgent('${esc(h.name)}')">Use</button>`:'')+
+      (!h.installed&&info(h.name).install?`<div class="muted">to install it: ${esc(info(h.name).install)}</div>`:h.hint?`<div class="muted">${esc(h.hint)}</div>`:'')+
+      (h.installed&&h.connection?`<div class="muted">connection: ${esc(h.connection)}</div>`:'')+
+      (h.installed&&(h.untested||[]).length?`<div class="muted" title="${esc(h.untested.join(' '))}">${(h.untested||[]).some(x=>x.startsWith('WARNING'))?
+        'not yet tested with rhythmock: its results and token counts are not confirmed (hover for details; how to test it: rhythmock/docs/TESTING_AGENTS.md)':
+        esc(h.untested.join(' '))}</div>`:'')+'</div>').join('');
+    otherWays({config:$('aconf').textContent,workspace_name:$('wsname').textContent});
     const s=$('aname'),old=s.value;for(const o of s.options){const h=aHealth[o.value];if(h)o.innerHTML=aLabel({name:o.value,found:h.installed})}
     const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name;showChosenUntested()}
   catch(e){$('ahealth').innerHTML='<span class="pill bad">the check failed</span>'}finally{$('bacheck').disabled=false}}
-async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true})});
+function useAgent(n){$('aname').value=n;showChosenUntested();$('areq').focus()}
+async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:$('amodel').value.trim()||null})});
   const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}
   const ctx=$('actx').checked,o=selObj;
   const sel=ctx&&o?{id:o.id,type:o.type,layer:o.layer,viadef:o.viadef,name:o.name,master:o.master,text:o.text,net:o.net,bbox_abs:o.bbox_abs}:null;
-  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx})});
+  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx,model:$('amodel').value.trim()||null})});
   const j=await r.json();if(j.error){say(j.error);return}
   say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function pollAssistant(){clearTimeout(aTimer);aTimer=null;
@@ -909,7 +1109,7 @@ function panels(){const s=st;
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';
   if(!$('vdef').options.length){$('vdef').innerHTML=s.via_defs.map(v=>`<option>${esc(v)}</option>`).join('');
     const lowest=s.via_defs.find(v=>/^M2_M1/.test(v))||s.via_defs.find(v=>/via1/i.test(v));if(lowest)$('vdef').value=lowest;$('iorient').innerHTML=s.orients.map(o=>`<option>${o}</option>`).join('')}
-  if(!$('legend').innerHTML)$('legend').innerHTML=s.legend.map(l=>`<div><span style="border-color:${l.color};background:${l.look=='solid'?l.color:l.look=='hatched'?`repeating-linear-gradient(135deg,${l.color} 0 2px,transparent 2px 5px)`:'transparent'}"></span>${esc(l.layer)}</div>`).join('');
+  if(!layerList)fillLayers(s.legend);
   if(!$('rlayer').options.length)$('rlayer').innerHTML=s.layers.map(l=>`<option${l=='metal1'?' selected':''}>${l}</option>`).join('');
   const c=s.counts,sc=s.schematic;
   $('status').innerHTML=`<table>

@@ -345,7 +345,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     ui_port = _free_port(ui_port) if ui_port else 0
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
     cmd = [sys.executable, "-m", "rhythmock.server", "--workspace", str(ws.path), "--transport", "streamable-http",
-           "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath)]
+           "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath), "--fixed-workspace"]
     if pdk:
         cmd[3:3] = ["--pdk", pdk]
     server_log = open(folder / "server.log", "w")
