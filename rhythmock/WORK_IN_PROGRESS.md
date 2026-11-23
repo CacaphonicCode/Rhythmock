@@ -14,7 +14,7 @@ task given from the page left no run folder.
 
 **Plan** (each step is its own commit):
 
-1. [ ] A task from the AI agents tab writes `runs/<time>-web-<words>/` like
+1. [x] A task from the AI agents tab writes `runs/<time>-web-<words>/` like
    `agent prompt`: prompt.txt, summary.txt/.json (agent, model, minutes,
    calls, tokens, untested warnings, last words), report.txt, verbose-log
    .txt/.jsonl. The Test button's tiny runs leave none.

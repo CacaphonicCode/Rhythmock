@@ -239,7 +239,8 @@ class Workspace:
 
     def runs(self) -> list[Path]:
         d = self.runs_dir
-        return sorted(p for p in d.iterdir() if p.is_dir()) if d.is_dir() else []
+        # a run is a folder with its prompt (runs/web/ is where the web UI's agents start, not a run)
+        return sorted(p for p in d.iterdir() if p.is_dir() and (p / "prompt.txt").exists()) if d.is_dir() else []
 
     def find_run(self, which: str | None = None) -> Path:
         runs = self.runs()

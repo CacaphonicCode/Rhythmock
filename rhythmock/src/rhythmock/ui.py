@@ -92,7 +92,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     apath = Path(assistants_path) if assistants_path else assistants_file()
     # agents start in the workspace's runs/web/, or in a temporary folder when the
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
-    runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws)
+    runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws, record_runs=True)
     approvals = Approvals(S.ws)
 
     def why_not_switch() -> str | None:
@@ -268,7 +268,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                             a = {**a, "context": False}
                         return self._json({"result": runner.start(a, str(req.get("request", "")),
                                                                   req.get("design"), req.get("selected"), mcp_url(),
-                                                                  test=bool(req.get("test")))})
+                                                                  test=bool(req.get("test")),
+                                                                  model=(req.get("model") or None))})
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/assistant/stop":

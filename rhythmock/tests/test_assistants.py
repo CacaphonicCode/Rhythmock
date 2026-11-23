@@ -266,3 +266,38 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
     finally:
         with_one.shutdown()
         without.shutdown()
+
+
+def test_a_task_from_the_page_leaves_a_run_folder(tmp_path):
+    """Like `agent prompt`: summary (with tokens), full log, reasoning log; a Test run leaves none."""
+    from rhythmock import workspaces as W
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "activity.jsonl").write_text("")
+    (ws / "runs" / "web").mkdir(parents=True)                  # where page agents start: not a run
+    code = ("import json, sys\n"
+            "print(json.dumps({'type': 'assistant', 'message': {'id': 'm', 'content': ["
+            "{'type': 'thinking', 'thinking': 'Plan the routing.'},"
+            "{'type': 'text', 'text': 'done: ' + sys.argv[1].splitlines()[-1]}]}}))\n"
+            "print(json.dumps({'type': 'result', 'num_turns': 1, 'result': 'ok',"
+            " 'usage': {'input_tokens': 5, 'output_tokens': 7}}))\n")
+    a = {"name": "Json", "command": [sys.executable, "-c", code, "{prompt}"], "cwd": None, "timeout_s": 30,
+         "context": False, "output": "claude-stream-json", "verified": None}
+    r = A.Runner(tmp_path / "wd", ws, record_runs=True)
+    r.start(a, "Route the design.", None, None, None, model="m1")
+    wait(r)
+    runs = W.Workspace(ws).runs()
+    assert len(runs) == 1 and "-web-route-the-design" in runs[0].name
+    f = runs[0]
+    assert {"prompt.txt", "summary.txt", "summary.json", "report.txt", "report.json", "verbose-log.txt",
+            "verbose-log.jsonl"} <= {p.name for p in f.iterdir()}
+    s = (f / "summary.txt").read_text()
+    assert s.startswith('WARNING: "Json" has not been tested') and "started from the web page: Json (m1)" in s
+    assert "tokens: 12 total, 5 in, 7 out" in s and "Route the design." in s and "done: Route the design." in s
+    assert "✻ Thinking: Plan the routing." in (f / "verbose-log.txt").read_text()
+    assert "agent  ● done: Route the design." in (f / "report.txt").read_text()
+    j = json.loads((f / "summary.json").read_text())
+    assert j["source"] == "web page" and j["model"] == "m1" and j["tokens"]["total"] == 12 and j["success"]
+    r.start(a, "anything", None, None, None, test=True)        # the Test button
+    wait(r)
+    assert len(W.Workspace(ws).runs()) == 1
