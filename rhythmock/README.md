@@ -93,7 +93,18 @@ stderr; a UI on the same workspace shows the agent's work either way.
 
 ![web UI](docs/ui.png)
 
-**Assistant tab.** Starts an AI agent program listed in `assistants.toml`
+**Workspaces and kits panel** (the header's folder button; `/api/workspaces`,
+`/api/workspaces/new|open`, `/api/workspace/kit`, `/api/kits/new|check`):
+switching restarts the process in place (`restart.py`: `os.execve` with the
+same arguments minus `-w`/`--workspace`/`--pdk`, `RHYTHMOCK_WORKSPACE` set,
+exit functions run first). `make_handler(..., restart, restart_refusal)`:
+`server.py` refuses for stdio (it would cut off the agent program) and
+`--fixed-workspace` (`agent prompt` runs); the page also refuses while an
+Assistant run is going. These requests deliberately have no MCP tool
+(`test_parity.py`). **Layers**: a checkbox list on the left (hidden layers in
+the browser's localStorage), sent as `/img?layers=...`.
+
+**AI agents tab** (formerly "Assistant"). Starts an AI agent program listed in `assistants.toml`
 (`USER-DATA/agents/assistants.toml`; template: `assistants.example.toml` next to it; or
 `--assistants PATH`) with your request and what you have open, and shows its
 output live (Stop ends it). Any provider: an entry is a name and a command
@@ -182,7 +193,7 @@ checks the integration (`docs/TESTING_AGENTS.md`). It starts `rhythmock.server`
 over HTTP on free ports (8765 / 8800 or the next free ones) and starts the
 assistant in an empty `agent-workdir/` of the run, or in a temporary folder when the workspace has
 instruction files above it (any workspace inside this repository); the
-Assistant tab starts in `<workspace>/runs/web/` under the same rule. The preamble says
+AI agents tab starts in `<workspace>/runs/web/` under the same rule. The preamble says
 the run is unattended, covers partial tasks, and lists the stages for a whole
 design. Check results are kept in `<design>/checks.json` with a fingerprint
 of the schematic and layout, so `design_summary` marks results older than the

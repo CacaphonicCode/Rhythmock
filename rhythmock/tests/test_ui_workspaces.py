@@ -153,7 +153,14 @@ def test_a_real_server_restarts_in_the_workspace_the_page_opens(tmp_path):
             assert time.time() - t0 < 60 and p.poll() is None, (tmp_path / "server.log").read_text()
             time.sleep(0.2)
         assert p.poll() is None                                                     # the same process
-        socket.create_connection(("127.0.0.1", mcp), timeout=5).close()            # the MCP server is back
+        t0 = time.time()                                                            # the MCP server is back
+        while True:                                                                 # (it starts just after the page)
+            try:
+                socket.create_connection(("127.0.0.1", mcp), timeout=5).close()
+                break
+            except OSError:
+                assert time.time() - t0 < 30, (tmp_path / "server.log").read_text()
+                time.sleep(0.2)
         assert not (W.root() / "First" / "agent_server.json").exists()             # no stale note left behind
         assert "restarting in workspace Second" in (tmp_path / "server.log").read_text()
     finally:

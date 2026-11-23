@@ -255,9 +255,25 @@ while pixi prepares things and shows nothing. If the terminal says `port 8800
 is in use`, an earlier rhythmock is still running somewhere: use that one, or
 stop it (Ctrl+C in its terminal) and start again.
 
+**How do I switch to another workspace, make a new one, or add a kit in the
+web UI?** Click the folder button at the top left (it shows the open
+workspace and its kit). The panel lists your workspaces (**Open** switches to
+one), makes a new one (empty or a copy, with the kit you choose), shows the
+open workspace's kit (it can change only while the workspace is empty), lists
+the kits with a **Check** button that says what each one is missing, and makes
+a new kit's folder with its labeled folders. Switching restarts rhythmock in
+the other workspace; the page follows by itself after a few seconds.
+
+**How do I choose which layers the picture shows?** Tick or untick them in the
+**Layers** list on the left (**All** / **None** at the top; the arrow folds the
+list away). Your choice is remembered in your browser.
+
 **How do I ask an AI for help while I work in the web UI?** Open the
-**Assistant** tab, pick an assistant, type your request and press Ask; its
-answer appears below, and any change it makes shows up in the picture (Undo
+**AI agents** tab (or click the "agent" badge at the top). It lists every AI
+program rhythmock knows, whether it is installed and ready here, and whether it
+has been tested with rhythmock; press **Use** next to one, type the task
+(optionally a model, e.g. `sonnet`) and press **Run**. Its reasoning and steps
+appear below, and any change it makes shows up in the picture (Undo
 takes it back). Which AI programs appear there is up to you: copy
 `USER-DATA/agents/assistants.example.toml` to `assistants.toml` in the same folder. It
 lists five common ones (Claude Code, Codex, Gemini CLI, OpenCode, Copilot);
@@ -268,8 +284,8 @@ uses a little of that AI's allowance). Any other provider works too: add an
 entry for it.
 
 **Can the AI ask me before it changes something?** Yes: tick **Ask me before
-agents change designs** in the Assistant tab. Every change an AI agent wants
-to make (from the Assistant tab or from any other program) then waits in a
+agents change designs** in the AI agents tab. Every change an AI agent wants
+to make (from the AI agents tab or from any other program) then waits in a
 yellow box at the bottom left of the page until you press Allow or Deny.
 Looking and checking never wait. If you do not answer within 10 minutes the
 change is refused. The AI programs' own permission questions cannot appear in

@@ -358,18 +358,17 @@ built into an agent program already share its rhythmock connection. Asking a
 owner opt-in per entry, a depth limit of one, and a way to tell the calls of
 the two agents apart (rhythmock sees only "an agent"); not started.
 
-### B9. Workspaces in the web UI; richer run logs — ANY
+### B9. Snapshots and runs in the web UI — ANY
 
-**State (v0.19.0).** Named workspaces, snapshots and agent runs are command
-line only (`workspaces.py`, `autorun.py`); the web UI shows one workspace and
-does not list its snapshots or runs. (Since v0.22.0 a run's reasoning,
-steps and tokens are logged, `verbose-log.txt`, for programs whose
-`output` format is set.) Kits (v0.19.0) are picked per workspace on the command line
-(`pdk list | show | use`); the web UI only shows the kit's name. **Steps.**
-(1) A Workspace tab: snapshots (make, restore, diverge), runs (summary, full
-log) and the kit (a choice while the workspace has no designs), reading the
-same files, with each run's tokens. **Done when** a test drives it through
-the browser.
+**State (v0.24.0).** The web UI shows, opens and makes workspaces, changes an
+empty workspace's kit, checks and makes kits (the header's folder button), and
+gives an AI agent a task (AI agents tab). Snapshots and the runs of `agent
+prompt` (summary, full log, reasoning, tokens) are still command line only,
+and a task started from the page leaves no run folder (its reasoning and
+tokens show on the page only). **Steps.** (1) In the workspace panel:
+snapshots (make, restore, diverge) and runs (summary, full log, verbose log,
+`report --all` as a table). (2) Page tasks write a run folder like `agent
+prompt`. **Done when** a browser test drives both.
 **Traps.** Restoring under a running agent (the CLI refuses; the page
 should too). Several runs at once on one workspace are not prevented.
 
