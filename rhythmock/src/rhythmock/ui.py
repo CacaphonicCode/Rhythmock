@@ -291,6 +291,13 @@ header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:
 .sep{width:1px;height:22px;background:#3c475a;margin:0 2px}
 #savebar{display:flex;gap:6px;align-items:center}
 #wrap{display:flex;flex:1;min-height:0}
+#layerpanel{width:168px;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#fff;min-height:0}
+#layerpanel.folded{width:30px} #layerpanel.folded #lplist,#layerpanel.folded .lpbtns,#layerpanel.folded #lptitle{display:none}
+#lphead{display:flex;align-items:center;gap:4px;padding:8px 6px 4px 8px} #lptitle{font-weight:600;flex:1}
+#lphead button{padding:0 6px} .lpbtns{display:flex;gap:4px;padding:0 8px 6px} .lpbtns button{flex:1;padding:1px 4px;font-size:12px}
+#lplist{overflow:auto;flex:1;padding:0 6px 10px 8px;font-size:12.5px}
+#lplist label{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;white-space:nowrap}
+.lsw{display:inline-block;width:14px;height:10px;border:1.5px solid;flex:none}
 #left{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 8px 8px 10px;gap:6px}
 .bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 #tools{background:#fff;border:1px solid var(--line);border-radius:8px;padding:5px 6px}
@@ -331,8 +338,6 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 #hl .sw{left:-7px;bottom:-7px;cursor:nesw-resize} #hl .se{right:-7px;bottom:-7px;cursor:nwse-resize}
 #hl .nw{left:-7px;top:-7px;cursor:nwse-resize} #hl .ne{right:-7px;top:-7px;cursor:nesw-resize}
 #histl td{font-size:12px} .redo td{color:#99a}
-#legend{display:grid;grid-template-columns:repeat(3,1fr);gap:3px 10px;font-size:12px}
-#legend span{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border:1.5px solid}
 </style></head><body>
 <header><b>rhythmock</b><span id="pdk"></span>
  <select id="design" title="design"></select>
@@ -346,7 +351,11 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
  <span id="live" class="muted"></span><span id="wsp"></span></header>
 <div id="apbar" style="display:none"></div>
-<div id="wrap"><div id="left">
+<div id="wrap"><div id="layerpanel" title="which layers the picture shows">
+ <div id="lphead"><span id="lptitle">Layers</span><button id="lpfold" onclick="foldLayers()" title="fold the layer list away / back">&#x25C0;</button></div>
+ <div class="lpbtns"><button onclick="allLayers(true)" title="show every layer">All</button><button onclick="allLayers(false)" title="hide every layer">None</button></div>
+ <div id="lplist" class="muted">(open a design)</div></div>
+<div id="left">
  <div id="tools" class="bar">
   <span class="seg" id="toolseg">
    <button data-tool="select" class="on" title="Select, move and resize objects; drag on empty space marks a region (V)">Select</button>
@@ -366,7 +375,6 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="bar">
   <button onclick="fit()" title="Show the whole design">Fit</button><button onclick="zoomSel()">Zoom to selection</button>
   <label><input type="checkbox" id="drc" onchange="draw()"> DRC markers</label>
-  <span class="opt">show layers <input id="layers" size="20" placeholder="all (e.g. metal1,metal2,via1)" onchange="draw()"></span>
   <a id="schlink" target="_blank" class="lnk">schematic</a>
   <span id="pos" class="muted" style="margin-left:auto"></span>
  </div>
@@ -429,8 +437,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="muted">Draw them with the Keep-out and Locked tools above the picture. An agent cannot remove the ones you make.</div>
  <div id="cons"></div>
  <h3>Layers</h3>
- <div class="muted">Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
- <div id="legend" class="card"></div>
+ <div class="muted">Choose which layers the picture shows in the list on the left (their colours are there too).
+  Blue lines are the x = 0 and y = 0 axes; the numbers along the edges are microns.</div>
  </div>
 
  <div class="pane" id="pane-check">
@@ -542,6 +550,20 @@ function agentPill(a){const p=$('agent');if(!a||!a.attached){p.className='pill n
   p.textContent=(byUrl?(recent?'agent active':'ready for agents'):'agent attached')+(a.freeze_constraints?' · areas frozen':'')+(a.helpers_hidden?' · no helpers':'');
   p.title=`MCP server pid ${a.pid}, started ${a.started}, ${a.transport}${a.address?' at '+a.address+'/mcp':''}`+
     (a.seconds_since_agent_call!=null?`; last agent call ${Math.round(a.seconds_since_agent_call)} s ago`:'')}
+// The layer list on the left: which layers the picture shows. Hidden ones are remembered in
+// this browser (layers never touched stay visible); nothing is sent to the workspace.
+let layerList=null,hiddenLayers=new Set();
+try{hiddenLayers=new Set(JSON.parse(localStorage.getItem('rhythmock.hiddenLayers')||'[]'))}catch(e){}
+function swatch(l){return `border-color:${l.color};background:${l.look=='solid'?l.color:l.look=='hatched'?`repeating-linear-gradient(135deg,${l.color} 0 2px,transparent 2px 5px)`:'transparent'}`}
+function fillLayers(legend){legend=[...legend].sort((a,b)=>a.layer.localeCompare(b.layer,undefined,{numeric:true}));layerList=legend.map(l=>l.layer);
+  $('lplist').classList.remove('muted');
+  $('lplist').innerHTML=legend.map(l=>`<label title="${esc(l.layer)} (${esc(l.look)})"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span>${esc(l.layer)}</label>`).join('')}
+function keepHidden(){try{localStorage.setItem('rhythmock.hiddenLayers',JSON.stringify([...hiddenLayers]))}catch(e){}}
+function layerToggled(cb){const l=cb.dataset.layer;if(cb.checked)hiddenLayers.delete(l);else hiddenLayers.add(l);keepHidden();draw()}
+function allLayers(on){for(const cb of $('lplist').querySelectorAll('input[data-layer]')){cb.checked=on;if(on)hiddenLayers.delete(cb.dataset.layer);else hiddenLayers.add(cb.dataset.layer)}keepHidden();draw()}
+function shownLayers(){if(!layerList)return '';const shown=layerList.filter(l=>!hiddenLayers.has(l));
+  return shown.length==layerList.length?'':shown.length?shown.join(','):'(none)'}
+function foldLayers(){const p=$('layerpanel');p.classList.toggle('folded');$('lpfold').innerHTML=p.classList.contains('folded')?'&#x25B6;':'&#x25C0;';draw()}
 async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+(j.workspace.length>32?'…'+j.workspace.slice(-30):j.workspace);$('wsp').title='workspace: '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
   $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "New design" in the Design tab on the right (or let an agent create one).';
@@ -554,7 +576,7 @@ async function refresh(){if(!D||busy)return;busy=true;try{st=await get('/api/sta
 async function draw(){if(!D||!st){$('img').removeAttribute('src');return}
   if(!st.bbox){view=null;$('sel').style.display='none';           // no layout yet: show the schematic instead
     if(st.schematic)$('img').src='/schematic.svg?design='+encodeURIComponent(D)+'&r='+encodeURIComponent(st.rev);else $('img').removeAttribute('src');return}
-  let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent($('layers').value.replace(/\s/g,''))}`;
+  let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent(shownLayers())}`;
   if(cur)u+='&bbox='+cur.join(',');
   const r=await fetch(u);if(!r.ok){say((await r.json()).error);return}
   view=JSON.parse(r.headers.get('X-View'));$('img').src=URL.createObjectURL(await r.blob());showSel();showObj()}
@@ -909,7 +931,7 @@ function panels(){const s=st;
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';
   if(!$('vdef').options.length){$('vdef').innerHTML=s.via_defs.map(v=>`<option>${esc(v)}</option>`).join('');
     const lowest=s.via_defs.find(v=>/^M2_M1/.test(v))||s.via_defs.find(v=>/via1/i.test(v));if(lowest)$('vdef').value=lowest;$('iorient').innerHTML=s.orients.map(o=>`<option>${o}</option>`).join('')}
-  if(!$('legend').innerHTML)$('legend').innerHTML=s.legend.map(l=>`<div><span style="border-color:${l.color};background:${l.look=='solid'?l.color:l.look=='hatched'?`repeating-linear-gradient(135deg,${l.color} 0 2px,transparent 2px 5px)`:'transparent'}"></span>${esc(l.layer)}</div>`).join('');
+  if(!layerList)fillLayers(s.legend);
   if(!$('rlayer').options.length)$('rlayer').innerHTML=s.layers.map(l=>`<option${l=='metal1'?' selected':''}>${l}</option>`).join('');
   const c=s.counts,sc=s.schematic;
   $('status').innerHTML=`<table>

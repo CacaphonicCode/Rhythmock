@@ -23,7 +23,7 @@ workspace). The handler gets the restart as a function, so tests never exec.
 
 **Plan** (each step is its own commit):
 
-1. [ ] Layers: a checkbox list on the left (colour swatch, All / None), remembered
+1. [x] Layers: a checkbox list on the left (colour swatch, All / None), remembered
    per browser; the "show layers" text field goes. Browser test.
 2. [ ] Workspaces and kits: a header button opens a panel: workspaces (open,
    new with a kit, copy), kits (list with state, new kit = its labeled folders
