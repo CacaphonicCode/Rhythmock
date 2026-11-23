@@ -358,19 +358,11 @@ built into an agent program already share its rhythmock connection. Asking a
 owner opt-in per entry, a depth limit of one, and a way to tell the calls of
 the two agents apart (rhythmock sees only "an agent"); not started.
 
-### B9. Snapshots and runs in the web UI — ANY
+### B9. Snapshots and runs in the web UI — done (v0.25.0)
 
-**State (v0.24.0).** The web UI shows, opens and makes workspaces, changes an
-empty workspace's kit, checks and makes kits (the header's folder button), and
-gives an AI agent a task (AI agents tab). Snapshots and the runs of `agent
-prompt` (summary, full log, reasoning, tokens) are still command line only,
-and a task started from the page leaves no run folder (its reasoning and
-tokens show on the page only). **Steps.** (1) In the workspace panel:
-snapshots (make, restore, diverge) and runs (summary, full log, verbose log,
-`report --all` as a table). (2) Page tasks write a run folder like `agent
-prompt`. **Done when** a browser test drives both.
-**Traps.** Restoring under a running agent (the CLI refuses; the page
-should too). Several runs at once on one workspace are not prevented.
+The workspace panel lists AI runs (with summary, full log, reasoning) and
+takes, restores and branches off snapshots; page tasks leave run folders.
+Left open: several runs at once on one workspace are not prevented.
 
 ### B10. Test the other agent programs with rhythmock — needs each program installed
 

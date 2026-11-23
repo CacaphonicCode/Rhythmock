@@ -264,6 +264,16 @@ the kits with a **Check** button that says what each one is missing, and makes
 a new kit's folder with its labeled folders. Switching restarts rhythmock in
 the other workspace; the page follows by itself after a few seconds.
 
+**Where do I see what the AI did, and undo it, in the web UI?** In the same
+panel (the folder button at the top left). "AI runs in this workspace" lists
+every run, whether it was started from the page or with `agent prompt`: which
+AI, how long, how many steps, how many tokens, and whether the design ended up
+done; its **Summary**, **Full log** and **Reasoning** buttons show the run's
+files. "Snapshots of this workspace" takes a snapshot, **Restore** puts the
+designs back as they were (it saves the current state first, so that can be
+undone too), and **New workspace from it** tries again from there while keeping
+the current work.
+
 **How do I choose which layers the picture shows?** Tick or untick them in the
 **Layers** list on the left (**All** / **None** at the top; the arrow folds the
 list away). Your choice is remembered in your browser.

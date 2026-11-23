@@ -16,6 +16,19 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.25.0 (2026-11-23): snapshots and AI runs in the web UI (B9)
+
+* A task from the AI agents tab writes `runs/<time>-web-<words>/` (prompt,
+  summary with tokens, full log, verbose log, JSON) like `agent prompt`;
+  Test runs leave none. A run is a folder with a `prompt.txt`.
+* The workspace panel lists the runs (`Workspace.run_rows()`, also `report
+  --all`) with Summary / Full log / Reasoning, and snapshots (take, restore,
+  new workspace from one). A restore restarts the process in the same
+  workspace; refused where switching is; "anyway" needed when an agent called
+  under a minute ago. The page tells restarts apart by `server_started`.
+* Verified: tests for all of it (API, browser, a real restart); screenshot
+  checked. Full suite: 192 passed.
+
 ## v0.24.0 (2026-11-23): web UI: workspaces, kits, AI agents and layers made plain
 
 The owner, using the web UI: not obvious how to give an agent a task or which
