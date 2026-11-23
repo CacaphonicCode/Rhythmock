@@ -198,7 +198,8 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
     return mcp
 
 
-def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None = None) -> int | None:
+def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None = None,
+              restart=None, restart_refusal: str | None = None) -> int | None:
     """Serve the web UI from this process, so that whenever an agent's program starts the
     server, the person can watch it at http://127.0.0.1:PORT without starting anything.
     The UI is the owner's: it gets its own owner session; both sides re-read the workspace
@@ -208,7 +209,7 @@ def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None
     from .ui import serve
     try:
         serve(Session(pdk or find_default_pdk(), workspace), "127.0.0.1", port, block=False,
-              assistants_path=assistants)
+              assistants_path=assistants, restart=restart, restart_refusal=restart_refusal)
     except OSError:
         print(f"rhythmock: port {port} is in use, probably by a web UI opened earlier; not starting another. "
               f"A UI on the same workspace shows this agent's work too.", file=sys.stderr)
@@ -234,6 +235,8 @@ def main(argv: list[str] | None = None):
                     help="the web UI for watching and editing, served by this same process at "
                          "http://127.0.0.1:PORT (default 8800; 0 = none). If the port is taken, e.g. by a "
                          "UI opened earlier with `rhythmock ui`, the server runs without its own UI")
+    ap.add_argument("--fixed-workspace", action="store_true",
+                    help="the web UI may not switch to another workspace or kit (used by `agent prompt` runs)")
     ap.add_argument("--no-auto", action="store_true",
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
@@ -247,7 +250,15 @@ def main(argv: list[str] | None = None):
         a.pdk = str(for_workspace(a.pdk, a.workspace))      # the workspace's own kit
     except KitError as e:
         ap.error(str(e))
-    ui_port = _start_ui(a.ui_port, a.workspace, a.pdk, a.assistants)
+    # the web UI switches workspace or kit by restarting this process (restart.py), except
+    # where that would cut off an agent program (stdio) or a run with a fixed workspace
+    refusal = ("this rhythmock was started by an AI agent program (over its input and output); a restart would "
+               "cut that program off. Choose the workspace in that program's settings, or start rhythmock with "
+               "`pixi run ui` to switch here" if a.transport == "stdio" else
+               "this is the server of an unattended agent run (agent prompt); its workspace is fixed for the run"
+               if a.fixed_workspace else None)
+    from .restart import restart_in
+    ui_port = _start_ui(a.ui_port, a.workspace, a.pdk, a.assistants, None if refusal else restart_in, refusal)
     preset = load_constraint_file(a.constraints) if a.constraints else None
     session = Session(a.pdk or find_default_pdk(), a.workspace, preset, a.freeze_constraints, not a.no_auto,
                       role="agent")

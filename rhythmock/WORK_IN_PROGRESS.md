@@ -25,7 +25,7 @@ workspace). The handler gets the restart as a function, so tests never exec.
 
 1. [x] Layers: a checkbox list on the left (colour swatch, All / None), remembered
    per browser; the "show layers" text field goes. Browser test.
-2. [ ] Workspaces and kits: a header button opens a panel: workspaces (open,
+2. [x] Workspaces and kits: a header button opens a panel: workspaces (open,
    new with a kit, copy), kits (list with state, new kit = its labeled folders
    and what goes in each, check with doctor), the workspace's kit (change
    while empty). APIs + restart (server and `rhythmock ui`), refusals. Tests:

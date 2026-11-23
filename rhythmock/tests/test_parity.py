@@ -39,6 +39,16 @@ UI_ENDPOINTS = {
     "/api/approvals": None,
     "/api/approvals/answer": None,
     "/api/approvals/settings": None,
+    # Workspaces and kits: the owner's choice. Opening another workspace or changing the kit
+    # restarts the process (restart.py), which would cut off the agent that asked and move
+    # every other user of this server; agents work in the workspace they were given. The
+    # owner has the same operations on the command line (workspace / pdk commands).
+    "/api/workspaces": None,
+    "/api/workspaces/new": None,
+    "/api/workspaces/open": None,
+    "/api/workspace/kit": None,
+    "/api/kits/new": None,
+    "/api/kits/check": None,          # = `rhythmock --pdk KIT doctor`
 }
 
 

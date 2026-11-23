@@ -596,7 +596,8 @@ def main(argv: list[str] | None = None):
             return 0 if drc["clean"] and lvs["match"] else 1
         elif a.cmd == "ui":
             from .ui import serve
-            serve(S, a.host, a.port, assistants_path=a.assistants)
+            from .restart import restart_in
+            serve(S, a.host, a.port, assistants_path=a.assistants, restart=restart_in)
         elif a.cmd == "summary":
             r = S.design_summary(a.design)
             print(json.dumps(r, indent=1) if a.json else r["text"])

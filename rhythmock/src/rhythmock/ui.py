@@ -81,7 +81,10 @@ def _legend(S: Session) -> list[dict]:
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1"):
+def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None = None, host: str = "127.0.0.1",
+                 restart=None, restart_refusal: str | None = None):
+    """restart(name): restarts the process in the named workspace (restart.restart_in);
+    None when this process may not switch, with restart_refusal saying why."""
     from . import assistants as _assist
     from . import workspaces as _ws
     tools = tool_table(S)
@@ -91,6 +94,38 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
     runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws)
     approvals = Approvals(S.ws)
+
+    def why_not_switch() -> str | None:
+        if restart is None:
+            return restart_refusal or "this rhythmock was started for one workspace and cannot switch"
+        if runner.proc is not None and runner.proc.poll() is None:
+            return "an AI agent started from this page is still working; stop it first"
+        return None
+
+    def workspaces_view() -> dict:
+        from . import kits as _kits
+        from .kitlayout import FOLDERS
+        cur = Path(S.ws).resolve()
+        named = cur.parent == _ws.root() and (cur / _ws.META).exists()
+        items = []
+        for w in _ws.list_all():
+            items.append({"name": w["name"], "kit": w.get("pdk"), "designs": len(w["designs"]),
+                          "runs": len(_ws.Workspace(w["path"]).runs()), "current": Path(w["path"]).resolve() == cur})
+        why = why_not_switch()
+        return {"current": {"name": cur.name if named else None, "path": str(cur), "named": named,
+                            "kit": _kits.label(S.pdk.dir), "kit_title": S.pdk.name,
+                            "designs": S.list_designs()["designs"]},
+                "workspaces": items, "root": str(_ws.root()), "kits": _kits.list_kits(),
+                "kits_dir": str(_kits.kits_dir()), "folders": FOLDERS,
+                "switch": {"ok": why is None, "why_not": why}}
+
+    def switch_to(name: str) -> dict:
+        why = why_not_switch()
+        if why:
+            raise _ws.WorkspaceError(f"cannot switch now: {why}")
+        _ws.find(name)                                      # exists?
+        restart(name)
+        return {"restarting": True, "workspace": name}
 
     def mcp_url():
         a = S.agent_server()
@@ -161,7 +196,18 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     return self._send(204, b"", "image/x-icon")
                 with lock:
                     if u.path == "/api/designs":
-                        return self._json({**S.list_designs(), "pdk": S.pdk.name})
+                        from .kits import label as _label
+                        return self._json({**S.list_designs(), "pdk": S.pdk.name, "kit": _label(S.pdk.dir),
+                                           "workspace_name": Path(S.ws).name})
+                    if u.path == "/api/workspaces":
+                        return self._json(workspaces_view())
+                    if u.path == "/api/kits/check":
+                        from . import doctor, kits as _kits
+                        try:
+                            res = doctor.check(_kits.resolve(q["name"], need_config=False), smoke=False)
+                        except _kits.KitError as e:
+                            return self._json({"error": str(e)}, 400)
+                        return self._json({**res, "text": doctor.render(res)})
                     if u.path == "/api/tools":
                         return self._json({"tools": describe_tools(tools)})
                     if u.path == "/api/activity":
@@ -215,6 +261,31 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/assistant/stop":
                     return self._json({"result": runner.stop()})
+                if u.path.startswith(("/api/workspaces/", "/api/kits/", "/api/workspace/")):
+                    from . import kits as _kits
+                    try:
+                        if u.path == "/api/workspaces/new":
+                            src = _ws.find(req["copy_from"]) if req.get("copy_from") else None
+                            w = _ws.create(str(req.get("name", "")).strip(), src, pdk=req.get("kit") or None)
+                            out = {"created": w.name, "kit": w.meta().get("pdk")}
+                            if req.get("open"):
+                                out.update(switch_to(w.name))
+                            return self._json({"result": out})
+                        if u.path == "/api/workspaces/open":
+                            return self._json({"result": switch_to(str(req.get("name", "")))})
+                        if u.path == "/api/kits/new":
+                            return self._json({"result": _kits.new(str(req.get("name", "")).strip())})
+                        if u.path == "/api/workspace/kit":
+                            cur = Path(S.ws).resolve()
+                            why = why_not_switch()
+                            if why:
+                                raise _ws.WorkspaceError(f"cannot change the kit now: {why}")
+                            r = _kits.use(cur, str(req.get("kit", "")))
+                            restart(cur.name)
+                            return self._json({"result": {**r, "restarting": True}})
+                    except (_ws.WorkspaceError, _kits.KitError, KeyError) as e:
+                        return self._json({"error": str(e)}, 400)
+                    return self._json({"error": f"no such request: {u.path}"}, 404)
                 if u.path == "/api/approvals/answer":
                     return self._json({"result": approvals.answer(str(req["id"]), bool(req["allow"]),
                                                                   "" if req["allow"] else str(req.get("note", "")))})
@@ -263,10 +334,12 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
 
 
 def serve(session: Session, host: str = "127.0.0.1", port: int = 8800, block: bool = True,
-          assistants_path: Path | str | None = None):
+          assistants_path: Path | str | None = None, restart=None, restart_refusal: str | None = None):
     """assistants_path: the assistants.toml for the Assistant tab (default:
-    USER-DATA/agents/assistants.toml)."""
-    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock(), assistants_path, host))
+    USER-DATA/agents/assistants.toml). restart: see make_handler (None: the page cannot
+    switch workspace or kit)."""
+    httpd = ThreadingHTTPServer((host, port), make_handler(session, threading.Lock(), assistants_path, host,
+                                                           restart, restart_refusal))
     httpd.daemon_threads = True
     if block:
         print(f"rhythmock UI: http://{host}:{httpd.server_address[1]}  (workspace {session.ws})")
@@ -285,8 +358,14 @@ PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>rhythmock</ti
 *{box-sizing:border-box} html,body{height:100%} body{margin:0;font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--soft);display:flex;flex-direction:column}
 header{display:flex;gap:8px;align-items:center;padding:7px 12px;background:#1c2330;color:#fff;white-space:nowrap;min-height:46px}
 header b{font-size:15px;letter-spacing:.02em;margin-right:4px} header select{font:inherit}
-header .pill,header button{white-space:nowrap} #pdk{overflow:hidden;text-overflow:ellipsis;max-width:12vw;color:#aab3c2}
-#wsp{overflow:hidden;text-overflow:ellipsis;min-width:40px;flex:1 1 0;text-align:right;color:#aab3c2}
+header .pill,header button{white-space:nowrap}
+#bws{max-width:26vw;overflow:hidden;text-overflow:ellipsis} #bws .k{color:#aab3c2;font-weight:400}
+#wsdlg{position:fixed;inset:0;background:rgba(20,25,35,.45);display:none;z-index:80;align-items:flex-start;justify-content:center;padding-top:5vh}
+#wsdlg.on{display:flex}
+#wsbox{background:#fff;border-radius:10px;width:min(860px,95vw);max-height:88vh;overflow:auto;padding:12px 18px 18px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+#wsbox h2{font-size:16px;margin:4px 0 8px;display:flex;align-items:center} #wsbox h2 button{margin-left:auto}
+#wsbox td.cur{font-weight:600} #wsbox .folders td:first-child{white-space:nowrap;font-family:ui-monospace,monospace}
+#restarting{position:fixed;inset:0;background:rgba(255,255,255,.85);z-index:90;display:none;align-items:center;justify-content:center;font-size:16px}
 header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:hover:not(:disabled){background:#3a475c}
 .sep{width:1px;height:22px;background:#3c475a;margin:0 2px}
 #savebar{display:flex;gap:6px;align-items:center}
@@ -339,7 +418,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 #hl .nw{left:-7px;top:-7px;cursor:nwse-resize} #hl .ne{right:-7px;top:-7px;cursor:nesw-resize}
 #histl td{font-size:12px} .redo td{color:#99a}
 </style></head><body>
-<header><b>rhythmock</b><span id="pdk"></span>
+<header><b>rhythmock</b>
+ <button id="bws" onclick="openWs()" title="Workspaces and kits: see them, open another workspace, make a new one, add a kit">&#x1F4C1; <span id="wsname">workspace</span> <span class="k" id="wskit"></span> &#x25BE;</button>
  <select id="design" title="design"></select>
  <span class="sep"></span>
  <span id="savebar"><button id="bundo" onclick="doUndo()" disabled>&#x27F2; Undo</button><button id="bredo" onclick="doRedo()" disabled>&#x27F3; Redo</button>
@@ -349,7 +429,9 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <button id="brevert" onclick="doRevert()" title="Go back to the last saved version">Revert&hellip;</button></span>
  <span class="sep"></span>
  <span id="done" class="pill na">-</span><span id="agent" class="pill na" title="">no agent</span>
- <span id="live" class="muted"></span><span id="wsp"></span></header>
+ <span id="live" class="muted"></span></header>
+<div id="wsdlg" onclick="if(event.target===this)closeWs()"><div id="wsbox"></div></div>
+<div id="restarting"></div>
 <div id="apbar" style="display:none"></div>
 <div id="wrap"><div id="layerpanel" title="which layers the picture shows">
  <div id="lphead"><span id="lptitle">Layers</span><button id="lpfold" onclick="foldLayers()" title="fold the layer list away / back">&#x25C0;</button></div>
@@ -564,7 +646,66 @@ function allLayers(on){for(const cb of $('lplist').querySelectorAll('input[data-
 function shownLayers(){if(!layerList)return '';const shown=layerList.filter(l=>!hiddenLayers.has(l));
   return shown.length==layerList.length?'':shown.length?shown.join(','):'(none)'}
 function foldLayers(){const p=$('layerpanel');p.classList.toggle('folded');$('lpfold').innerHTML=p.classList.contains('folded')?'&#x25B6;':'&#x25C0;';draw()}
-async function init(){const j=await get('/api/designs');$('pdk').textContent=j.pdk;$('wsp').textContent='workspace '+(j.workspace.length>32?'…'+j.workspace.slice(-30):j.workspace);$('wsp').title='workspace: '+j.workspace;agentPill(j.agent_server);const s=$('design');const old=s.value;
+// Workspaces and kits (the folder button in the header). Opening another workspace or
+// changing the kit restarts rhythmock in that workspace; the page reloads when it is back.
+let wsv=null;
+async function openWs(){$('wsdlg').classList.add('on');$('wsbox').innerHTML='<div class="muted">loading...</div>';
+  try{wsv=await get('/api/workspaces');renderWs()}catch(e){$('wsbox').innerHTML=`<span class="pill bad">error</span> ${esc(e.message)}`}}
+function closeWs(){$('wsdlg').classList.remove('on')}
+function kitOpts(sel){return wsv.kits.map(k=>`<option value="${esc(k.name)}"${k.ready?'':' disabled'}${k.name==sel?' selected':''}>${esc(k.name)}${k.ready?'':' (not ready)'}</option>`).join('')}
+function renderWs(){const v=wsv,c=v.current,sw=v.switch;
+  const no=sw.ok?'':`<div class="card"><span class="pill warn">note</span> Switching is not possible here: ${esc(sw.why_not)}</div>`;
+  const rows=v.workspaces.map(w=>`<tr><td class="${w.current?'cur':''}">${esc(w.name)}${w.current?' (open now)':''}</td><td>${esc(w.kit||'-')}</td>
+    <td>${w.designs} design${w.designs==1?'':'s'}</td><td>${w.runs} AI run${w.runs==1?'':'s'}</td>
+    <td>${w.current?'':`<button onclick="openWorkspace('${esc(w.name)}')"${sw.ok?'':' disabled'}>Open</button>`}</td></tr>`).join('');
+  const kitRows=v.kits.map(k=>`<tr><td>${esc(k.name)}${k.name==c.kit?' (this workspace)':''}</td>
+    <td>${k.ready?'<span class="pill ok">ready</span> '+esc(k.title||''):'<span class="pill warn">not ready</span> <span class="muted">'+esc(k.problem||'')+'</span>'}</td>
+    <td><button onclick="checkKit('${esc(k.name)}')" title="what is in the kit, what is missing and how to fix it (rhythmock doctor)">Check</button></td></tr>`).join('');
+  const folders=Object.entries(v.folders).map(([f,w])=>`<tr><td>${esc(f)}/</td><td>${esc(w)}</td></tr>`).join('');
+  $('wsbox').innerHTML=`<h2>Workspaces and kits<button onclick="closeWs()">Close</button></h2>
+  <div class="card">Open now: workspace <b>${esc(c.name||c.path)}</b> with the kit <b>${esc(c.kit)}</b> (${esc(c.kit_title)}),
+   ${c.designs.length} design${c.designs.length==1?'':'s'}. <span class="muted">A workspace holds designs, the files given to AI agents,
+   their runs and snapshots; each one keeps its kit. All of them are in ${esc(v.root)}.</span></div>${no}
+  <h3>Open a workspace</h3><table>${rows||'<tr><td class="muted">none yet</td></tr>'}</table>
+  <div class="muted">Opening another workspace restarts rhythmock there (a few seconds); this page follows.
+   An AI agent connected to rhythmock is disconnected briefly and reconnects to the new workspace.</div>
+  <h3>New workspace</h3>
+  <div class="row"><input id="nwname" size="16" placeholder="name, e.g. Adder8"><span class="opt">kit <select id="nwkit">${kitOpts(c.kit)}</select></span>
+   <span class="opt">start <select id="nwfrom"><option value="">empty</option>${v.workspaces.map(w=>`<option value="${esc(w.name)}">as a copy of ${esc(w.name)}</option>`).join('')}</select></span>
+   <label><input type="checkbox" id="nwopen" checked${sw.ok?'':' disabled'}> open it</label><button class="primary" onclick="newWs()">Create</button></div>
+  <div class="muted">Names: letters, digits, _ - . (no spaces). A copy keeps the kit of the workspace it copies.</div>
+  <h3>Kit of this workspace</h3>
+  ${c.designs.length?`<div class="muted">It is <b>${esc(c.kit)}</b>. It cannot change while the workspace has designs (a layout made with one kit means nothing in another):
+     make a new workspace with the other kit instead.</div>`:
+   `<div class="row"><select id="cukit">${kitOpts(c.kit)}</select><button onclick="changeKit()"${sw.ok?'':' disabled'}>Use this kit</button>
+     <span class="muted">(possible while the workspace has no designs; rhythmock restarts with it)</span></div>`}
+  <h3>Kits</h3><div class="muted">Each kit is one folder in ${esc(v.kits_dir)}. Git never uploads them, except the free freepdk45.</div>
+  <table>${kitRows}</table><pre id="kitcheck" class="out" style="display:none"></pre>
+  <h3>New kit</h3>
+  <div class="row"><input id="nkname" size="16" placeholder="name, e.g. mykit"><button onclick="newKit()">Create kit folder</button></div>
+  <div class="muted">Makes the kit's folder with one labeled folder for each kind of file. Copy the kit's files into them
+   (that is all: rhythmock reads them from there), then press Check. The folders:</div>
+  <table class="folders">${folders}</table><div id="nkout"></div>`}
+async function post(path,body){const r=await fetch(path,{method:'POST',body:JSON.stringify(body)});const j=await r.json();
+  if(j.error)throw new Error(j.error);return j.result}
+async function newWs(){try{const r=await post('/api/workspaces/new',{name:$('nwname').value.trim(),kit:$('nwkit').value,
+    copy_from:$('nwfrom').value||null,open:$('nwopen').checked});
+  if(r.restarting)return waitRestart(r.workspace);say(`Workspace ${r.created} made (kit ${r.kit}).`);openWs()}catch(e){say(e.message)}}
+async function openWorkspace(n){try{const r=await post('/api/workspaces/open',{name:n});waitRestart(r.workspace)}catch(e){say(e.message)}}
+async function changeKit(){try{const r=await post('/api/workspace/kit',{kit:$('cukit').value});waitRestart(r.workspace)}catch(e){say(e.message)}}
+async function newKit(){try{const r=await post('/api/kits/new',{name:$('nkname').value.trim()});
+  $('nkout').innerHTML=`<div class="card"><span class="pill ok">made</span> ${esc(r.path)}<br>Now copy the kit's files into its folders
+   (${r.folders.map(f=>esc(f)+'/').join(', ')}), then press Check next to <b>${esc(r.kit)}</b> above.</div>`;
+  const keep=$('nkout').innerHTML;wsv=await get('/api/workspaces');renderWs();$('nkout').innerHTML=keep}catch(e){say(e.message)}}
+async function checkKit(n){const o=$('kitcheck');o.style.display='';o.textContent='checking '+n+'...';
+  try{const r=await get('/api/kits/check?name='+encodeURIComponent(n));o.textContent=r.text}catch(e){o.textContent=e.message}}
+function waitRestart(name){closeWs();const box=$('restarting');box.style.display='flex';
+  box.textContent=`Restarting rhythmock in workspace ${name}...`;const t0=Date.now();
+  const poll=async()=>{try{const j=await get('/api/designs');if(j.workspace_name==name){location.reload();return}}catch(e){}
+    if(Date.now()-t0>60000){box.textContent=`rhythmock did not come back in workspace ${name}: see its terminal.`;return}
+    setTimeout(poll,500)};setTimeout(poll,700)}
+async function init(){const j=await get('/api/designs');$('wsname').textContent=j.workspace_name;$('wskit').textContent='· kit '+j.kit;
+  $('bws').title=`Workspace ${j.workspace} with the kit ${j.kit} (${j.pdk}). Click: workspaces and kits (open another, make a new one, add a kit).`;agentPill(j.agent_server);const s=$('design');const old=s.value;
   s.innerHTML=j.designs.map(d=>`<option>${esc(d)}</option>`).join('');if(j.designs.includes(old))s.value=old;
   $('hint').textContent=j.designs.length?'':'No designs in this workspace yet: start with "New design" in the Design tab on the right (or let an agent create one).';
   if(firstInit){firstInit=false;if(!j.designs.length)tab('design')}
