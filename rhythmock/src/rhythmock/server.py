@@ -213,7 +213,7 @@ def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None
         print(f"rhythmock: port {port} is in use, probably by a web UI opened earlier; not starting another. "
               f"A UI on the same workspace shows this agent's work too.", file=sys.stderr)
         return None
-    print(f"rhythmock: web UI at http://127.0.0.1:{port}", file=sys.stderr)
+    print(f"rhythmock: web UI ready: open http://127.0.0.1:{port} in your browser", file=sys.stderr)
     return port
 
 
