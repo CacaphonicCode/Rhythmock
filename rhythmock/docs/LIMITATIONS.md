@@ -124,6 +124,20 @@ entry says so and only the tech-file rules decide.
   compared net by net; it reports opens, shorts, missing or extra instances,
   wrong masters, missing port labels and routing that touches a cell's
   internal (non-pin) metal.
+* Both levels report `cell_device_changed` when something drawn changes a
+  device inside a placed cell (its gate, diffusion, doping or contacts), or
+  when the devices of two placed cells overlap; cell level also when poly is
+  joined to a cell's poly, which it cannot follow. Edits that would do that are
+  refused; imports are taken and list it. Wiring over a cell is never a change.
+  Limits: the layers are those of `[lvs.devices]` (without `active` and `poly`
+  nothing is checked, and the LVS answer says so in `cell_devices`); a kit
+  whose cells get their well from shapes drawn outside the cell would be
+  reported falsely.
+* A schematic device's size and model must be possible: positive, on the
+  manufacturing grid, a transistor model the kit has, and inside the limits of
+  `pdk.toml [devices.<model>]`, else of the model files (`lmin`... of every
+  `.model` card; expressions are not evaluated), else of the kit's minWidth
+  rules. Model names of resistors, capacitors and diodes are not checked.
 * `level="transistor"`: MOS devices always; resistors, diodes and capacitors
   when `[[lvs.devices.resistor]]`, `[[lvs.devices.diode]]` or
   `[[lvs.devices.capacitor]]` describe how to recognise them (region
@@ -152,6 +166,8 @@ entry says so and only the tech-file rules decide.
   values are the single numbers a LEF gives, so timing from it is a rough
   estimate. The capacitance of a hand-checked wire is tested; delays are not
   compared with any other extractor.
+* `outside_model_range` in the answer names devices whose size the kit's
+  model does not cover; the numbers for those mean nothing.
 * Results are only as good as the model files in `[spice]`. The bundled
   FreePDK45 models are the nominal corner.
 * `simulate_logic` reads outputs as 0 / 1 / x at 30 % and 70 % of the supply,

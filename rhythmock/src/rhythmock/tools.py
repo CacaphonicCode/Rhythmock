@@ -147,7 +147,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         connections{pin: net}) | remove_instance | connect (instance, pin, net)
         | add_port (port, direction, net) | remove_port
         | add_device (instance=name, master=model, connections={"d","g","s","b": nets,
-          "w","l": microns}) for a primitive MOS transistor, or connections=
+          "w","l": microns}) for a primitive MOS transistor (sizes the kit's model does
+          not cover are refused; pdk_info devices.limits has the ranges), or connections=
           {"kind": "R"|"C"|"D", "nodes": [a, b], "value": ohms | farads | um2}
           for a resistor, capacitor or diode (anode, cathode) | remove_device."""
         return S.schematic_edit(design, op, instance, master, connections, pin, net, port, direction)
@@ -396,7 +397,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         maps a name to an ngspice `meas tran` expression using port names, e.g.
         {"tphl": "trig v(a) val=0.55 rise=1 targ v(y) val=0.55 fall=1"}.
         Returns per signal min/max/final voltage and threshold crossings, sampled
-        waveforms, measure results and average supply power. With source=layout
+        waveforms, measure results, average supply power and `outside_model_range`:
+        devices whose size the kit's model was not made for (do not trust them). With source=layout
         each net carries the capacitance of its wiring (area and edge terms per
         layer; no wire resistance, no coupling); parasitics=false leaves it out."""
         return S.simulate(design, inputs, tstop_ns, source, outputs, tstep_ns, measures, load_ff, max_points,

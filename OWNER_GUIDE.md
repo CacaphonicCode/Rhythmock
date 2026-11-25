@@ -183,6 +183,11 @@ transistor, instead of placing ready-made cells. Freer and harder.
 (nothing may be drawn there) or untouchable (what is there may not change).
 This is how obstacles for the AI are made.
 
+**Changed cell device.** A transistor inside a ready-made cell that is no
+longer as the kit made it, because something was drawn over it. The cell's
+published behaviour is then no longer true, so rhythmock refuses such drawing,
+and a layout that contains it (an import, say) is never "done".
+
 **Well tap, filler, antenna cell.** Cells with no logic that a real layout
 still needs (electrical grounding, gap filling, protection during
 manufacturing).

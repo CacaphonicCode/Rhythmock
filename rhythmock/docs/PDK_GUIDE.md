@@ -70,6 +70,12 @@ Things to set for a new kit:
 * `[spice]`: simulator command, model files (`models` are `.include`d,
   `model_libs` are `.lib file section` pairs), supply voltage, temperature,
   `compat` (ngspice `ngbehavior`, e.g. `"hs"` for HSPICE-style model files).
+* `[devices.<model>]`: the sizes a transistor model is valid for, when the
+  model files do not state them (`lmin`/`lmax`/`wmin`/`wmax`) or state more
+  than you want used: `w = [min, max]`, `l = [min, max]` in microns, or
+  `sizes = [[W, L], ...]` when the device exists only in those. Without
+  either, the kit's minWidth rules of the active and poly layers give the
+  minimum.
 * `[tech] geometry_purposes`: the purposes that are mask geometry. Kits with
   many custom purposes need this list filled in; rules written for a specific
   `("layer" "purpose")` pair are checked on that pair regardless.

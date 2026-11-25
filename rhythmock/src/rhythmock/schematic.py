@@ -94,13 +94,37 @@ class Schematic:
             raise SchematicError(f"cell {i['master']} has no pin '{pin}'")
         i["conns"][pin] = net
 
-    def add_device(self, name: str, model: str, d: str, g: str, s: str, b: str, w: float, l: float):
+    def device_problems(self) -> list[str]:
+        """Primitive devices that cannot be (size, model), each in words."""
+        from .devicelimits import element_problem, problem
+        out = []
+        for name, d in sorted(self.devices.items()):
+            why = element_problem(d["value"]) if "nodes" in d else \
+                problem(self.pdk, d["model"], d["w"], d["l"])
+            if why:
+                out.append(f"{name}: {why}")
+        return out
+
+    def require_possible_devices(self):
+        bad = self.device_problems()
+        if bad:
+            more = f" (and {len(bad) - 20} more)" if len(bad) > 20 else ""
+            raise SchematicError("; ".join(bad[:20]) + more)
+
+    def add_device(self, name: str, model: str, d: str, g: str, s: str, b: str, w: float, l: float,
+                   check: bool = True):
         """Primitive MOS transistor (for hand-drawn, transistor-level layout)."""
         if name in self.devices or name in self.instances:
             raise SchematicError(f"'{name}' exists")
+        if check:
+            from .devicelimits import problem
+            why = problem(self.pdk, model, w, l)
+            if why:
+                raise SchematicError(f"{name}: {why}")
         self.devices[name] = {"model": model, "d": d, "g": g, "s": s, "b": b, "w": float(w), "l": float(l)}
 
-    def add_element(self, name: str, kind: str, model: str, nodes: list[str], value: float | None = None):
+    def add_element(self, name: str, kind: str, model: str, nodes: list[str], value: float | None = None,
+                    check: bool = True):
         """Primitive two-terminal device: kind R (ohms), C (farads) or D (anode, cathode; area in um2)."""
         kind = kind.upper()
         if kind not in ("R", "C", "D"):
@@ -109,6 +133,11 @@ class Schematic:
             raise SchematicError(f"'{name}' exists")
         if len(nodes) != 2:
             raise SchematicError(f"a {kind} element has two nodes, got {nodes}")
+        if check:
+            from .devicelimits import element_problem
+            why = element_problem(value)
+            if why:
+                raise SchematicError(f"{name}: {why}")
         self.devices[name] = {"kind": kind, "model": model or "", "nodes": [str(n) for n in nodes],
                               "value": None if value is None else float(value)}
 

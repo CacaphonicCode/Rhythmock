@@ -24,10 +24,10 @@ also accepted W = -1, L = 0 and unknown models.
 2. [x] Drawing, moving or changing something so that it would do that is refused
    (web UI, CLI and MCP share the code). Imports are not refused: they report it.
    `layout_modify` refuses fields that do not apply to the object.
-3. [ ] Schematic devices: impossible sizes, sizes off the manufacturing grid,
+3. [x] Schematic devices: impossible sizes, sizes off the manufacturing grid,
    unknown models and sizes outside the kit's limits are refused. Limits: the
    kit's rules, the ranges its model files state, and pdk.toml.
-4. [ ] Documents, version, full test suite, pull request.
+4. [x] Documents, version, full test suite, pull request.
 
 **Next goal (the owner asked for it, after this one): parametric cells.** Find a
 freely available kit that has them; implement, test and validate placing
