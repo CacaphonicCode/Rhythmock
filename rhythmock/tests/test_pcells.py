@@ -482,3 +482,53 @@ def test_command_line_and_mcp_have_it(kit, tmp_path):
     assert "only the owner" in asyncio.run(call("layout_flatten", {"design": "t", "ids": [i]}))
     assert "would draw" in asyncio.run(call("layout_modify", {"design": "t", "id": i, "changes": {"params": {"l": 0.1}}}))
     assert "cannot be changed" in asyncio.run(call("layout_modify", {"design": "t", "id": i, "changes": {"bbox": [0, 0, 1, 1]}}))
+
+
+def test_the_web_ui_places_and_edits_them_by_parameter(S, kit, tmp_path, monkeypatch):
+    pw = pytest.importorskip("playwright.sync_api")
+    from test_ui_browser import _browser
+
+    from rhythmock.ui import serve
+    S.schematic_new("t")
+    httpd = serve(S, port=0, block=False)
+    try:
+        with pw.sync_playwright() as p:
+            browser = _browser(p)
+            page = browser.new_page(viewport={"width": 1500, "height": 1000})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda d: d.accept())
+            page.goto(f"http://127.0.0.1:{httpd.server_address[1]}")
+            page.wait_for_function("document.querySelectorAll('#pcform [data-p]').length == 5")
+            page.evaluate("tab('layout')")
+            page.select_option("#pccell", "nfet")
+            # refused: the message says what the kit would draw
+            page.fill("#pcform [data-p=l]", "0.1")
+            page.fill("#pcname", "M1")
+            page.click("#bpcplace")
+            page.wait_for_function("document.getElementById('msg').innerText.includes('would draw 0.15')")
+            assert not S.lay("t").objects
+            # added to the schematic and placed
+            page.fill("#pcform [data-p=l]", "0.15")
+            for k, v in (("d", "y"), ("g", "a"), ("s", "VSS"), ("b", "VSS")):
+                page.fill(f"#pc{k}", v)
+            page.click("#bpcadd")
+            page.wait_for_selector("#pcsel [data-p=nf]")
+            assert S.sch("t").devices["M1"]["pcell"]["cell"] == "nfet" and S.lay("t").instance("M1")
+            # the selected cell shows its parameters and no shape fields
+            assert page.locator("#objpanel [data-f=x1]").count() == 0
+            assert page.locator("#objpanel [data-f=layer]").count() == 0
+            page.fill("#pcsel [data-p=nf]", "3")
+            page.select_option("#pcsel [data-p=type]", label="thin oxide")
+            page.click("#bapply")
+            page.wait_for_function("selObj && selObj.pcell && selObj.pcell.params.nf == 3")
+            assert S.sch("t").devices["M1"]["nf"] == 3 and S.lay("t").instance("M1")["pcell"]["params"]["nf"] == 3
+            page.wait_for_function("document.querySelector('#img').naturalWidth > 0")
+            page.screenshot(path=str(tmp_path / "ui.png"))
+            page.click("#bflat")
+            page.wait_for_function("document.getElementById('msg').innerText.includes('drawn shapes now')")
+            assert not S.lay("t").instances()
+            assert not errors
+            browser.close()
+    finally:
+        httpd.shutdown()

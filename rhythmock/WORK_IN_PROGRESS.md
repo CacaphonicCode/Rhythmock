@@ -49,7 +49,7 @@ its sizes and model values are made up, and say so.
 2. [x] Worker, `pdk_pcells` tool, kit folder, invented test kit.
 3. [x] Layout: place, change parameters, protected shapes, flatten (owner), import/export.
 4. [x] Schematic devices from parametric cells; LVS; transistor types; simulation.
-5. [ ] Web UI.
+5. [x] Web UI.
 6. [ ] Validation on the free kit: DRC with its own deck, LVS, simulation against its
    measurements; agent check.
 7. [ ] Documents, version, full suite, pull request.
