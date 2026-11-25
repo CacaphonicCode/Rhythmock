@@ -36,11 +36,11 @@ Who can do an item:
 5. A rule is either checked or listed under `unsupported_rules`. Never ignore
    one silently.
 6. **Private kit:** it lives in its own folder in `USER-DATA/ProcessDesignKit/`
-   (git ignores every folder there but `freepdk45/`). Nothing from it
+   (git ignores every folder there but the open-source kits). Nothing from it
    goes into git, tests, documents, commit messages or off the machine: no
    file, no value, no layer or cell name. Tests use `tests/data/minipdk`
    (invented numbers) and FreePDK45. Rule decks in Calibre/PVS/Assura
-   languages are not parsed. Files under `USER-DATA/ProcessDesignKit/freepdk45/` stay unmodified.
+   languages are not parsed. Files of the open kits stay unmodified.
 
 ---
 

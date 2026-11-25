@@ -222,3 +222,25 @@ def test_layers_are_ordered_as_on_the_chip(pdk, tmp_path):
     o = Pdk(tmp_path / "k").layer_order()
     assert [l["layer"] for l in o if l["on_chip"]] == ["active", "poly", "contact", "metal1"]
     assert "metal2" in [l["layer"] for l in o if not l["on_chip"]]
+
+
+def test_every_kit_folder_git_keeps_is_an_open_kit_with_its_licence():
+    """The owner's rule (2026-11-25): only open-source kits are in the repository, each named
+    in .gitignore by itself and with its licence in reference/licenses/ and an entry in
+    THIRD_PARTY.md."""
+    import re
+    if not (shutil.which("git") and (K.PROJECT / ".git").exists()):
+        pytest.skip("not a git checkout")
+    ignore = (K.PROJECT / ".gitignore").read_text(encoding="utf-8")
+    kept = re.findall(r"^!/USER-DATA/ProcessDesignKit/([^/\s*]+)/\s*$", ignore, re.M)
+    assert "freepdk45" in kept
+    assert not re.search(r"^!/USER-DATA/ProcessDesignKit/\*", ignore, re.M), "never un-ignore every kit"
+    files = subprocess.run(["git", "ls-files", "USER-DATA/ProcessDesignKit"], cwd=K.PROJECT,
+                           capture_output=True, text=True).stdout.split()
+    committed = {f.split("/")[2] for f in files if f.count("/") >= 3}
+    assert committed <= set(kept), f"kit folders in git that .gitignore does not name: {committed - set(kept)}"
+    third = (K.PROJECT / "rhythmock" / "THIRD_PARTY.md").read_text(encoding="utf-8")
+    for kit in committed:
+        lic = ROOT_KITS / kit / "reference" / "licenses"
+        assert lic.is_dir() and any(lic.iterdir()), f"{kit}: no licence in reference/licenses/"
+        assert f"ProcessDesignKit/{kit}/" in third, f"{kit}: no entry in THIRD_PARTY.md"

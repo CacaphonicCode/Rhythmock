@@ -1,7 +1,7 @@
 # Using your own PDK
 
 A PDK is one folder in `USER-DATA/ProcessDesignKit/` (git ignores every folder
-there except `freepdk45/`). `rhythmock pdk new NAME` makes it. **The kit is
+there except the open-source kits named in `.gitignore`). `rhythmock pdk new NAME` makes it. **The kit is
 stored in its labeled folders**, and rhythmock reads the files from them every
 time it loads the kit; putting a file in its folder is all it takes:
 
