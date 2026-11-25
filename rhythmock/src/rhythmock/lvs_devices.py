@@ -363,6 +363,9 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
     missing_labels = [p for p in list(sch.ports) + sorted(sch.supply_nets())
                       if circ.net_by_name(Schematic._sp(p).upper()) is None]
     errors = list(log.msgs)
+    from . import celldevices
+    changed = celldevices.changes(layout, joined=False)
+    errors = changed + errors
     if not ok and cfg.get("bulk", "assume_supply") != "assume_supply":
         # bulk = "extract": the usual reason for a mismatch is a well or the substrate without a tap,
         # which the comparer only reports as nets that do not match. Say it in plain words, first.
@@ -384,7 +387,7 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
                               "hint": f"{where} of {n} {cname} device(s) is not connected to {supply}. With bulk = "
                                       f"\"extract\" every well and the substrate need a tap: draw {tap}, with a contact "
                                       f"and metal joined to {supply}"})
-    return {"match": bool(ok), "level": "transistor",
+    return {"match": bool(ok) and not changed, "level": "transistor",
             "device_kinds_compared": sorted(kinds),
             "schematic_elements_not_compared": dict(skipped),    # kinds with no extraction rule in [lvs.devices]
             "layout_devices": stats(circ), "schematic_devices": stats(rc),

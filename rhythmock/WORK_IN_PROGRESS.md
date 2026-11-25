@@ -18,10 +18,10 @@ also accepted W = -1, L = 0 and unknown models.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] LVS (cell and transistor level) reports `cell_device_changed` when anything
+1. [x] LVS (cell and transistor level) reports `cell_device_changed` when anything
    drawn changes a device of a placed cell, and when cells' devices overlap, so
    "done" is false everywhere that uses LVS, imports included. Test first.
-2. [ ] Drawing, moving or changing something so that it would do that is refused
+2. [x] Drawing, moving or changing something so that it would do that is refused
    (web UI, CLI and MCP share the code). Imports are not refused: they report it.
    `layout_modify` refuses fields that do not apply to the object.
 3. [ ] Schematic devices: impossible sizes, sizes off the manufacturing grid,
