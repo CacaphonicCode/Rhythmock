@@ -6,34 +6,53 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Goal (2026-11-25): transistors inside placed cells cannot be changed unnoticed; impossible device sizes are refused
+## Goal (2026-11-25): parametric cells
 
-**Why.** The owner asked whether cells whose behaviour was measured (parametric
-cells, library cells) are protected from having their shapes changed. They are
-not: drawing `active` over a placed library cell made its transistor wider, DRC
-was clean, LVS matched and the design was "done" (reproduced through the
-Python API, the CLI and the MCP server). Cell-level LVS treats a cell as a
-verified black box but never checked that the box is unchanged. The schematic
-also accepted W = -1, L = 0 and unknown models.
+**Why.** In a proper kit a device is often not drawn but placed as a parametric
+cell: the kit's own program makes its shapes from a few parameters, and the kit's
+simulation models were measured on exactly those shapes. The owner wants them
+supported completely: only the parameters can be changed (web UI, CLI and MCP),
+never the rectangles, and the simulation uses the measured model for the chosen
+parameters. (The first half, protecting devices in placed cells and refusing
+impossible sizes, is done: v0.27.0, pull request 22.)
 
-**Plan** (tick when committed; each step is its own commit):
+**A free kit that has them** was found: freely licensed, its cells are KLayout
+Python cells that need nothing but the `klayout` module rhythmock already has, its models
+are plain ngspice models with size ranges, and silicon measurements are published
+with it. By the owner's rule no kit but FreePDK45 is named or stored in the
+repository, so that kit lives in `USER-DATA/ProcessDesignKit/` (ignored; its
+`NOTES.md` says where each file came from), and the tests that need it run on
+whatever installed kit has parametric cells, and are skipped where there is
+none. The tests that everyone can run use a small invented kit, like `minipdk`:
+its sizes and model values are made up, and say so.
 
-1. [x] LVS (cell and transistor level) reports `cell_device_changed` when anything
-   drawn changes a device of a placed cell, and when cells' devices overlap, so
-   "done" is false everywhere that uses LVS, imports included. Test first.
-2. [x] Drawing, moving or changing something so that it would do that is refused
-   (web UI, CLI and MCP share the code). Imports are not refused: they report it.
-   `layout_modify` refuses fields that do not apply to the object.
-3. [x] Schematic devices: impossible sizes, sizes off the manufacturing grid,
-   unknown models and sizes outside the kit's limits are refused. Limits: the
-   kit's rules, the ranges its model files state, and pdk.toml.
-4. [x] Documents, version, full test suite, pull request.
+**Design.**
 
-**Next goal (the owner asked for it, after this one): parametric cells.** Find a
-freely available kit that has them; implement, test and validate placing
-them by parameter, read-only shapes, and simulation with their measured models.
-Only if no such kit exists: make one for testing, its "measurements" invented
-and labeled so.
+* Kit: a labeled folder `parametric_cells/` (KLayout Python cells) and pdk.toml
+  `[pcells...]`: what each cell is (the device and which parameters are W, L and fingers).
+* The kit's program runs in a separate process (`pcells.py` + `pcell_worker.py`):
+  a crash, a hang or a print in it cannot take rhythmock down.
+* A placed one is an `inst` object with `pcell: {cell, params}`. Its shapes are made by
+  the kit's program, are never stored, and cannot be edited; only parameters can.
+  A parameter the program silently corrects is refused, not accepted.
+* Sizes are held against the model's measured ranges (`devicelimits.py`).
+* Schematic: a device can be a parametric cell; LVS compares the placed cell's
+  parameters and, independently, the devices extracted from its shapes.
+* Several transistor types per polarity (3.3 V, 6 V ...), and models that are
+  subcircuits, as real kits have them.
+* Flatten (make the shapes editable, no longer the kit's device): the owner only.
+* Import and export keep parametric cells and their parameters.
+
+**Plan** (tick when committed):
+
+1. [ ] The free kit in place, its cells and models tried by hand.
+2. [ ] Worker, `pdk_pcells` tool, kit folder, invented test kit.
+3. [ ] Layout: place, change parameters, protected shapes, flatten (owner), import/export.
+4. [ ] Schematic devices from parametric cells; LVS; transistor types; simulation.
+5. [ ] Web UI.
+6. [ ] Validation on the free kit: DRC with its own deck, LVS, simulation against its
+   measurements; agent check.
+7. [ ] Documents, version, full suite, pull request.
 
 **If you pick this up half-way:** `git log` shows which steps are
 committed. A step that is not ticked here and has no commit has not been
