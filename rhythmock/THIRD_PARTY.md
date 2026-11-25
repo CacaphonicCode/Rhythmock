@@ -22,3 +22,22 @@ https://github.com/mflowgen/freepdk-45nm for reference under those terms.
 
 Python dependencies (installed from PyPI, not bundled): klayout (GPL-3.0),
 yowasp-yosys (ISC), mcp (MIT), pytest (MIT). Optional external programs: ngspice (BSD), Icarus Verilog (GPL), KLayout (GPL), Playwright (Apache 2.0) with Chrome or Chromium.
+
+## GF180MCU
+
+Under `USER-DATA/ProcessDesignKit/gf180mcu/`, these are unmodified copies from
+https://github.com/google/globalfoundries-pdk-libs-gf180mcu_fd_pr at commit
+9f992d5a9186d1f7820c58f039c484ad35b2edea (2023-05-31), Apache 2.0
+(`reference/licenses/APACHE-LICENSE-2.0.txt`, copyright GlobalFoundries PDK Authors):
+
+| file | origin in that repository |
+|---|---|
+| `parametric_cells/cells/` (Python and the BJT / e-fuse GDS files) | `cells/klayout/pymacros/cells/` |
+| `device_models/sm141064.ngspice`, `design.ngspice`, `smbb000149.ngspice` | `models/ngspice/` |
+| `design_rules/gf180mcu.drc`, `gf180mcu_antenna.drc`, `gf180mcu_density.drc` | `rules/klayout/drc/` |
+| `design_rules/README.drc.md` | `rules/klayout/drc/README.md` |
+| `design_rules/gf180mcu.lvs` | `rules/klayout/lvs/gf180mcu.lvs` (kept for reference; rhythmock does its own LVS) |
+
+`technology/gf180mcu.tf`, `pdk.toml` and the READMEs there are rhythmock's own:
+the technology file was written from the layer numbers and rule values of
+`design_rules/gf180mcu.drc`.
