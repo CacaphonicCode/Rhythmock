@@ -1,7 +1,7 @@
 # Using your own PDK
 
 A PDK is one folder in `USER-DATA/ProcessDesignKit/` (git ignores every folder
-there except `freepdk45/`). `rhythmock pdk new NAME` makes it. **The kit is
+there except the open-source kits named in `.gitignore`). `rhythmock pdk new NAME` makes it. **The kit is
 stored in its labeled folders**, and rhythmock reads the files from them every
 time it loads the kit; putting a file in its folder is all it takes:
 
@@ -106,6 +106,7 @@ flatten one (`layout_flatten`). `pdk.toml`:
     modules      = ["cells"]      # modules in parametric_cells/ (default: all)
     python       = ""             # another Python that has packages the cells need
     timeout_s    = 60
+    env          = { GF_PDK_OPTION = "C" }   # environment variables the kit's program reads
     only         = false          # true: transistors may only come from parametric cells
     import_names = ["nmos_*"]     # names in imported layouts that mean "a kit device"
 

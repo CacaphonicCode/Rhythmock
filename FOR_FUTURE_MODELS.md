@@ -57,12 +57,22 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    it leaves that machine except the normal output of `VM-PDK-Exporter.py`
    (structure only: no values, no names).
 2. **After clearance, kit files exist only in `USER-DATA/ProcessDesignKit/<kit>/`**
-   on the owner's PC. Git ignores every folder there except `freepdk45/`. Nothing from the kit goes
+   on the owner's PC. Git ignores every folder there except the open-source kits
+   named one by one in `.gitignore` (see the next point). Nothing from the kit goes
    into: git commits, commit messages, tests, documents inside `rhythmock/`,
    your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
-   * **The project's files hold no data about any kit except FreePDK45, not
-     even its name or file names** (the owner's rule, 2026-11-21). The only
+   * **Open-source kits may be in the repository** (the owner's decision,
+     2026-11-25): a kit whose licence allows copying it (FreePDK45, GF180MCU,
+     both Apache-2.0) gets its own folder in `USER-DATA/ProcessDesignKit/`,
+     its licence in its `reference/licenses/`, an entry in
+     `rhythmock/THIRD_PARTY.md` saying where it came from, and its own `!`
+     line in `.gitignore`. `test_kits.py` fails for a committed kit folder
+     without a licence. Never un-ignore the folder pattern as a whole, and
+     never add the confidential kit, whatever it is called.
+   * **The project's files hold no data about the confidential kit, not
+     even its name or file names** (the owner's rule, 2026-11-21; open kits
+     may be named and described freely). The only
      exceptions are the university-machine tools and the guides for fetching
      files: `VM-PDK-Exporter.py`, `test_VM-PDK-Exporter.sh`,
      `VM-PDK-Exporter.md` and `FILES_TO_COLLECT.md`. They may name the kit and
@@ -88,7 +98,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    outside the kit folders and the owner's own home. Keep every `find`
    limited to the kit folders (`FILES_TO_COLLECT.md` shows the pattern).
 7. **Third-party files stay unmodified:** everything under
-   `USER-DATA/ProcessDesignKit/freepdk45/` (licences in its `reference/licenses/` folder and in
+   each open kit's folder in `USER-DATA/ProcessDesignKit/` (licences in its `reference/licenses/` folder and in
    `rhythmock/THIRD_PARTY.md`). The project's own files are Licensed under the GNU GPL, version 3 or later (`LICENSE`).
    A file that may be copied or run away from the repository (a standalone
    script, anything sent to the VM) starts with the three-line licence
@@ -104,7 +114,7 @@ Each rule has its reason. If you think a rule does not apply, it applies.
    repository; its history was merged in and is all still there. Because
    commits now reach GitHub, the confidentiality rules in section 2 apply to
    every commit: kit files and values never go in (the `.gitignore` files
-   exclude `USER-DATA/` (all but the READMEs, the example AI-program list and `USER-DATA/ProcessDesignKit/freepdk45/`), `VM-PDK-export*/`, `kit_manual/` and
+   exclude `USER-DATA/` (all but the READMEs, the example AI-program list and the open kits in `USER-DATA/ProcessDesignKit/`), `VM-PDK-export*/`, `kit_manual/` and
    `via_export/`).
 9. **Write the goal down before you start.** Before any piece of work longer
    than a few minutes, put the goal, the reason and the plan at the top of
@@ -262,7 +272,7 @@ The project is the GitHub repository `CacaphonicCode/Rhythmock-public`
     git status                     # read the list: nothing from a private kit or a VM export
     git push
 
-The `.gitignore` files keep `USER-DATA/` (all but the READMEs, the example AI-program list and `USER-DATA/ProcessDesignKit/freepdk45/`), `VM-PDK-export*/`,
+The `.gitignore` files keep `USER-DATA/` (all but the READMEs, the example AI-program list and the open kits in `USER-DATA/ProcessDesignKit/`), `VM-PDK-export*/`,
 `kit_manual/` and `via_export/` out of git; never override them (`git add -f`).
 Larger or experimental work goes on a branch first and is merged into
 `master` when its tests pass.

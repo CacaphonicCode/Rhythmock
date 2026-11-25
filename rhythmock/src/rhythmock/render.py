@@ -101,6 +101,8 @@ def layer_style(pdk, name: str, metal_color: dict | None = None) -> dict:
     if metal_color is None:
         metal_color = _metal_colors(pdk)
     fn = pdk.tech.functions.get(name, "")
+    if name not in _PALETTE:                # another kit's names: look the layer up by what it does
+        name = _role(pdk, name, fn) or name
     if name in metal_color:
         return {"fill": metal_color[name], "frame": metal_color[name], "pattern": _HATCH, "transparent": True}
     if fn == "cut" or name == "contact":
@@ -113,6 +115,21 @@ def layer_style(pdk, name: str, metal_color: dict | None = None) -> dict:
     if name in _PALETTE:
         return {"fill": col, "frame": col, "pattern": _SOLID, "transparent": False}
     return {"fill": col, "frame": col, "pattern": _HOLLOW, "transparent": True}
+
+
+_ROLE_KEY = {"active": "active", "poly": "poly", "contact": "contact", "nwell": "nwell",
+             "nplus": "nimplant", "pplus": "pimplant"}
+_FN_KEY = {"diffusion": "active", "poly": "poly", "nwell": "nwell", "pwell": "pwell",
+           "nplus": "nimplant", "pplus": "pimplant"}
+
+
+def _role(pdk, name: str, fn: str) -> str | None:
+    """The palette key of a layer by its role in pdk.toml [lvs.devices], else by its function."""
+    dev = (pdk.lvs_cfg or {}).get("devices") or {}
+    for role, key in _ROLE_KEY.items():
+        if dev.get(role) == name:
+            return key
+    return _FN_KEY.get(fn)
 
 
 def _metal_colors(pdk) -> dict:

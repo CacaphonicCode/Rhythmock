@@ -147,8 +147,8 @@ snapshot, `workspace new X --from Y` from another workspace's current state.
 
 *User data* (`userdata.py`): `Rhythmock/USER-DATA/` holds `workspaces/`,
 `ProcessDesignKit/`, `agents/assistants.toml` and `kit_records/`; git ignores it
-except the READMEs, `agents/assistants.example.toml` and
-`ProcessDesignKit/freepdk45/`. `RHYTHMOCK_USER_DATA` moves it (tests use a
+except the READMEs, `agents/assistants.example.toml` and the
+open-source kits in `ProcessDesignKit/` (`freepdk45/`, `gf180mcu/`). `RHYTHMOCK_USER_DATA` moves it (tests use a
 temporary one). Without `-w`/`--workspace`, commands use the named workspace
 `default`, made the first time a command works on it.
 

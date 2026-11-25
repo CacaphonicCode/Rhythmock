@@ -111,8 +111,11 @@ def run_lvs(layout: Layout, sch: Schematic) -> dict:
     linst = {o["name"]: o for o in layout.instances()}
 
     missing = sorted(set(sch.instances) - set(linst))
-    extra = sorted(n for n in set(linst) - set(sch.instances) if pdk.signal_pins(linst[n]["master"]))
-    physical_only = sorted(n for n in set(linst) - set(sch.instances) if not pdk.signal_pins(linst[n]["master"]))
+    extra = sorted(n for n in set(linst) - set(sch.instances) if not linst[n].get("pcell")
+                   and pdk.signal_pins(linst[n]["master"]))
+    pcell_insts = {n for n, o in linst.items() if o.get("pcell")}     # devices: compared at transistor level only
+    physical_only = sorted(n for n in set(linst) - set(sch.instances) - pcell_insts
+                           if not pdk.signal_pins(linst[n]["master"]))
     mismatch = sorted(n for n in set(linst) & set(sch.instances) if linst[n]["master"] != sch.instances[n]["master"])
     if missing:
         errors.append({"type": "missing_instances", "instances": missing})
@@ -224,6 +227,8 @@ def run_lvs(layout: Layout, sch: Schematic) -> dict:
     anon_all: dict[str, kdb.Region] = defaultdict(kdb.Region)
     boxes = []
     for o in layout.instances():
+        if o.get("pcell"):          # not a black box: its terminals are wired directly, LVS of transistors follows them
+            continue
         tr = layout.trans(o)
         islands = _anon_islands(layout, o["master"])
         if islands:
@@ -251,7 +256,13 @@ def run_lvs(layout: Layout, sch: Schematic) -> dict:
     # a cell is only a black box while nothing drawn changes the devices in it
     from . import celldevices
     from . import pcells
-    errors = celldevices.changes(layout) + pcells.lvs_errors(layout, sch) + errors
+    changed = [e for e in celldevices.changes(layout)            # poly wired to a parametric cell's gate is wiring
+               if not (e["kind"] == "joined" and e.get("instance") in pcell_insts)]
+    errors = changed + pcells.lvs_errors(layout, sch) + errors
+    if sch.devices:
+        errors.insert(0, {"type": "devices_not_compared", "devices": sorted(sch.devices)[:50], "n": len(sch.devices),
+                          "detail": "cell-level LVS compares library cells only; transistors (parametric cells and "
+                                    "drawn ones) are compared by transistor-level LVS: run_lvs level=transistor"})
 
     summary: dict[str, int] = defaultdict(int)
     for e in errors:

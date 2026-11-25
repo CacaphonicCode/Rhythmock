@@ -1,0 +1,107 @@
+# Settings of the GF180MCU kit for rhythmock: only what cannot be found by
+# looking at the files (rhythmock/docs/PDK_GUIDE.md describes every key).
+# The kit's files are unmodified copies (rhythmock/THIRD_PARTY.md says from where);
+# technology/gf180mcu.tf and this file are rhythmock's own.
+name = "GF180MCU (180 nm, 3.3 V devices, 5 metal layers)"
+
+[tech]
+dbu = 0.001
+mfg_grid = 0.005             # the deck's off-grid rule checks 0.005 um
+drc_groups = ["foundry"]
+
+[stdcell]
+power_net  = "VDD"
+ground_net = "VSS"
+
+[routing]
+layers = ["Metal2", "Metal3", "Metal4"]
+pin_layer = "Metal1"
+
+[lvs.devices]
+active  = "COMP"
+poly    = "Poly2"
+contact = "Contact"
+nplus   = "Nplus"
+pplus   = "Pplus"
+nwell   = "Nwell"
+nmos    = "nmos_3p3"          # transistors outside Dualgate (the kit's LVS deck: ngate_3p3v)
+pmos    = "pmos_3p3"
+bulk    = "assume_supply"
+
+# The kit's LVS deck (design_rules/gf180mcu.lvs): 5 V gates are under Dualgate
+# and V5_XTOR, 6 V gates under Dualgate only. The first match wins.
+[[lvs.devices.mos]]
+type = "nmos"
+model = "nmos_5p0"
+on = "Dualgate & V5_XTOR"
+[[lvs.devices.mos]]
+type = "pmos"
+model = "pmos_5p0"
+on = "Dualgate & V5_XTOR"
+[[lvs.devices.mos]]
+type = "nmos"
+model = "nmos_6p0"
+on = "Dualgate"
+[[lvs.devices.mos]]
+type = "pmos"
+model = "pmos_6p0"
+on = "Dualgate"
+
+[spice]
+simulator   = "ngspice"
+vdd         = 3.3
+temperature = 25
+models      = ["device_models/design.ngspice"]                    # statistics switches of the kit
+model_libs  = [["device_models/sm141064.ngspice", "typical"]]     # typical corner
+timeout_s   = 120
+
+# The kit's own DRC deck, with the settings of its runner's option C
+# (run_drc.py --gf180mcu=C). It is the full sign-off-style deck of the kit,
+# written for KLayout.
+[[drc.decks]]
+name       = "GF180MCU"
+file       = "design_rules/gf180mcu.drc"
+engine     = "klayout"
+input_var  = "input"
+report_var = "report"
+counts     = true
+timeout_s  = 900
+[drc.decks.variables]
+metal_top   = "9K"
+mim_option  = "B"
+metal_level = "5LM"
+feol        = "true"
+beol        = "true"
+offgrid     = "true"
+conn_drc    = "false"
+run_mode    = "flat"
+thr         = "2"
+
+# The kit's parametric cells (parametric_cells/cells, a KLayout library "gf180mcu").
+[pcells]
+modules = ["cells"]
+timeout_s = 120
+env = { GF_PDK_OPTION = "C" }   # the resistor and capacitor cells read the metal stack from it
+import_names = ["nmos*", "pmos*"]
+
+[pcells.cells.nmos]
+device = "mos"
+model = { param = "volt", "3.3V" = "nmos_3p3", "5V" = "nmos_5p0", "6V" = "nmos_6p0" }
+w = "w"
+l = "l"
+nf = "nf"
+w_is = "finger"
+[pcells.cells.nmos.allowed]
+deepnwell = [false]          # deep-n-well transistors are other models (nmos_*_dw), not set up here
+pcmpgr = [false]
+
+[pcells.cells.pmos]
+device = "mos"
+model = { param = "volt", "3.3V" = "pmos_3p3", "5V" = "pmos_5p0", "6V" = "pmos_6p0" }
+w = "w"
+l = "l"
+nf = "nf"
+w_is = "finger"
+[pcells.cells.pmos.allowed]
+deepnwell = [false]
+pcmpgr = [false]

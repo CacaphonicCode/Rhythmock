@@ -160,7 +160,7 @@ find $PDK -maxdepth 2 \( -iname 'README*' -o -iname '*release*note*' -o -iname '
 ## Putting it together
 
 Make the kit's folder with `rhythmock pdk new mykit` (in
-`USER-DATA/ProcessDesignKit/`, which git ignores except `freepdk45/`), put each
+`USER-DATA/ProcessDesignKit/`, which git ignores except the open-source kits), put each
 file in its labeled folder (that is all: they are read from there), fill in the
 settings in its `pdk.toml`, then:
 

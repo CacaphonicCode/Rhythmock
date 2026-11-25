@@ -484,7 +484,10 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
 
     missing_labels = [p for p in list(sch.ports) + sorted(sch.supply_nets())
                       if circ.net_by_name(Schematic._sp(p).upper()) is None]
-    errors = list(log.msgs)
+    used = set(stats(circ)) | set(stats(rc))
+    # a device type the kit knows but neither side has is not a difference (the comparer names it all the same)
+    errors = [m for m in log.msgs if not (m["type"] == "device_class_mismatch"
+                                          and (m["layout"] or m["schematic"]) not in used)]
     from . import celldevices
     changed = celldevices.changes(layout, joined=False)
     # a schematic saved before sizes were checked, or edited by hand

@@ -12,6 +12,7 @@ pdk.toml:
     modules      = ["cells"]     # Python modules in parametric_cells/ (default: all of them)
     python       = ""            # another Python with packages the cells need (default: rhythmock's)
     timeout_s    = 60
+    env          = { OPTION = "C" }   # environment variables the kit's program reads (added to rhythmock's)
     only         = false         # true: transistors may come from the kit's cells only
     import_names = ["nmos_*"]    # cells of imported layouts that are the kit's devices, kept whole
 
@@ -36,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import queue
 import subprocess
 import sys
@@ -55,8 +57,9 @@ class PcellError(Exception):
 class _Worker:
     """The running kit program; restarted when it dies or hangs."""
 
-    def __init__(self, folder: Path, modules: list[str], python: str, timeout: float):
+    def __init__(self, folder: Path, modules: list[str], python: str, timeout: float, env: dict | None = None):
         self.args = [python or sys.executable, "-I", str(WORKER), str(folder), *modules]
+        self.env = {**os.environ, **{str(k): str(v) for k, v in (env or {}).items()}} if env else None
         self.timeout = timeout
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
@@ -66,7 +69,7 @@ class _Worker:
     def _start(self):
         try:
             self.proc = subprocess.Popen(self.args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, text=True, encoding="utf-8")
+                                         stderr=subprocess.PIPE, text=True, encoding="utf-8", env=self.env)
         except OSError as e:
             raise PcellError(f"the kit's parametric-cell program could not be started: {e}") from None
         self.answers: queue.Queue = queue.Queue()
@@ -143,7 +146,7 @@ class Pcells:
         self.cfg = pdk.cfg.get("pcells") or {}
         self.folder = pdk.dir / "parametric_cells"
         self.worker = _Worker(self.folder, list(self.cfg.get("modules") or []), str(self.cfg.get("python") or ""),
-                              float(self.cfg.get("timeout_s", 60)))
+                              float(self.cfg.get("timeout_s", 60)), dict(self.cfg.get("env") or {}))
         self._variants: dict[str, dict] = {}
         self._lock = threading.RLock()
 
@@ -217,6 +220,8 @@ class Pcells:
                 else:
                     v = round(float(v), 9)              # 0.6000000000000001 in a file is 0.6
             elif kind == "boolean":
+                if v in (0, 1) and not isinstance(v, float):       # kits often declare default=0 (KLayout accepts it)
+                    v = bool(v)
                 if not isinstance(v, bool):
                     raise PcellError(f"parameter '{k}' of {cell} must be true or false, got {v!r}")
             elif kind in ("layer", "other"):

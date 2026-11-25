@@ -36,11 +36,11 @@ Who can do an item:
 5. A rule is either checked or listed under `unsupported_rules`. Never ignore
    one silently.
 6. **Private kit:** it lives in its own folder in `USER-DATA/ProcessDesignKit/`
-   (git ignores every folder there but `freepdk45/`). Nothing from it
+   (git ignores every folder there but the open-source kits). Nothing from it
    goes into git, tests, documents, commit messages or off the machine: no
    file, no value, no layer or cell name. Tests use `tests/data/minipdk`
    (invented numbers) and FreePDK45. Rule decks in Calibre/PVS/Assura
-   languages are not parsed. Files under `USER-DATA/ProcessDesignKit/freepdk45/` stay unmodified.
+   languages are not parsed. Files of the open kits stay unmodified.
 
 ---
 
@@ -332,8 +332,11 @@ routes with 0 failed nets, DRC clean, LVS match, and all tests still pass.
 
 `[[lvs.devices.mos]]` (docs/PDK_GUIDE.md).
 
-### B11. Parametric cells of a real kit — ANY (needs the owner's go-ahead)
+### B11. Parametric cells of a real kit — DONE (v0.29.0, GF180MCU; see HANDOFF.md)
 
+**Done (v0.29.0).** The owner agreed (2026-11-25); GF180MCU is in the repository with its
+own cells, models and deck, and an inverter of its cells passes all checks (`tests/test_gf180mcu.py`).
+What follows is the state before that.
 **State.** Parametric cells work and are tested on an invented kit
 (`tests/data/pcellkit`). Model loading and size selection were checked on two
 freely available kits (HANDOFF.md, v0.28.0). **No real kit's parametric-cell

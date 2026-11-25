@@ -124,6 +124,11 @@ entry says so and only the tech-file rules decide.
   compared net by net; it reports opens, shorts, missing or extra instances,
   wrong masters, missing port labels and routing that touches a cell's
   internal (non-pin) metal.
+* Cell level cannot compare transistors (parametric cells or drawn ones):
+  a design that has them gets `devices_not_compared` and no match there;
+  transistor level compares them (and `design_status` uses it for such
+  designs). A parametric cell is not a black box at cell level: its terminals
+  are wired directly (poly to a kit's bare gate is wiring, not a change).
 * Both levels report `cell_device_changed` when something drawn changes a
   device inside a placed cell (its gate, diffusion, doping or contacts), or
   when the devices of two placed cells overlap; cell level also when poly is

@@ -4,7 +4,8 @@ __pycache__/
 
 # USER-DATA/: everything that is yours (workspaces, kits, your AI-program list,
 # the real kit's records) and never goes into git. Only these are committed:
-# the READMEs, the example AI-program list, and the free FreePDK45 kit.
+# the READMEs, the example AI-program list, and the open-source kits listed
+# one by one below (each with its licence in reference/licenses/).
 # Every other kit folder in USER-DATA/ProcessDesignKit/ is ignored, so a
 # confidential kit put there never reaches the repository.
 /USER-DATA/*
@@ -16,6 +17,7 @@ __pycache__/
 /USER-DATA/ProcessDesignKit/*
 !/USER-DATA/ProcessDesignKit/README.md
 !/USER-DATA/ProcessDesignKit/freepdk45/
+!/USER-DATA/ProcessDesignKit/gf180mcu/
 
 # Places used before v0.20.0, still ignored in case an older checkout has them.
 /ProcessDesignKit/

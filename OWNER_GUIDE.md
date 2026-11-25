@@ -383,8 +383,9 @@ that only does the wiring of a design that is already placed.
 **How do I choose which kit a piece of work uses?** A kit (the "process design
 kit": the rules, layers and ready-made cells of one chip factory's process) is
 one folder in `USER-DATA/ProcessDesignKit/`. `freepdk45` is the free practice kit that
-comes with the project; the real kit goes in a folder of its own there, which
-git never uploads (it ignores every folder there except `freepdk45`). See the
+comes with the project (`gf180mcu` is a second free one); the real kit goes in a
+folder of its own there, which git never uploads (it ignores every folder there
+except the free kits). See the
 kits with `pixi run rhythmock pdk list`, and pick one when you make a
 workspace: `pixi run rhythmock workspace new MyWork --pdk mykit`. The
 workspace remembers it, so every later command, the web page and the AI all
