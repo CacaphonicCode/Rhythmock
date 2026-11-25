@@ -183,3 +183,65 @@ def test_simulation_says_when_a_device_is_outside_the_models_range(kit, tmp_path
 def test_agents_are_told_the_limits(S):
     d = S.pdk_info()["devices"]["limits"]
     assert d["NMOS_VTL"]["w_min"] == 0.09 and "source" in d["PMOS_VTL"]
+
+
+WRAPPED = """* as real kits write them: the bins outside, a subcircuit of the same name around them
+.LIB typical
+ .lib 'top.lib' core
+.ENDL
+.lib core
+.model nw.0 nmos level=54
++lmin = 5e-008
++lmax = 1e-007 wmin=9e-8 wmax=1e-6
+.model nw.1 nmos level=54 lmin=1e-7 lmax=1e-6 wmin=9e-8 wmax=1e-6
+.subckt nw d g s b w=10u l=0.28u nf=1 as=0 ad=0
+m0 d g s b nw w='w' l='l' nf=nf as=as ad=ad
+.ends
+.subckt nw_sab d g s b w=10u l=0.28u
+xr1 d d1 b rr
+m0 d1 g s b nw w='w' l='l'
+.ends
+.endl
+"""
+
+
+def test_bins_outside_the_subcircuit_that_uses_them(kit):
+    p = kit()
+    (p.dir / "top.lib").write_text(WRAPPED)
+    toml = p.dir / "pdk.toml"
+    toml.write_text(toml.read_text().replace("[spice]", '[spice]\nmodels = ["device_models/NMOS_VTL.inc"]\n'
+                                             'model_libs = [["top.lib", "typical"]]'))
+    m = scan_models(Pdk(p.dir))
+    assert m["NW"]["kind"] == "subckt" and len(m["NW"]["bins"]) == 2 and m["NW"]["params"] >= {"w", "l", "nf", "as"}
+    assert m["NW_SAB"]["kind"] == "subckt" and len(m["NW_SAB"]["bins"]) == 2        # its transistor's ranges are its own
+    lim = limits(Pdk(p.dir), "nw_sab")
+    assert (lim["l_min"], lim["l_max"], lim["w_max"]) == (0.05, 1.0, 1.0)
+
+
+BODY_PARAMS = """.subckt nb d g s b
++
+.param l = 1 w = 1 ad = 0 as = 0 nf = 1.0
+mnb d g s b nb__model l = {l} w = {w} ad = {ad} as = {as}
+.model nb__model.0 nmos level=54 lmin=45n lmax=1u wmin=90n wmax=10u vth0=0.4
+.ends
+.subckt nosize d g s b
+m1 d g s b nb__model l=1u w=1u
+.ends
+"""
+
+
+def test_parameters_declared_inside_the_subcircuit_reach_the_simulator(kit, tmp_path):
+    """Some kits declare a subcircuit's parameters in its body. They were not seen, W and L were left out
+    of the netlist without a word, and every size simulated as the default one (found with a real kit)."""
+    p = kit(models={"body.inc": BODY_PARAMS})
+    assert scan_models(p)["NB"]["params"] >= {"l", "w", "ad", "as", "nf"}
+    S = Session(p, tmp_path / "ws2")
+
+    def line(model, w):
+        S.schematic_new("t")
+        S.schematic_edit("t", "add_port", port="a", direction="input")
+        add(S, w, 0.05, model)
+        return next(x for x in Path(S.spice_netlist("t")["path"]).read_text().splitlines() if model in x)
+    assert "w=0.3" in line("nb", 0.3).lower() and "l=0.05" in line("nb", 0.3).lower()
+    with pytest.raises(ApiError, match="nosize.*takes no W or L"):       # never left out without a word
+        line("nosize", 0.3)

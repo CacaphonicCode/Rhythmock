@@ -183,6 +183,11 @@ transistor, instead of placing ready-made cells. Freer and harder.
 (nothing may be drawn there) or untouchable (what is there may not change).
 This is how obstacles for the AI are made.
 
+**Parametric cell.** A device that the kit draws itself from a few numbers
+(width, length, fingers). You choose the numbers, never the shapes, because
+the kit's simulation model was measured on exactly those shapes. "Flatten"
+turns one into ordinary shapes; only you can do that, not an agent.
+
 **Changed cell device.** A transistor inside a ready-made cell that is no
 longer as the kit made it, because something was drawn over it. The cell's
 published behaviour is then no longer true, so rhythmock refuses such drawing,

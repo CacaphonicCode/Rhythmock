@@ -169,6 +169,10 @@ def _as_subckt(params: dict, info: dict, size_unit: str) -> dict:
     for k, v in params.items():
         if k.lower() in info["params"]:
             out[k.lower()] = v.rstrip("UP") if size_unit == "um" else v
+    lost = [k for k in ("w", "l") if k in {x.lower() for x in params} and k not in out]
+    if lost:            # without them every size would simulate as the subcircuit's default one
+        raise SpiceError(f"the model {info['name']} is a subcircuit that takes no W or L ({', '.join(lost)} missing), "
+                         "so this transistor's size cannot be given to the simulator")
     return out
 
 

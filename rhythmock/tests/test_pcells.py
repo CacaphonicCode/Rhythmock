@@ -532,3 +532,23 @@ def test_the_web_ui_places_and_edits_them_by_parameter(S, kit, tmp_path, monkeyp
             browser.close()
     finally:
         httpd.shutdown()
+
+
+def test_doctor_makes_every_parametric_cell(changed):
+    from rhythmock.doctor import check
+    f = [x for x in check(KIT)["findings"] if x["area"] == "pcells"]
+    assert [x["level"] for x in f] == ["OK"] and "2 of 2" in f[0]["what"]
+    k = changed(("[pcells.cells.pfet]\ndevice = \"mos\"", "[pcells.cells.pfet]"))
+    assert any("does not say what device" in x["what"] for x in check(k.dir)["findings"])
+
+
+def test_width_of_all_fingers(changed, tmp_path):
+    """Where a kit's w means all fingers together, one finger is w / nf."""
+    f = "parametric_cells/invented_cells/__init__.py"
+    changed(("w, l, nf = self.w, self.l, int(self.nf)", "w, l, nf = self.w / int(self.nf), self.l, int(self.nf)"), file=f)
+    k = changed(('nf = "nf"\n[pcells.cells.pfet]', 'nf = "nf"\nw_is = "total"\n[pcells.cells.pfet]'))
+    S = Session(k, tmp_path / "ws")
+    S.schematic_new("t")
+    S.schematic_edit("t", "add_pcell", "M1", "nfet", {"d": "y", "g": "a", "s": "VSS", "b": "VSS"}, params={"w": 1.2, "nf": 3})
+    d = S.sch("t").devices["M1"]
+    assert (d["w"], d["nf"]) == (0.4, 3)

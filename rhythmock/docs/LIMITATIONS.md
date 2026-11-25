@@ -138,6 +138,16 @@ entry says so and only the tech-file rules decide.
   `pdk.toml [devices.<model>]`, else of the model files (`lmin`... of every
   `.model` card; expressions are not evaluated), else of the kit's minWidth
   rules. Model names of resistors, capacitors and diodes are not checked.
+* Parametric cells: LVS compares the placed cell's parameters with the
+  schematic's and, separately, the transistors extracted from its shapes. Only
+  transistors can be schematic devices; resistor, capacitor, diode and bipolar
+  cells can be placed, and LVS says they are not compared (`device = "none"` in
+  pdk.toml for cells without a device). `auto_place` and `auto_route` do not
+  handle parametric cells. GDS from other tools carries no parameters: such
+  cells become drawn shapes, and the import says so. The SKILL export of
+  parametric cells has never been loaded into Virtuoso, and parameter names of a
+  kit's Virtuoso cells may differ from those of its KLayout cells. Cells
+  written for Virtuoso (SKILL) cannot run in rhythmock.
 * `level="transistor"`: MOS devices always; resistors, diodes and capacitors
   when `[[lvs.devices.resistor]]`, `[[lvs.devices.diode]]` or
   `[[lvs.devices.capacitor]]` describe how to recognise them (region
@@ -149,8 +159,7 @@ entry says so and only the tech-file rules decide.
   (n/p by implant and n-well, as configured in `[lvs.devices]`), a netlist is
   extracted over contact and the metal stack, and it is compared with the
   schematic expanded to transistors (W and L included). Hand-drawn
-  transistors are covered. Limits: one model name per polarity, MOS devices
-  only (no resistors, capacitors, diodes), and with `bulk = "assume_supply"`
+  transistors are covered. Limits: with `bulk = "assume_supply"`
   the well/substrate terminals are assumed tied to the rails, because the
   Nangate cells contain no well taps.
 
