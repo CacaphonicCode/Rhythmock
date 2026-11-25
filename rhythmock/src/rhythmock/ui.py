@@ -63,7 +63,7 @@ def _state(S: Session, design: str) -> dict:
     if S.has_schematic(design):
         s = S.sch(design)
         out["schematic"] = s.summary()
-        out["unplaced"] = sorted(set(s.instances) - {o["name"] for o in l.instances()})
+        out["unplaced"] = sorted((set(s.instances) | set(s.pcells())) - {o["name"] for o in l.instances()})
         out["lvs"] = S.lvs_summary(design, n_errors=60)
     out["done"] = bool(out["drc"]["clean"] and out["lvs"] and out["lvs"]["match"])
     return out
@@ -582,6 +582,16 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row"><select id="ckind"><option>keepout</option><option>locked</option></select><button onclick="addCons()">Add region constraint</button>
   <button onclick="listSel()">List objects in selection</button></div>
  <div id="objs"></div>
+ <div id="pcbox" style="display:none">
+ <h3>Parametric cells</h3>
+ <div class="muted">Devices that the kit draws itself from these parameters. They are placed, not drawn: afterwards only the parameters can be changed (click the placed cell), never the shapes.</div>
+ <div class="row"><select id="pccell" onchange="pcPick()"></select> <span id="pcdev" class="muted"></span></div>
+ <div id="pcform" class="row"></div>
+ <div class="row"><label>name <input id="pcname" size="6" placeholder="M1"></label> nets
+  <label>D <input id="pcd" size="5"></label><label>G <input id="pcg" size="5"></label><label>S <input id="pcs" size="5"></label><label>B <input id="pcb" size="5"></label></div>
+ <div class="row"><button id="bpcadd" class="primary" onclick="pcAdd()">Add to schematic and place</button><button id="bpcplace" onclick="pcPlace()" title="without a schematic device">Place only</button>
+  <span class="muted">at the lower-left corner of the region, else at 0, 0</span></div>
+ </div>
  <h3>Keep-out and locked areas</h3>
  <div class="muted">Draw them with the Keep-out and Locked tools above the picture. An agent cannot remove the ones you make.</div>
  <div id="cons"></div>
@@ -934,11 +944,14 @@ function objPanel(){const o=selObj,f=[];
   if(o.layer!=null)f.push(`<label>layer <select data-f="layer">${st.layers.map(l=>`<option${l==o.layer?' selected':''}>${l}</option>`).join('')}</select></label>`);
   if(o.type=='inst')f.push(`<label>orient <select data-f="orient">${st.orients.map(x=>`<option${x==(o.orient||'R0')?' selected':''}>${x}</option>`).join('')}</select></label>`);
   if(o.type!='inst')f.push(inp('net',o.net,8));
-  const what=o.type=='inst'?`${esc(o.name)} (${esc(o.master)})`:esc(o.viadef||o.layer||'');
+  const pc=o.pcell&&PCS[o.pcell.cell],inSch=o.pcell&&st.schematic&&(st.schematic.parametric_cells||{})[o.name];
+  const pcf=o.pcell?`<div class="muted">Parametric cell: the kit draws it from these parameters; its shapes cannot be edited.${inSch?' Changing them changes the schematic device '+esc(o.name)+' too.':''}</div><div class="row" id="pcsel">${pc?pcFields(pc,o.pcell.params):'loading parameters...'}</div>`:'';
+  if(o.pcell&&!pc)pcLoad(o.pcell.cell).then(()=>{if(selObj===o)objPanel()});
+  const what=o.type=='inst'?`${esc(o.name)} (${esc(o.pcell?o.pcell.cell:o.master)})`:esc(o.viadef||o.layer||'');
   const g=st.grid;
   $('objpanel').innerHTML=`<div><b>${o.id}</b> ${o.type} ${what} <span class="muted">[${o.bbox_abs.join(', ')}]${o.by?' &middot; drawn by '+esc(o.by):''}</span></div>
-   <div class="row">${f.join(' ')}</div>
-   <div class="row"><button id="bapply" onclick="applyObj()">Apply</button><button id="bdel" onclick="delObj()">Delete</button><button onclick="selObj=null;showObj()">Deselect</button></div>
+   <div class="row">${f.join(' ')}</div>${pcf}
+   <div class="row"><button id="bapply" onclick="applyObj()">Apply</button><button id="bdel" onclick="delObj()">Delete</button>${o.type=='inst'?'<button id="bflat" onclick="flattenObj()" title="turn it into drawn shapes (owner only)">Flatten</button>':''}<button onclick="selObj=null;showObj()">Deselect</button></div>
    <div class="muted">Drag it to move${o.type=='rect'?', drag a corner to resize':''}. Arrow keys move it by ${g} um (with Shift ${+(g*10).toFixed(6)} um); Delete removes it; Esc deselects.</div>
    <div id="objhint" class="muted"></div>`}
 async function objModify(ch){const id=selObj.id;const r=await call('layout_modify',{id,changes:ch});if(r)await reselect(id,r.bbox);else showObj()}
@@ -946,8 +959,38 @@ async function applyObj(){const o=selObj,ch={},v=k=>{const el=$('objpanel').quer
   if(o.type=='rect'){const b=['x1','y1','x2','y2'].map(k=>+v(k));if(b.some(isNaN)){say('the corners must be numbers');return}if(b.join()!=o.bbox.join())ch.bbox=b}
   for(const k of ['x','y','width'])if(v(k)!=null&&+v(k)!==o[k])ch[k]=+v(k);
   for(const k of ['text','layer','orient','net'])if(v(k)!=null&&v(k)!==String(o[k]==null?(k=='orient'?'R0':''):o[k]))ch[k]=v(k);
+  if(o.pcell&&PCS[o.pcell.cell]){const p=pcValues($('pcsel'),PCS[o.pcell.cell]),d={};for(const k in p)if(p[k]!==o.pcell.params[k])d[k]=p[k];
+    if(Object.keys(d).length){if(st.schematic&&(st.schematic.parametric_cells||{})[o.name]&&!await call('schematic_edit',{op:'set_params',instance:o.name,params:d}))return;ch.params=d}}
   if(!Object.keys(ch).length){say('nothing changed');return}
   await objModify(ch)}
+async function flattenObj(){const o=selObj;if(!confirm(`Turn ${o.name} into drawn shapes?\n\nThey can be edited then, but it is no longer the kit's cell: its simulation model was not measured on what it becomes. (Undo brings the cell back.)`))return;
+  const r=await call('layout_flatten',{ids:[o.id]});if(r){selObj=null;showObj();say(`${o.name} is drawn shapes now (Undo brings the cell back)`,1)}}
+// parametric cells: what the kit has, a form for the parameters of one
+const PCS={};let pcLoaded=false;
+async function ask(method,args){const r=await fetch('/api/call',{method:'POST',body:JSON.stringify({method,args})});const j=await r.json();if(j.error)throw new Error(j.error);return j.result}
+async function pcLoad(c){if(!PCS[c])PCS[c]=await ask('pdk_pcells',{cell:c});return PCS[c]}
+async function pcInit(){if(pcLoaded)return;pcLoaded=true;try{const r=await ask('pdk_pcells',{}),n=Object.keys(r.cells);if(!n.length)return;
+  $('pccell').innerHTML=n.map(x=>`<option>${esc(x)}</option>`).join('');$('pcbox').style.display='';await pcPick()}
+  catch(e){$('pcbox').style.display='';$('pcform').innerHTML='<span class="pill bad">error</span> '+esc(e.message)}}
+async function pcPick(){try{const d=await pcLoad($('pccell').value);$('pcform').innerHTML=pcFields(d,{});
+  $('pcdev').textContent=d.device&&d.device.device=='mos'?'a transistor':d.note||'';$('bpcadd').disabled=!(d.device&&d.device.device=='mos')}catch(e){say(e.message)}}
+function pcFields(d,vals){return d.params.filter(p=>!p.readonly&&!['layer','other','none'].includes(p.type)).map(p=>{const v=vals[p.name]!==undefined?vals[p.name]:p.default,a=p.allowed;
+  const tip=esc(p.description||p.name)+(a?(Array.isArray(a)?': '+a.join(', '):`: ${a.min??''} to ${a.max??''}`):'');
+  let el;if(p.type=='boolean')el=`<input type="checkbox" data-p="${esc(p.name)}"${v?' checked':''}>`;
+  else if(p.choices&&p.choices.length)el=`<select data-p="${esc(p.name)}">${p.choices.map((c,i)=>`<option value="${i}"${c.value===v?' selected':''}>${esc(c.text||c.value)}</option>`).join('')}</select>`;
+  else el=`<input data-p="${esc(p.name)}" size="6" value="${esc(v==null?'':v)}">`;
+  return `<label title="${tip}">${esc(p.name)} ${el}${p.unit?` <span class="muted">${esc(p.unit)}</span>`:''}</label>`}).join(' ')}
+function pcValues(box,d){const out={};for(const p of d.params){const el=box.querySelector(`[data-p="${CSS.escape(p.name)}"]`);if(!el)continue;
+  if(p.type=='boolean')out[p.name]=el.checked;else if(p.choices&&p.choices.length){if(el.value!=='')out[p.name]=p.choices[+el.value].value}
+  else if(el.value.trim()!=='')out[p.name]=p.type=='number'||p.type=='integer'?+el.value:el.value.trim()}return out}
+async function pcWhere(params){const n=$('pcname').value.trim();if(!n){say('Give the device a name, like M1.');return null}
+  const r=await call('layout_place',{instance:n,x:sel?sel[0]:0,y:sel?sel[1]:0,...(params?{master:$('pccell').value,params}:{})});
+  if(r)await reselect(r.id,r.bbox);return r}
+async function pcPlace(){await pcWhere(pcValues($('pcform'),await pcLoad($('pccell').value)))}
+async function pcAdd(){const n=$('pcname').value.trim(),c={d:$('pcd').value.trim(),g:$('pcg').value.trim(),s:$('pcs').value.trim(),b:$('pcb').value.trim()};
+  if(!n||Object.values(c).some(x=>!x)){say('Give the device a name and the nets of D, G, S and B.');return}
+  const p=pcValues($('pcform'),await pcLoad($('pccell').value));
+  if(await call('schematic_edit',{op:'add_pcell',instance:n,master:$('pccell').value,params:p,connections:c}))await pcWhere(null)}
 async function moveSel(dx,dy){if(!selObj)return;const id=selObj.id;
   const r=await call('layout_move',{ids:[id],dx:+dx.toFixed(6),dy:+dy.toFixed(6)});if(r)await reselect(id,r.bbox[id]);else showObj()}
 async function delObj(){if(!selObj)return;const id=selObj.id;if(await call('layout_delete',{ids:[id]})){selObj=null;showObj();say(`deleted ${id} (Undo brings it back)`,1)}}
@@ -1206,7 +1249,7 @@ function plotWaves(wf,vdd){const t=wf.time_ns,sig=Object.keys(wf).filter(k=>k!='
       `<polyline fill="none" stroke="#1f77b4" stroke-width="1.5" points="${pts}"/>`});
   return svg+`<text x="${L}" y="${sig.length*(H+8)+14}">0</text><text x="${W-60}" y="${sig.length*(H+8)+14}">${T} ns</text></svg>`}
 function zoomTo(b){const m=Math.max(0.3,(b[2]-b[0]),(b[3]-b[1]));cur=[b[0]-m,b[1]-m,b[2]+m,b[3]+m];$('drc').checked=true;draw()}
-function panels(){const s=st;
+function panels(){const s=st;pcInit();
   $('schbox').innerHTML=s.schematic?`<a href="/schematic.svg?design=${encodeURIComponent(D)}" target="_blank"><img src="/schematic.svg?design=${encodeURIComponent(D)}&r=${encodeURIComponent(s.rev)}" style="max-width:100%;max-height:260px;border:1px solid #dde3ea"></a><div class="muted">${s.schematic.n_instances} cells, ${s.schematic.n_nets} nets. Click to open full size.</div>`:'<span class="muted">no schematic yet</span>';
   $('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';

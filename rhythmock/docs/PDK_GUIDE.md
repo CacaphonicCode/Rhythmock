@@ -12,6 +12,7 @@ time it loads the kit; putting a file in its folder is all it takes:
                          netlists (.cdl / .sp / .spi), timing (.lib; a "typ" one is preferred)
         device_models/   SPICE models: .inc / .mdl / .scs / .l / .pm are included; a .lib corner
                          library needs its section in [spice] model_libs
+        parametric_cells/  parametric cells: KLayout Python modules; rhythmock runs them
         reference/       manuals, licences, notes; never read
         pdk.toml         the settings that cannot be found by looking (optional)
 
@@ -70,6 +71,11 @@ Things to set for a new kit:
 * `[spice]`: simulator command, model files (`models` are `.include`d,
   `model_libs` are `.lib file section` pairs), supply voltage, temperature,
   `compat` (ngspice `ngbehavior`, e.g. `"hs"` for HSPICE-style model files).
+* `[[lvs.devices.mos]]`: the transistor types besides the default ones (thick
+  oxide, ...): `type`, `model`, `on` (the marker region its gates lie in).
+* `[spice] size_unit = "um"`: for kits whose models take sizes as bare microns
+  (they set `.option scale`). A transistor whose model is a subcircuit is
+  simulated as one; if that subcircuit takes no W or L, simulation is refused.
 * `[devices.<model>]`: the sizes a transistor model is valid for, when the
   model files do not state them (`lmin`/`lmax`/`wmin`/`wmax`) or state more
   than you want used: `w = [min, max]`, `l = [min, max]` in microns, or
@@ -84,6 +90,41 @@ Things to set for a new kit:
 Check a new kit with `rhythmock --pdk <dir> doctor` (it names what is missing and
 how to fix it; `docs/BACKLOG.md` A1), then `rhythmock --pdk <dir> info`, then run `rhythmock flow` on
 a small example and look at `unsupported_rules` in `drc_report.json`.
+
+## Parametric cells
+
+Devices the kit draws itself from a few parameters. A kit's are KLayout Python
+modules (a `pya.Library` with PCells) in `parametric_cells/`. They run in a
+process of their own, **with your rights: put only code you trust there.**
+They may be chosen and changed by parameter only, in the web UI, with the
+command line (`rhythmock tool pdk_pcells`, `schematic_edit op=add_pcell`,
+`layout_place`, `layout_modify changes={"params": {...}}`) and by agents; their
+shapes cannot be edited, drawing over them is refused, and only the owner can
+flatten one (`layout_flatten`). `pdk.toml`:
+
+    [pcells]
+    modules      = ["cells"]      # modules in parametric_cells/ (default: all)
+    python       = ""             # another Python that has packages the cells need
+    timeout_s    = 60
+    only         = false          # true: transistors may only come from parametric cells
+    import_names = ["nmos_*"]     # names in imported layouts that mean "a kit device"
+
+    [pcells.cells.nmos]           # what the cell is, for LVS and simulation
+    device = "mos"                # "none": a cell with no device (a guard ring)
+    model  = { param = "volt", "3.3V" = "nch", "5V" = "nch_5" }    # or one model name
+    w = "w"
+    l = "l"
+    nf = "nf"
+    w_is = "finger"               # or "total"
+    [pcells.cells.nmos.allowed]   # fewer choices than the cell itself allows
+    l  = [0.28, 0.5]
+    nf = { min = 1, max = 8 }
+
+A choice is refused when the parameter is not allowed, when the cell's program
+would silently correct it, when the size is outside what the model was measured
+for, or when the transistors measured in the drawn shapes are not what the
+parameters say. `rhythmock --pdk <kit> doctor` makes every cell once. Example:
+`tests/data/pcellkit` (invented).
 
 ## Where to get the files
 

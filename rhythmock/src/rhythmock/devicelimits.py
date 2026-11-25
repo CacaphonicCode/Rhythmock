@@ -78,10 +78,13 @@ def scan_models(pdk: Pdk) -> dict[str, dict]:
         return cache["_device_models"]
     out: dict[str, dict] = {}
     seen: set = set()
+    uses: dict[str, str] = {}               # subcircuit -> the model of the transistor in it
 
     def note(name, kind, rng):
-        e = out.setdefault(name.upper(), {"name": name, "kind": kind, "bins": []})
-        if rng:
+        e = out.setdefault(name.upper(), {"name": name, "kind": kind, "bins": [], "params": set(), "nodes": 0})
+        if kind == "subckt":                # a subcircuit may have the name of the model it wraps
+            e["kind"] = kind
+        if rng and rng not in e["bins"]:
             e["bins"].append(rng)
 
     def read(path: Path, section: str | None, depth: int = 0):
@@ -116,8 +119,17 @@ def scan_models(pdk: Pdk) -> dict[str, dict]:
                 if len(toks) > 1:
                     sub = toks[1]
                     note(sub, "subckt", None)
+                    text = re.sub(r"\s*=\s*", "=", s)
+                    rest = [t for t in text.split()[2:] if t.lower() != "params:"]
+                    e = out[sub.upper()]
+                    e["params"] |= {t.split("=")[0].lower() for t in rest if "=" in t}
+                    e["nodes"] = e["nodes"] or sum("=" not in t for t in rest)
             elif low.startswith(".ends"):
                 sub = None
+            elif sub is not None and low.startswith(".param"):      # some kits declare them in the body
+                out[sub.upper()]["params"] |= {k.lower() for k in re.findall(r"([A-Za-z_]\w*)\s*=", s)}
+            elif sub is not None and low[0] == "m" and len(s.split()) > 5:
+                uses.setdefault(sub.upper(), s.split()[5].upper())
             elif low.startswith(".model"):
                 card = _model_card(s)
                 if card:
@@ -136,6 +148,9 @@ def scan_models(pdk: Pdk) -> dict[str, dict]:
         read(pdk.dir / f, None)
     for entry in spice.get("model_libs", []):
         read(pdk.dir / entry[0], entry[1])
+    for name, inner in uses.items():        # a subcircuit is measured where the model in it is
+        if not out[name]["bins"] and inner in out:
+            out[name]["bins"] = list(out[inner]["bins"])
     cache["_device_models"] = out
     return out
 
@@ -153,10 +168,13 @@ def known_models(pdk: Pdk) -> dict[str, str]:
     names = [cfg[k] for k in ("nmos", "pmos") if cfg.get(k)]
     for k in ("nmos_aliases", "pmos_aliases"):
         names += cfg.get(k) or []
-    for kind in ("resistor", "diode", "capacitor"):
+    for kind in ("mos", "resistor", "diode", "capacitor"):
         for spec in cfg.get(kind) or []:
             names += [spec.get("model")] + list(spec.get("aliases") or [])
     names += list(pdk.cfg.get("devices") or {})
+    for m in ((pdk.cfg.get("pcells") or {}).get("cells") or {}).values():
+        v = m.get("model")
+        names += [x for k, x in v.items() if k != "param"] if isinstance(v, dict) else [v]
     names += [m["name"] for m in scan_models(pdk).values()]
     for sub in pdk.cdl.values():
         names += [d.model for d in sub.devices if d.kind != "X"]

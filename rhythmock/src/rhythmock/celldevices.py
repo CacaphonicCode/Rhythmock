@@ -15,7 +15,11 @@ change. Wiring over a cell is never a change: only the layer roles that make
 devices count (pdk.toml [lvs.devices]: active, poly, contact, nplus, pplus,
 nwell), so a kit without those roles cannot be checked, and says so.
 
-Kinds of change: gate | source/drain | doping | contact | joined | overlap.
+Kinds of change: gate | source/drain | doping | contact | joined | overlap, and
+hand_drawn: with pdk.toml [pcells] only = true, a transistor that is in no cell of
+the kit (its model was measured on the kit's cells, not on drawn shapes).
+"doping" includes the marker regions that tell transistor types apart
+([[lvs.devices.mos]] on).
 "joined" (poly, or a contact on poly, that connects to the cell's poly) leaves
 the devices alone but makes a connection cell-level LVS cannot follow; it is
 reported there only, because transistor-level LVS does follow it. "overlap" is
@@ -28,6 +32,7 @@ import klayout.db as kdb
 from .layout import Layout, LayoutError
 from .pdk import Pdk
 
+_T = "type:"                # prefix of the layers that tell transistor types apart
 ROLES = ("active", "poly", "contact", "nplus", "pplus", "nwell")
 
 WHAT = {
@@ -36,10 +41,23 @@ WHAT = {
     "doping": "doping (the well or implant that decides what kind of device it is)",
     "contact": "contact (a contact added on a transistor's diffusion)",
     "joined": "joined (poly or a contact connected to the cell's poly)",
+    "hand_drawn": "hand_drawn (a transistor drawn by hand; in this kit they come as parametric cells only)",
     "overlap": "overlap (the devices of two placed cells overlap)",
 }
 HINT = ("devices inside a placed cell cannot be changed: move or delete the shape, or place a cell "
         "that has the device you want. Wires on the metal layers may cross a cell")
+
+
+def _type_exprs(pdk: Pdk) -> list[tuple[str, str]]:
+    """(type, region expression) of the transistor types besides the default ones."""
+    from .lvs_devices import mos_types
+    return [(s["type"], s["on"]) for s in mos_types((pdk.lvs_cfg or {}).get("devices") or {})]
+
+
+def _type_layers(pdk: Pdk) -> set[str]:
+    import re
+    known = set(pdk.layer_names())
+    return {t for _k, e in _type_exprs(pdk) for t in re.findall(r"[^\s&|~!\-]+", e) if t in known}
 
 
 def role_layers(pdk: Pdk) -> dict[str, list[str]]:
@@ -67,6 +85,8 @@ def _by_role(pdk: Pdk, regs: dict[str, kdb.Region]) -> dict[str, kdb.Region]:
             if l in regs:
                 r.insert(regs[l])
         out[role] = r.merged()
+    for l in _type_layers(pdk):
+        out[_T + l] = regs.get(l, kdb.Region()).merged()
     return out
 
 
@@ -99,7 +119,15 @@ def _kinds(A, P, NI, PI, NW) -> dict[str, kdb.Region]:
             "ntap": (A & NI) & NW, "ptap": (A & PI) - NW}
 
 
-def _one(cell: dict[str, kdb.Region], drawn: dict[str, kdb.Region]) -> list[tuple[str, kdb.Region]]:
+def _typed(pdk, gate: kdb.Region, roles: dict[str, kdb.Region]) -> list[kdb.Region]:
+    from .lvs_devices import region_expr
+    names = {l: kdb.Region() for l in pdk.layer_names()}
+    names.update({k[len(_T):]: r for k, r in roles.items() if k.startswith(_T)})
+    names.update({k: roles[k] for k in ROLES}, gate=gate)
+    return [gate & region_expr(e, names) for _t, e in _type_exprs(pdk)]
+
+
+def _one(pdk, cell: dict[str, kdb.Region], drawn: dict[str, kdb.Region]) -> list[tuple[str, kdb.Region]]:
     """What the drawn shapes change in one placed cell: [(kind, region)]."""
     A, P = cell["active"], cell["poly"]
     if A.is_empty() and P.is_empty():
@@ -122,6 +150,10 @@ def _one(cell: dict[str, kdb.Region], drawn: dict[str, kdb.Region]) -> list[tupl
     doping = kdb.Region()
     for k in before:
         doping += before[k] ^ after[k]
+    g = A & P
+    both = {k: (cell[k] + drawn[k]).merged() for k in cell if k.startswith(_T)}
+    for x, y in zip(_typed(pdk, g, cell), _typed(pdk, g, {**cell, **both})):
+        doping += x ^ y
     add("doping", doping)
     new_contacts = Cd - cell["contact"]
     add("contact", new_contacts & A)
@@ -136,7 +168,7 @@ def _is_drawn(o: dict) -> bool:
 
 def _drawn_boxes(layout: Layout, objs: list[dict]) -> list[tuple[kdb.Box, dict[str, kdb.Region]]]:
     """The drawn objects that have shapes on a device layer, with their box."""
-    role_of = {l for ls in role_layers(layout.pdk).values() for l in ls}
+    role_of = {l for ls in role_layers(layout.pdk).values() for l in ls} | _type_layers(layout.pdk)
     out = []
     for o in objs:
         if not _is_drawn(o) or (o["type"] != "via" and o.get("layer") not in role_of):
@@ -152,7 +184,7 @@ def _near(drawn: list, box: kdb.Box) -> dict[str, kdb.Region] | None:
     hit = [r for b, r in drawn if b.touches(box)]
     if not hit:
         return None
-    return {k: sum((r[k] for r in hit), kdb.Region()).merged() for k in ROLES}
+    return {k: sum((r[k] for r in hit), kdb.Region()).merged() for k in hit[0]}
 
 
 def _inst_changes(layout: Layout, o: dict, drawn: list) -> list[tuple[str, kdb.Region]]:
@@ -161,13 +193,23 @@ def _inst_changes(layout: Layout, o: dict, drawn: list) -> list[tuple[str, kdb.R
     if box.empty():
         return []
     near = _near(drawn, box)
-    return _one(cell, near) if near else []
+    return _one(layout.pdk, cell, near) if near else []
 
 
 def _entry(layout: Layout, name: str, master: str, kind: str, region: kdb.Region) -> dict:
     b = region.bbox()
     return {"type": "cell_device_changed", "instance": name, "master": master, "change": WHAT[kind], "kind": kind,
             "bbox": [layout._u(v) for v in (b.left, b.bottom, b.right, b.top)], "hint": HINT}
+
+
+def cells_only(pdk: Pdk) -> bool:
+    return bool((pdk.cfg.get("pcells") or {}).get("only"))
+
+
+def _drawn_gates(drawn: list) -> kdb.Region:
+    a = sum((r["active"] for _b, r in drawn), kdb.Region())
+    p = sum((r["poly"] for _b, r in drawn), kdb.Region())
+    return a.merged() & p.merged()
 
 
 def _overlaps(layout: Layout) -> list[dict]:
@@ -204,6 +246,8 @@ def changes(layout: Layout, joined: bool = True) -> list[dict]:
         if drawn:
             for o in layout.instances():
                 out += [_entry(layout, o["name"], o["master"], k, r) for k, r in _inst_changes(layout, o, drawn)]
+        if cells_only(layout.pdk):
+            out += [_entry(layout, "", "", "hand_drawn", kdb.Region(p)) for p in _drawn_gates(drawn).each()]
         layout._cache[key] = out + _overlaps(layout)
     return [dict(e) for e in layout._cache[key] if joined or e["kind"] != "joined"]
 
@@ -211,7 +255,22 @@ def changes(layout: Layout, joined: bool = True) -> list[dict]:
 def guard(layout: Layout, olds: list[dict], news: list[dict]):
     """Refuse an edit (objects `olds` become `news`) that changes a device of a placed
     cell. Changes that are there already (an imported layout) do not block other edits."""
-    if not_checked(layout.pdk) or not (layout.instances() or any(n["type"] == "inst" for n in news)):
+    if not_checked(layout.pdk):
+        return
+    if cells_only(layout.pdk):
+        new = _drawn_boxes(layout, news)
+        if new:
+            gone = {o["id"] for o in olds}
+            was = _drawn_boxes(layout, list(layout.objects.values()))
+            rest = _drawn_boxes(layout, [o for o in layout.objects.values() if o["id"] not in gone])
+            added = _drawn_gates(rest + new) - _drawn_gates(was)
+            if not added.is_empty():
+                b = added.bbox()
+                raise LayoutError("edit rejected: it draws a transistor at "
+                                  f"{[layout._u(v) for v in (b.left, b.bottom, b.right, b.top)]}. In this kit transistors "
+                                  "are placed as parametric cells (pdk_pcells), never drawn: their models were measured "
+                                  "on the kit's own shapes")
+    if not (layout.instances() or any(n["type"] == "inst" for n in news)):
         return
     gone = {o["id"] for o in olds}
     kept = [o for o in layout.objects.values() if o["id"] not in gone]

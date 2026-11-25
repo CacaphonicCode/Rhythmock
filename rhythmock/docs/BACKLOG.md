@@ -328,15 +328,26 @@ the routed nets that block its cheapest path, route it, re-route those;
 **Done when** `rhythmock flow examples/alu8.v --top alu8 --utilization 0.7`
 routes with 0 failed nets, DRC clean, LVS match, and all tests still pass.
 
-### B6. Several threshold flavours per polarity — ANY
+### B6. Several threshold flavours per polarity — done (v0.28.0)
 
-**State.** One n and one p model; other names are aliases compared as the same
-device. **Steps.** Let `[lvs.devices]` take a list `[[lvs.devices.mos]]` with
-`model`, `polarity` and `marker` (a layer expression that must cover the gate,
-like the expressions of the R/D/C devices); extract one device class per
-entry in `lvs_devices.extract_devices`; keep the present keys working.
-**Done when** a test with two flavours told apart by a marker layer passes on
-`tests/data/minipdk`, and the old tests are unchanged.
+`[[lvs.devices.mos]]` (docs/PDK_GUIDE.md).
+
+### B11. Parametric cells of a real kit — ANY (needs the owner's go-ahead)
+
+**State.** Parametric cells work and are tested on an invented kit
+(`tests/data/pcellkit`). Model loading and size selection were checked on two
+freely available kits (HANDOFF.md, v0.28.0). **No real kit's parametric-cell
+program has been run:** running downloaded Python was refused by the
+permission check of the session that built this, so it waits for the owner.
+**Steps.** 1. The owner agrees to run the chosen kit's Python cells. 2. The kit in
+`USER-DATA/ProcessDesignKit/<kit>/` (ignored by git) with `parametric_cells/`, a
+technology file, `pdk.toml`. 3. `rhythmock --pdk <kit> doctor`. 4. An inverter from its
+cells: DRC with the kit's own deck, LVS, simulation; look at the picture.
+**Done when** doctor makes the transistor cells and that inverter is done and simulates.
+**Traps.** Kits' cells silently correct parameters; some need packages
+(`[pcells] python`); a kit made for KLayout has no Virtuoso `.tf`, which has to be
+written from its published rules. Later: resistor, capacitor and diode cells
+as schematic devices; automatic placement and wiring of parametric cells.
 
 ### B8. Assistants: the agent programs' own permission questions, delegation — ANY
 

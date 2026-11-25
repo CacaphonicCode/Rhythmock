@@ -248,6 +248,31 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
             out.append(_f("FAIL", "smoke", f"placing one library cell and running DRC failed: {type(e).__name__}: {e}",
                           "run `rhythmock --pdk <kit> flow examples/mux2.v --top mux2` for the full traceback"))
 
+    # ---------------------------------------------------------------- parametric cells: each one, with its defaults
+    from . import pcells
+    P = pcells.of(pdk) if smoke else None
+    if P is not None:
+        try:
+            names = sorted(P.cells())
+            made, bad = [], []
+            for n in names:
+                try:
+                    P.variant(n)
+                    made.append(n)
+                except pcells.PcellError as e:
+                    bad.append(f"{n}: {e}")
+            unknown = [n for n in names if P.mapping(n) is None]
+            out.append(_f("OK" if made else "FAIL", "pcells", f"{len(made)} of {len(names)} parametric cells can be made "
+                                                              "with their default parameters"))
+            for b in bad[:10]:
+                out.append(_f("WARN", "pcells", b, "other parameters may work; if none do, check pdk.toml [pcells.cells.*] "
+                                                   "and [lvs.devices] (layers and transistor types)"))
+            if unknown:
+                out.append(_f("WARN", "pcells", f"pdk.toml does not say what device these are: {', '.join(unknown[:20])}",
+                              'add [pcells.cells.<name>] (docs/PDK_GUIDE.md); device = "none" for cells with no device'))
+        except pcells.PcellError as e:
+            out.append(_f("FAIL", "pcells", str(e), "the kit's Python in parametric_cells/ does not run"))
+
     n_fail = sum(f["level"] == "FAIL" for f in out)
     n_warn = sum(f["level"] == "WARN" for f in out)
     nxt = ("fix the FAIL items above, then run doctor again" if n_fail else

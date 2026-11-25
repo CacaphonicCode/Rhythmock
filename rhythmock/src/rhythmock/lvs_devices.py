@@ -27,6 +27,15 @@ described there:
     model = "CMIM"
     top = "capmetal"; bottom = "metal5"; area_cap = 1.0e-15      # farads per um2
 
+Several transistor types per polarity (thick oxide, low threshold, ...): the
+`nmos` / `pmos` models are the default, the others are told apart by a region:
+
+    [[lvs.devices.mos]]
+    type  = "nmos"                 # or "pmos"
+    model = "nmos_hv"
+    on    = "thickoxide"           # gates inside this region are of this type
+    aliases = []
+
 Region expressions combine layer names and the roles nsd, psd, sd, gate,
 ngate, pgate, ntap, ptap, bulk, nwell, poly, active, contact from left to
 right with  &  (and)  |  (or)  -  (not)  ~  (keep shapes that touch)
@@ -92,6 +101,24 @@ def device_specs(cfg: dict) -> list[tuple[str, dict]]:
     return out
 
 
+def mos_types(cfg: dict) -> list[dict]:
+    """The transistor types besides the default nmos / pmos."""
+    out = []
+    for spec in cfg.get("mos", []) or []:
+        if spec.get("type") not in ("nmos", "pmos") or not spec.get("model") or not spec.get("on"):
+            raise DeviceLvsError('[[lvs.devices.mos]] needs type ("nmos" or "pmos"), model and on')
+        out.append(spec)
+    return out
+
+
+def mos_models(cfg: dict) -> dict[str, str]:
+    """model -> "nmos" | "pmos", for every transistor type."""
+    out = {cfg.get("nmos", "NMOS"): "nmos", cfg.get("pmos", "PMOS"): "pmos"}
+    for spec in mos_types(cfg):
+        out[spec["model"]] = spec["type"]
+    return out
+
+
 class _Log(kdb.GenericNetlistCompareLogger):
     def __init__(self):
         super().__init__()
@@ -145,6 +172,12 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
     # ---- resistors, diodes, capacitors described in the configuration
     roles = {**{name: kdb.Region() for name in pdk.layer_names()},      # a layer without shapes is empty, not unknown
              **regs, **D, "active": active, "sd": sd, "gate": gate}
+    flavours = []                                    # (D key of the gates, type, model)
+    for k, spec in enumerate(mos_types(cfg)):
+        base, region = ("ngate" if spec["type"] == "nmos" else "pgate"), region_expr(spec["on"], roles)
+        D[f"_mos{k}"] = D[base] & region
+        D[base] = D[base] - region
+        flavours.append((f"_mos{k}", spec["type"], spec["model"]))
     specs = device_specs(cfg)
     plans = []                                       # (kind, spec, {terminal layer role: D key})
     for k, (kind, spec) in enumerate(specs):
@@ -188,6 +221,10 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
                         {"SD": H["nsd"], "G": H["ngate"], "P": H["poly"], "W": H["bulk"]})
     l2n.extract_devices(kdb.DeviceExtractorMOS4Transistor(pmos),
                         {"SD": H["psd"], "G": H["pgate"], "P": H["poly"], "W": H["nwell"]})
+    for key, mtype, model in flavours:
+        sd_, well = ("nsd", "bulk") if mtype == "nmos" else ("psd", "nwell")
+        l2n.extract_devices(kdb.DeviceExtractorMOS4Transistor(model),
+                            {"SD": H[sd_], "G": H[key], "P": H["poly"], "W": H[well]})
     for kind, spec, keys in plans:
         if kind == "resistor":
             ex = kdb.DeviceExtractorResistor(spec["model"], float(spec.get("sheet_resistance", 1.0)))
@@ -227,10 +264,11 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
         # tap-less libraries: treat wells / substrate as tied to the supply rails
         vdd = circ.net_by_name(sp(pdk.stdcell.get("power_net", "VDD")).upper())
         vss = circ.net_by_name(sp(pdk.stdcell.get("ground_net", "VSS")).upper())
+        kinds_of = mos_models(cfg)
         for d in circ.each_device():
             cname = d.device_class().name
-            if cname in (nmos, pmos):
-                net = vss if cname == nmos else vdd
+            if cname in kinds_of:
+                net = vss if kinds_of[cname] == "nmos" else vdd
                 if net is not None:
                     d.connect_terminal("B", net)
         for kind, spec, keys in plans:               # diode sides that sit directly in substrate / well
@@ -246,6 +284,82 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
     nl.make_top_level_pins()
     nl.purge()
     return {"l2n": l2n, "flat": flat, "layers": H}, nl, nl.circuit_by_name("TOP")
+
+
+def _alone(pdk, master: str):
+    tmp = Layout(pdk, "_alone")
+    tmp.objects["I1"] = {"id": "I1", "type": "inst", "name": "m", "master": master, "x": 0.0, "y": 0.0, "orient": "R0"}
+    return extract_devices(tmp)
+
+
+def cell_devices(pdk, master: str) -> list[tuple[str, float, float]]:
+    """(model, W, L in microns) of every transistor in a cell, measured in its shapes."""
+    _holder, nl, circ = _alone(pdk, master)
+    mos = mos_models(pdk.lvs_cfg.get("devices") or {})
+    return [(d.device_class().name, d.parameter("W"), d.parameter("L"))
+            for d in (circ.each_device() if circ is not None else []) if d.device_class().name in mos]
+
+
+def cell_terminals(pdk, master: str) -> dict[str, list[tuple[str, kdb.Region]]]:
+    """Where a cell of transistors is connected: terminal -> [(layer, region)], one entry per
+    piece that is not joined inside the cell. G: every separate gate; S and D: the diffusions,
+    alternating along the fingers, starting with S at the left (then the bottom)."""
+    holder, _nl, circ = _alone(pdk, master)
+    if circ is None:
+        return {}
+    l2n, H = holder["l2n"], holder["layers"]
+    metals = [l for s in pdk.metal_stack() for l in (s[0], s[2])] or \
+        [l for l, f in pdk.tech.functions.items() if f == "metal"]
+    order = list(dict.fromkeys(metals))
+
+    def shapes(net):
+        for group in (order, ["poly"], ["nsd"], ["psd"]):
+            out = []
+            for l in group:
+                if l in H:
+                    r = l2n.shapes_of_net(net, H[l], True).merged()
+                    if not r.is_empty():
+                        out.append((l, r))
+            if out:
+                return out
+        return []
+
+    nets, links, gates = {}, {}, {}
+    for d in circ.each_device():
+        t = {x.name: d.net_for_terminal(x.name) for x in d.device_class().terminal_definitions()}
+        if "G" not in t or t.get("S") is None or t.get("D") is None:
+            continue
+        if t["G"] is not None:
+            gates[t["G"].cluster_id] = t["G"]
+        for a, b in (("S", "D"), ("D", "S")):
+            nets[t[a].cluster_id] = t[a]
+            links.setdefault(t[a].cluster_id, set()).add(t[b].cluster_id)
+    parts = {c: shapes(n) for c, n in nets.items()}
+
+    def place(c):
+        boxes = [r.bbox() for _l, r in parts[c]]
+        return min((b.left, b.bottom) for b in boxes) if boxes else (0, 0)
+    side: dict[int, str] = {}
+    for start in sorted(nets, key=place):
+        if start in side:
+            continue
+        side[start], todo = "S", [start]
+        while todo:
+            c = todo.pop()
+            for o in links[c]:
+                if o not in side:
+                    side[o] = "D" if side[c] == "S" else "S"
+                    todo.append(o)
+    out: dict[str, list] = {"G": [], "S": [], "D": []}
+    for c in sorted(gates, key=lambda c: gates[c].cluster_id):
+        out["G"] += shapes(gates[c])
+    for c in sorted(nets, key=place):
+        out[side[c]] += parts[c]
+    names = {"poly": (pdk.lvs_cfg.get("devices") or {}).get("poly"), "nsd": None, "psd": None}
+    active = (pdk.lvs_cfg.get("devices") or {}).get("active")
+    first = lambda v: v if isinstance(v, str) else (v or [None])[0]
+    return {t: [(first(names["poly"]) if l == "poly" else first(active) if l in ("nsd", "psd") else l, r)
+                for l, r in v] for t, v in out.items() if v}
 
 
 def reference_netlist(sch: Schematic, kinds: set[str]) -> tuple[kdb.Netlist, kdb.Circuit, Counter]:
@@ -319,7 +433,9 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
     kinds = {"M"} | {letter[k] for k, _ in specs}
     ref, rc, skipped = reference_netlist(sch, kinds)
     if circ is None or not any(True for _ in circ.each_device()):
-        return {"match": False, "level": "transistor", "errors": [{"type": "no_devices_extracted"}],
+        from . import pcells
+        return {"match": False, "level": "transistor",
+                "errors": pcells.lvs_errors(layout, sch) + [{"type": "no_devices_extracted"}],
                 "layout_devices": {}, "schematic_devices": {}}
     if not any(True for _ in rc.each_device()):
         return {"match": False, "level": "transistor", "errors": [{"type": "schematic_has_no_devices"}],
@@ -334,6 +450,12 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
     for key in ("nmos", "pmos"):
         mine = nl.device_class_by_name(cfg.get(key, key.upper()))
         for other in cfg.get(key + "_aliases", []):
+            oc = ref.device_class_by_name(other)
+            if mine is not None and oc is not None:
+                cmp.same_device_classes(mine, oc)
+    for spec in mos_types(cfg):
+        mine = nl.device_class_by_name(spec["model"])
+        for other in spec.get("aliases", []):
             oc = ref.device_class_by_name(other)
             if mine is not None and oc is not None:
                 cmp.same_device_classes(mine, oc)
@@ -367,7 +489,9 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
     changed = celldevices.changes(layout, joined=False)
     # a schematic saved before sizes were checked, or edited by hand
     impossible = [{"type": "schematic_device_impossible", "detail": p} for p in sch.device_problems()]
-    errors = changed + impossible + errors
+    from . import pcells
+    cells = pcells.lvs_errors(layout, sch)
+    errors = changed + impossible + cells + errors
     if not ok and cfg.get("bulk", "assume_supply") != "assume_supply":
         # bulk = "extract": the usual reason for a mismatch is a well or the substrate without a tap,
         # which the comparer only reports as nets that do not match. Say it in plain words, first.
@@ -376,6 +500,8 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
                                   f"a p+ tap: {cfg.get('active')} inside {cfg.get('pplus')} and outside {cfg.get('nwell')}"),
                 cfg.get("pmos"): (sp(pdk.stdcell.get("power_net", "VDD")).upper(), "its n-well",
                                   f"an n+ tap: {cfg.get('active')} inside {cfg.get('nplus')} and inside the same {cfg.get('nwell')}")}
+        for spec in mos_types(cfg):
+            want[spec["model"]] = want[cfg.get(spec["type"])]
         untied: Counter = Counter()
         for d in circ.each_device():
             cname = d.device_class().name
@@ -389,7 +515,7 @@ def run_device_lvs(layout: Layout, sch: Schematic, limit: int = 100) -> dict:
                               "hint": f"{where} of {n} {cname} device(s) is not connected to {supply}. With bulk = "
                                       f"\"extract\" every well and the substrate need a tap: draw {tap}, with a contact "
                                       f"and metal joined to {supply}"})
-    return {"match": bool(ok) and not changed and not impossible, "level": "transistor",
+    return {"match": bool(ok) and not changed and not impossible and not cells, "level": "transistor",
             "device_kinds_compared": sorted(kinds),
             "schematic_elements_not_compared": dict(skipped),    # kinds with no extraction rule in [lvs.devices]
             "layout_devices": stats(circ), "schematic_devices": stats(rc),

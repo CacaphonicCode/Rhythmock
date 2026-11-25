@@ -58,6 +58,13 @@ def detect_format(path: str | Path | None, text: str | None = None) -> str:
     return "verilog"
 
 
+def _wrapped(pdk: Pdk, d) -> bool:
+    from .devicelimits import scan_models
+    m = scan_models(pdk).get(d.model.upper())
+    return bool(m and m["kind"] == "subckt" and len(d.nodes) == 4
+                and {"W", "L"} <= {k.upper() for k in d.params})
+
+
 def import_spice(pdk: Pdk, path: str | Path, top: str | None = None, name: str | None = None) -> Schematic:
     subs: dict[str, Subckt] = load_cdl(path, {})
     if not subs:
@@ -109,6 +116,11 @@ def import_spice(pdk: Pdk, path: str | Path, top: str | None = None, name: str |
                     if len(child.pins) != len(d.nodes):
                         raise SchematicError(f"{dname}: subcircuit {child.name} pin count mismatch")
                     expand(child, dname + "/", {p: net(n) for p, n in zip(child.pins, d.nodes)}, depth + 1)
+                elif _wrapped(pdk, d):                  # a transistor the kit's models wrap in a subcircuit
+                    par = {k.upper(): v for k, v in d.params.items()}
+                    dd, g, s, b = (net(n) for n in d.nodes[:4])
+                    sch.add_device(dname, d.model, dd, g, s, b, spice_length_um(par["W"]),
+                                   spice_length_um(par["L"]), check=False)
                 else:
                     raise SchematicError(f"{dname}: '{d.model}' is neither a library cell nor a subcircuit in the file")
             elif d.kind in ("R", "C", "D"):

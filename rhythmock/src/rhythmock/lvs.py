@@ -250,7 +250,8 @@ def run_lvs(layout: Layout, sch: Schematic) -> dict:
 
     # a cell is only a black box while nothing drawn changes the devices in it
     from . import celldevices
-    errors = celldevices.changes(layout) + errors
+    from . import pcells
+    errors = celldevices.changes(layout) + pcells.lvs_errors(layout, sch) + errors
 
     summary: dict[str, int] = defaultdict(int)
     for e in errors:

@@ -6,7 +6,10 @@ whole cellview serialises to JSON.
 
 Object types
 ------------
-inst     {name, master, x, y, orient}
+inst     {name, master, x, y, orient}         a cell of the kit
+         {..., pcell: {cell, params, shape}}  a parametric cell: the kit's program makes its
+                                              shapes from the parameters (pcells.py); they are
+                                              not stored and only the parameters can change
 rect     {layer, purpose, bbox:[x1,y1,x2,y2], net}
 polygon  {layer, purpose, points:[[x,y],...], net}
 path     {layer, purpose, points:[[x,y],...], width, net}   (square ends extended by width/2)
@@ -35,7 +38,7 @@ ORIENTS = {
 # what can be changed on an object of each type
 _ANY = {"net", "by"}
 FIELDS = {
-    "inst": _ANY | {"name", "master", "x", "y", "orient"},
+    "inst": _ANY | {"name", "master", "x", "y", "orient", "params"},
     "rect": _ANY | {"layer", "purpose", "bbox"},
     "polygon": _ANY | {"layer", "purpose", "points"},
     "path": _ANY | {"layer", "purpose", "points", "width"},
@@ -171,6 +174,7 @@ class Layout:
         t = o.get("type")
         layers = self.pdk.layer_names()
         if t == "inst":
+            self._resolve_pcell(o)
             if not self.pdk.has_cell(o["master"]):
                 raise LayoutError(f"unknown library cell '{o['master']}'")
             if o.get("orient", "R0") not in ORIENTS:
@@ -211,6 +215,40 @@ class Layout:
                                   f"fixed geometry: {sorted(fixed)}")
         else:
             raise LayoutError(f"unknown object type '{t}'")
+
+    def _resolve_pcell(self, o: dict):
+        """Make a parametric cell's shapes from its parameters. An instance becomes one when its
+        master is the name of a parametric cell (with `params`), or it already is one."""
+        from . import pcells
+        given = o.pop("params", None)
+        pc = o.get("pcell")
+        if pc is None:
+            if self.pdk.has_cell(o["master"]):
+                if "$" in o["master"] and any(v["name"] == o["master"] for v in pcells.variants(self.pdk)):
+                    raise LayoutError(f"'{o['master']}' is a parametric cell with its parameters already filled in: "
+                                      f"place '{o['master'].split('$')[0]}' with params instead")
+                if given is not None:
+                    raise LayoutError(f"'{o['master']}' is a fixed library cell: it has no parameters")
+                return
+            P = pcells.of(self.pdk)
+            try:
+                known = P is not None and P.has(o["master"])
+            except pcells.PcellError as e:
+                raise LayoutError(str(e)) from None
+            if not known:
+                if given is not None:
+                    raise LayoutError(f"'{o['master']}' is not a parametric cell of this kit")
+                return
+            pc = {"cell": o["master"], "params": {}}
+        params = {**pc["params"], **(given or {})}
+        try:
+            v = pcells.require(self.pdk).variant(pc["cell"], params)
+        except pcells.PcellError as e:
+            raise LayoutError(str(e)) from None
+        o["master"] = v["name"]
+        o["pcell"] = {"cell": v["cell"], "params": dict(v["params"]), "shape": v["shape"]}
+        if given is None and pc.get("shape_when_placed"):
+            o["pcell"]["shape_when_placed"] = pc["shape_when_placed"]
 
     # --------------------------------------------------- constraint checks
     def _constraint_hits(self, o: dict, kinds: tuple[str, ...]) -> list[dict]:
@@ -293,6 +331,12 @@ class Layout:
             raise LayoutError(f"{', '.join(unknown)} cannot be changed on {oid}, which is of type {old['type']}; "
                               f"it has: {', '.join(sorted(FIELDS[old['type']]))}")
         new = {**old, **{k: v for k, v in changes.items() if v is not None}}
+        if old.get("pcell") and changes.get("master") not in (None, old["master"], old["pcell"]["cell"]):
+            raise LayoutError(f"{oid} is the parametric cell {old['pcell']['cell']}; delete it and place another")
+        if old.get("pcell"):
+            new["master"] = old["master"]
+        elif changes.get("params") is not None:
+            raise LayoutError(f"{oid} ({old.get('master', old['type'])}) is not a parametric cell: it has no parameters")
         self._validate(new)
         if any(h["kind"] == "locked" for h in self._constraint_hits(old, ("locked",))):
             raise LayoutError(f"edit rejected: object {oid} lies in a locked region")
@@ -330,6 +374,50 @@ class Layout:
         if warnings:
             res["constraint_warnings"] = warnings
         return res
+
+    def flatten(self, ids: list[str]) -> dict:
+        """Replace instances by their shapes, drawn and editable. A parametric or library cell
+        is then no longer the kit's device. All or none."""
+        missing = [i for i in ids if i not in self.objects]
+        if missing:
+            raise LayoutError(f"no such object id(s): {missing}")
+        insts = [self.objects[i] for i in dict.fromkeys(ids)]
+        bad = [o["id"] for o in insts if o["type"] != "inst"]
+        if bad or not insts:
+            raise LayoutError(f"only placed cells can be flattened; not: {bad}" if bad else "no object ids given")
+        for o in insts:
+            if self._constraint_hits(o, ("locked",)):
+                raise LayoutError(f"edit rejected: object {o['id']} lies in a locked region")
+        cp = self.checkpoint()
+        out = {}
+        try:
+            for o in insts:
+                lib, tr = self.pdk.lib_layout, self.trans(o)
+                cell = lib.cell(o["master"])
+                del self.objects[o["id"]]
+                made = []
+                for li in lib.layer_indexes():
+                    info = lib.get_info(li)
+                    lpp = self.pdk.gds_to_lpp.get((info.layer, info.datatype))
+                    if not lpp:
+                        continue
+                    extra = {} if lpp[1] == "drawing" else {"purpose": lpp[1]}
+                    for p in kdb.Region(cell.begin_shapes_rec(li)).merged().transformed(tr).each():
+                        for q in ([p] if p.holes() == 0 else kdb.Region(p).decompose_trapezoids_to_region().each()):
+                            if q.is_box():
+                                b = q.bbox()
+                                n = {"type": "rect", "layer": lpp[0], **extra,
+                                     "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)]}
+                            else:
+                                n = {"type": "polygon", "layer": lpp[0], **extra,
+                                     "points": [[self._u(t.x), self._u(t.y)] for t in q.each_point_hull()]}
+                            made.append(self.add(n, _batch=True, check_devices=False)["id"])
+                out[o["name"]] = made
+        except Exception:
+            self.restore(cp)
+            raise
+        self._touch()
+        return out
 
     def instance(self, name: str) -> dict | None:
         for o in self.objects.values():
@@ -492,27 +580,42 @@ class Layout:
         `bbox` is only the bounding box; a pin that is not a rectangle (L, U, T shape)
         also gets `rects`, rectangles that together cover exactly the pin."""
         m = self.pdk.lef.macros.get(inst["master"])
-        if not m:
+        if not m and not inst.get("pcell"):
             return {}
         tr = self.trans(inst)
         out: dict[str, list[dict]] = {}
-        for p in m.pins.values():
-            for layer, pts in p.shapes:
-                poly = kdb.Polygon([kdb.Point(self._d(x), self._d(y)) for x, y in pts]).transformed(tr)
-                b = poly.bbox()
-                pieces = [t.bbox() for t in kdb.Region(poly).decompose_trapezoids_to_region().each()]
-                c = pieces[0].center()
-                entry = {
-                    "layer": layer,
-                    "anchor": [self._u(c.x), self._u(c.y)],     # a point guaranteed to lie on the shape
-                    "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)],
-                    "points": [[self._u(q.x), self._u(q.y)] for q in poly.each_point_hull()],
-                }
-                if not poly.is_box() and poly.is_rectilinear():
-                    entry["rects"] = [[self._u(t.left), self._u(t.bottom), self._u(t.right), self._u(t.top)]
-                                      for t in pieces]
-                out.setdefault(p.name, []).append(entry)
+        if m:
+            pins = [(p.name, layer, kdb.Polygon([kdb.Point(self._d(x), self._d(y)) for x, y in pts]))
+                    for p in m.pins.values() for layer, pts in p.shapes]
+        else:                                           # a parametric cell: its transistors' terminals
+            pins = [(t, layer, poly) for t, pieces in self._pcell_terminals(inst["master"]).items()
+                    for layer, r in pieces for poly in r.each() if layer]
+        for name, layer, poly in pins:
+            poly = poly.transformed(tr)
+            b = poly.bbox()
+            pieces = [t.bbox() for t in kdb.Region(poly).decompose_trapezoids_to_region().each()]
+            c = pieces[0].center()
+            entry = {
+                "layer": layer,
+                "anchor": [self._u(c.x), self._u(c.y)],     # a point guaranteed to lie on the shape
+                "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)],
+                "points": [[self._u(q.x), self._u(q.y)] for q in poly.each_point_hull()],
+            }
+            if not poly.is_box() and poly.is_rectilinear():
+                entry["rects"] = [[self._u(t.left), self._u(t.bottom), self._u(t.right), self._u(t.top)]
+                                  for t in pieces]
+            out.setdefault(name, []).append(entry)
         return out
+
+    def _pcell_terminals(self, master: str) -> dict:
+        cache = self.pdk.__dict__.setdefault("_pcell_terminal_cache", {})
+        if master not in cache:
+            from .lvs_devices import DeviceLvsError, cell_terminals
+            try:
+                cache[master] = cell_terminals(self.pdk, master)
+            except DeviceLvsError:                      # the kit describes no device extraction
+                cache[master] = {}
+        return cache[master]
 
     def pin_region(self, inst: dict, pin: str) -> dict[str, kdb.Region]:
         m = self.pdk.lef.macros[inst["master"]]
@@ -533,6 +636,12 @@ class Layout:
     def from_json(cls, pdk: Pdk, data: dict) -> "Layout":
         l = cls(pdk, data.get("name", "top"))
         l.objects = {o["id"]: o for o in data.get("objects", [])}
+        for o in l.objects.values():                    # parametric cells are made again by the kit's program
+            if o.get("pcell"):
+                was = o["pcell"].get("shape")
+                l._resolve_pcell(o)
+                if was and was != o["pcell"]["shape"] and "shape_when_placed" not in o["pcell"]:  # LVS reports it; setting its parameters accepts the new shapes
+                    o["pcell"]["shape_when_placed"] = was
         l.constraints = data.get("constraints", [])
         l.constraints_frozen = data.get("constraints_frozen", False)
         l._next = data.get("next", len(l.objects) + 1)

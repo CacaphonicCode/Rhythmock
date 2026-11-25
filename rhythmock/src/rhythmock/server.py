@@ -39,6 +39,9 @@ Units are microns. Typical flow:
     or schematic_import                      existing SPICE/CDL or gate-level Verilog netlist
  3. schematic_get                            instances and nets to implement
  4. layout_place (or auto_place)             put every schematic instance down
+    pdk_pcells                               kits with parametric cells: devices placed by
+                                             parameter (schematic_edit add_pcell, layout_place),
+                                             never drawn; only their parameters can change
  5. layout_instance_pins / layout_net        find pin geometry
  6. layout_add_shapes                        draw rects / paths / vias / labels
  7. run_drc, run_lvs, design_status          iterate until clean and matching

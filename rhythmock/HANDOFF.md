@@ -16,6 +16,36 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.28.0 (2026-11-25): parametric cells
+
+* `pcells.py` / `pcell_worker.py`: a kit's KLayout Python cells, run in a
+  process of their own; every variant is checked (allowed, not silently
+  corrected, inside the model's ranges, transistors measured in its shapes).
+  Placed as `inst` objects with `pcell: {cell, params, shape}`; only the
+  parameters can change; `layout_flatten` is the owner's. Schematic
+  `add_pcell` / `set_params`; LVS on parameters and shapes; import and export;
+  `[pcells] only`. Web UI panel and parameter editor.
+* Transistor types (`[[lvs.devices.mos]]`), models wrapped in subcircuits,
+  `size_unit`, fingers.
+* **Found by trying:** KLayout reports a PCell's *uncorrected* parameters, so
+  its correction is run explicitly; 0.6000000000000001 read from a file made a
+  cell draw an extra contact row (parameters are rounded).
+* **Found with a kit's models:** a kit that declares a subcircuit's
+  parameters in its body had W and L dropped from the netlist without a word
+  (every size simulated alike). Fixed; leaving W or L out is an error now.
+* Simulation checked on two freely available kits, scratch copies, models
+  only: (1) 24 sizes, 96 bias points against the kit's published HSPICE
+  reference: ratio 1.0000 at all of them (with its random mismatch off; with it
+  on, the kit's default, 90 of 96 within 1 %); (2) a kit with discrete sizes:
+  equal to ngspice run directly at 7 sizes (ratio 1.00000), and against
+  published **silicon** measurements of one transistor type: 16 sizes, 37
+  devices, 148 points, median simulated/measured 1.08, 116 within 20 %. Eight
+  further files (one test site) measure about 2 to 3.7 times a single device of their
+  size; the reason is unknown; with them: 180 points, 118 within 20 %. The
+  difference from silicon is the kit's model and chip-to-chip spread.
+* Full suite: see the pull request. **Not verified:** any real kit's
+  parametric-cell program (BACKLOG B11); the SKILL export in Virtuoso.
+
 ## v0.27.0 (2026-11-25): devices in placed cells are protected; impossible device sizes refused
 
 * The owner asked whether cells with measured behaviour can be changed. They
@@ -750,6 +780,7 @@ Not done / not verified:
 | `antenna.py` | antenna ratio check from `antennaModels` |
 | `spice.py` | netlists for simulation, stimuli, ngspice runner, logic sampling |
 | `tools.py` | the tool list shared by `server.py` and `ui.py` |
+| `pcells.py`, `pcell_worker.py` | parametric cells: the kit's program in its own process, checks on every variant |
 | `celldevices.py` | devices inside placed cells stay as the kit made them (LVS error, refused edits) |
 | `devicelimits.py` | which sizes and models a device can have (settings, model files, rules) |
 | `lvs_devices.py` | MOS extraction and netlist comparison (transistor-level LVS) |

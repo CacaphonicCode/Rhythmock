@@ -14,6 +14,8 @@ Schematic.to_spice / to_verilog).
 """
 from __future__ import annotations
 
+import fnmatch
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -23,6 +25,7 @@ from .layout import ORIENTS, Layout, LayoutError
 from .schematic import Schematic
 
 NAME_PROP = 1          # GDS property attribute that carries the instance name
+PCELL_PROP = 2         # ... and the parametric cell and its parameters, as JSON
 _ORIENT_OF = {v: k for k, v in ORIENTS.items()}
 
 
@@ -34,21 +37,23 @@ def export_stream(layout: Layout, path: str | Path) -> str:
     by_pos = {}
     for o in layout.instances():
         t = layout.trans(o)
-        by_pos[(o["master"], t.disp.x, t.disp.y, t.rot, t.is_mirror())] = o["name"]
+        by_pos[(o["master"], t.disp.x, t.disp.y, t.rot, t.is_mirror())] = o
     for inst in top.each_inst():
         t = inst.trans
-        name = by_pos.get((inst.cell.name, t.disp.x, t.disp.y, t.rot, t.is_mirror()))
-        if name:
-            inst.set_property(NAME_PROP, name)
+        o = by_pos.get((inst.cell.name, t.disp.x, t.disp.y, t.rot, t.is_mirror()))
+        if o:
+            inst.set_property(NAME_PROP, o["name"])
+            if o.get("pcell"):
+                inst.set_property(PCELL_PROP, json.dumps({k: o["pcell"][k] for k in ("cell", "params")}))
     lay.write(str(path))
     return str(path)
 
 
-def _differs(pdk, src: kdb.Layout, name: str) -> bool:
+def _differs(pdk, src: kdb.Layout, name: str, other: str | None = None) -> bool:
     """Whether a cell of a stream file has other mask geometry than the kit's cell of that name."""
     scale = kdb.ICplxTrans(src.dbu / pdk.dbu)
 
-    def mask(lay, tr):
+    def mask(lay, tr, name):
         out: dict = {}
         for li in lay.layer_indexes():
             info = lay.get_info(li)
@@ -57,15 +62,61 @@ def _differs(pdk, src: kdb.Layout, name: str) -> bool:
                 r = kdb.Region(lay.cell(name).begin_shapes_rec(li))
                 out.setdefault(lpp, kdb.Region()).insert(r.transformed(tr) if tr else r)
         return out
-    a, b = mask(src, scale), mask(pdk.lib_layout, None)
+    a, b = mask(src, scale, name), mask(pdk.lib_layout, None, other or name)
     return any(not (a.get(k, kdb.Region()) ^ b.get(k, kdb.Region())).is_empty() for k in set(a) | set(b))
+
+
+def _recorded_pcells(pdk, path: Path) -> dict:
+    """Cells that the file itself records as parametric cells of this kit (files KLayout wrote)."""
+    from . import pcells
+    P = pcells.of(pdk)
+    if P is None:
+        return {}
+    try:
+        return P.recorded_in(path)
+    except pcells.PcellError:
+        return {}
+
+
+def _pcell_of(pdk, src: kdb.Layout, cell: kdb.Cell, prop, recorded: dict) -> dict | None:
+    """The parametric cell that a cell of a stream file is: {cell, params}, {problem} when it claims
+    or looks to be one but is not what the kit makes, None when it is none."""
+    from . import pcells
+    P = pcells.of(pdk)
+    if P is None:
+        return None
+    claim = None
+    if prop:
+        try:
+            claim = json.loads(str(prop))
+            claim = {"cell": str(claim["cell"]), "params": dict(claim["params"])}
+        except (ValueError, KeyError, TypeError):
+            claim = None
+    claim = claim or recorded.get(cell.name)
+    if claim is None:
+        pats = P.cfg.get("import_names") or []
+        if any(fnmatch.fnmatch(cell.name, p) for p in pats):
+            return {"problem": "the file does not say which parameters it has (GDS does not carry them), so it was "
+                               "taken as drawn shapes: place it again as a parametric cell"}
+        return None
+    try:
+        decl = {p["name"]: p for p in P.cells().get(claim["cell"], {}).get("params", [])}
+        params = {k: v for k, v in claim["params"].items()
+                  if k in decl and not decl[k]["readonly"] and not decl[k]["hidden"]}
+        v = P.variant(claim["cell"], params)
+    except pcells.PcellError as e:
+        return {"problem": f"taken as drawn shapes: {e}"}
+    if _differs(pdk, src, cell.name, v["name"]):
+        return {"problem": f"taken as drawn shapes: its shapes are not what the kit's {claim['cell']} draws for "
+                           f"the parameters it claims"}
+    return {"cell": claim["cell"], "params": v["params"]}
 
 
 def import_stream(layout: Layout, path: str | Path, top: str | None = None, merge: bool = False) -> dict:
     """Read a GDSII/OASIS file into the layout.  Instances of cells that exist
     in the PDK library become instances; every other cell is flattened into
     polygons; text becomes labels.  Layers are mapped through the PDK layer map."""
-    from . import celldevices
+    from . import celldevices, pcells
     pdk = layout.pdk
     path = Path(path)
     if not path.exists():
@@ -89,6 +140,7 @@ def import_stream(layout: Layout, path: str | Path, top: str | None = None, merg
     counter = [0]
     lib = pdk.lib_layout
     replaced: set[str] = set()
+    recorded, altered = _recorded_pcells(pdk, path), []
 
     def inst_name(given):
         if given and str(given) not in used:
@@ -135,14 +187,24 @@ def import_stream(layout: Layout, path: str | Path, top: str | None = None, merg
             for ct in arr.each_cplx_trans():
                 t = tr * ct
                 simple = abs(t.mag - 1) < 1e-9 and t.is_ortho()
-                if simple and lib.cell(child.name) is not None and pdk.has_cell(child.name):
+                if simple and lib.cell(child.name) is not None and pdk.has_cell(child.name) and \
+                        not any(v["name"] == child.name for v in pcells.variants(pdk)):
                     d = t.disp
                     replaced.add(child.name)
                     objs.append({"type": "inst", "name": inst_name(inst.property(NAME_PROP) if depth == 0 else None),
                                  "master": child.name, "x": um(d.x), "y": um(d.y),
                                  "orient": _ORIENT_OF[(int(round(t.angle / 90.0)) % 4, t.is_mirror())]})
-                else:
-                    walk(child, t, depth + 1)
+                    continue
+                pc = _pcell_of(pdk, src, child, inst.property(PCELL_PROP), recorded) if simple else None
+                if pc and pc.get("problem"):
+                    altered.append({"cell": child.name, "problem": pc["problem"]})
+                elif pc:
+                    d = t.disp
+                    objs.append({"type": "inst", "name": inst_name(inst.property(NAME_PROP) if depth == 0 else None),
+                                 "master": pc["cell"], "params": pc["params"], "x": um(d.x), "y": um(d.y),
+                                 "orient": _ORIENT_OF[(int(round(t.angle / 90.0)) % 4, t.is_mirror())]})
+                    continue
+                walk(child, t, depth + 1)
 
     walk(cell, kdb.ICplxTrans(), 0)
     if not merge:
@@ -155,6 +217,7 @@ def import_stream(layout: Layout, path: str | Path, top: str | None = None, merg
             "skipped_unmapped_layers": dict(skipped),
             "constraint_warnings": [w for r in res for w in r.get("constraint_warnings", [])],
             "cells_replaced_that_differed": sorted(n for n in replaced if _differs(pdk, src, n)),
+            "parametric_cells_not_kept": altered,
             "cell_devices_changed": [e for e in celldevices.changes(layout) if e["kind"] != "joined"],
             "note": "cells with the name of a PDK library cell were replaced by the PDK's own copy"}
 
@@ -234,7 +297,15 @@ def export_skill(layout: Layout, path: str | Path, cell_lib: str = "", lib: str 
     ]
     for o in layout.objects.values():
         t = o["type"]
-        if t == "inst":
+        if t == "inst" and o.get("pcell"):      # the kit's own cell of that name, with the same parameters
+            vals = " ".join(f'list({q(k)} {q("boolean" if isinstance(v, bool) else "int" if isinstance(v, int) else "float" if isinstance(v, float) else "string")} '
+                            f'{("t" if v else "nil") if isinstance(v, bool) else v if isinstance(v, (int, float)) else q(v)})'
+                            for k, v in o["pcell"]["params"].items())
+            pos = f'list({f(o["x"])} {f(o["y"])}) {q(o.get("orient", "R0"))}'
+            out.append(f'    master = dbOpenCellViewByType(cellLib {q(o["pcell"]["cell"])} "layout")')
+            out.append(f'    if(master dbCreateParamInst(cv master {q(o["name"])} {pos} 1 list({vals}))')
+            out.append(f'       missing = cons({q(o["pcell"]["cell"])} missing))')
+        elif t == "inst":
             out.append(f'    master = dbOpenCellViewByType(cellLib {q(o["master"])} "layout")')
             out.append(f'    if(master dbCreateInst(cv master {q(o["name"])} list({f(o["x"])} {f(o["y"])}) {q(o.get("orient", "R0"))})')
             out.append(f'       missing = cons({q(o["master"])} missing))')
