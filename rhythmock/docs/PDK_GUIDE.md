@@ -106,6 +106,7 @@ flatten one (`layout_flatten`). `pdk.toml`:
     modules      = ["cells"]      # modules in parametric_cells/ (default: all)
     python       = ""             # another Python that has packages the cells need
     timeout_s    = 60
+    env          = { GF_PDK_OPTION = "C" }   # environment variables the kit's program reads
     only         = false          # true: transistors may only come from parametric cells
     import_names = ["nmos_*"]     # names in imported layouts that mean "a kit device"
 

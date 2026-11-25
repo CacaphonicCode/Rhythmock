@@ -16,6 +16,44 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.29.0 (2026-11-25): a real kit with parametric cells (GF180MCU), in the repository
+
+The owner allowed running a real kit's cell program (after its code was read:
+it only draws shapes with KLayout) and putting open-source kits in the
+repository (`.gitignore` names each one; `test_kits.py` checks the licence).
+
+* `USER-DATA/ProcessDesignKit/gf180mcu/`: the kit's cells, models and KLayout
+  DRC deck, unmodified (`THIRD_PARTY.md`); `technology/gf180mcu.tf` written
+  from the deck's layer numbers and rule values (each rule names its source);
+  `pdk.toml` runs the deck with its option C settings (5 metal layers).
+* An inverter of the kit's own nmos and pmos passes the kit's full DRC deck,
+  transistor-level LVS and simulation with the kit's models
+  (`tests/test_gf180mcu.py`, deck verdicts recorded).
+* **Found with the real kit, all fixed:**
+  * cell-level LVS never compared parametric cells (they are schematic
+    devices, not library cells) yet reported their terminal metal as
+    "internal" and the poly wired to a bare gate as a change. It now says
+    `devices_not_compared` and leaves parametric cells to transistor level.
+    The old test that should have caught it asserted `... or True`.
+  * transistor LVS listed "device class mismatch" for transistor types the
+    design does not use;
+  * a yes/no cell parameter declared with default 0 (KLayout accepts it) was
+    refused;
+  * ngspice cuts a `.lib` path at its first space, quoted or not: the
+    owner's folder has spaces. The deck now reaches such a kit through a
+    link with no spaces;
+  * doctor waited up to 2 minutes per slow cell (five of the kit's cells take
+    longer than 20 s with their defaults); it now gives each 20 s and names
+    the slow ones; it also names decks that pdk.toml runs;
+  * pictures showed another kit's diffusion, poly and implants as gray
+    outlines: colours now follow the layer's role.
+* `[pcells] env`: environment variables for a kit's program.
+* The kit's DRC deck finds rules the technology file cannot hold (end-of-line
+  metal over contacts): a test keeps that.
+* Not done: the kit's resistor, diode, capacitor cells as schematic devices;
+  its standard cell libraries (other repositories), so no synthesis or
+  routing of logic with this kit yet.
+
 ## v0.28.0 (2026-11-25): parametric cells
 
 * `pcells.py` / `pcell_worker.py`: a kit's KLayout Python cells, run in a

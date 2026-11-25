@@ -25,6 +25,9 @@ from .deck import klayout_app
 from .pdk import Pdk
 
 
+DOCTOR_PCELL_S = 20.0        # seconds for one parametric cell with its default parameters
+
+
 def _f(level: str, area: str, what: str, do: str = "") -> dict:
     return {"level": level, "area": area, "what": what, "do": do}
 
@@ -54,8 +57,13 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
     if fd["model_libs_needed"] and not pdk.cfg.get("spice", {}).get("model_libs"):
         out.append(_f("WARN", "files", f"model libraries need a section to be used: {fd['model_libs_needed']}",
                       'add them to pdk.toml [spice] model_libs = [["device_models/x.lib", "tt"]]'))
-    if fd["reference_decks"]:
-        out.append(_f("OK", "files", f"rule decks kept for reference, not run: {', '.join(fd['reference_decks'])}"))
+    configured = {str(d.get("file", "")) for d in pdk.cfg.get("drc", {}).get("decks", [])}
+    run = [f for f in fd["reference_decks"] if f in configured]
+    kept = [f for f in fd["reference_decks"] if f not in configured]
+    if run:
+        out.append(_f("OK", "files", f"rule decks run as pdk.toml [[drc.decks]] says: {', '.join(run)}"))
+    if kept:
+        out.append(_f("OK", "files", f"rule decks kept for reference, not run: {', '.join(kept)}"))
 
     # ---------------------------------------------------------------- rules
     missing_groups = [g for g in pdk.drc_groups if g not in t.groups]
@@ -255,12 +263,17 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
         try:
             names = sorted(P.cells())
             made, bad = [], []
-            for n in names:
-                try:
-                    P.variant(n)
-                    made.append(n)
-                except pcells.PcellError as e:
-                    bad.append(f"{n}: {e}")
+            w = P.worker
+            limit, w.timeout = w.timeout, min(w.timeout, DOCTOR_PCELL_S)    # one slow cell must not stall the check
+            try:
+                for n in names:
+                    try:
+                        P.variant(n)
+                        made.append(n)
+                    except pcells.PcellError as e:
+                        bad.append(f"{n}: {e}")
+            finally:
+                w.timeout = limit
             unknown = [n for n in names if P.mapping(n) is None]
             out.append(_f("OK" if made else "FAIL", "pcells", f"{len(made)} of {len(names)} parametric cells can be made "
                                                               "with their default parameters"))

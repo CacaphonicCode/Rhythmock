@@ -95,7 +95,8 @@ def test_a_kit_without_parametric_cells(pdk, tmp_path):
     ("nfet", {"type": "XX"}, "one of LV, HV"),
     ("nfet", {"nf": 1.5}, "whole number"), ("nfet", {"w": True}, "must be a number"),
     ("nfet", {"w": "1"}, "must be a number"), ("nfet", {"w": float("nan")}, "must be a number"),
-    ("nfet", {"gate_strap": 1}, "true or false"),
+    ("nfet", {"gate_strap": 2}, "true or false"), ("nfet", {"gate_strap": "yes"}, "true or false"),
+    ("nfet", {"gate_strap": 1.0}, "true or false"),
     ("pfet", {"nf": 9}, "from 1 to 8"),                             # the kit's allowed list
     ("nfet", {"w": 7.0}, "model file"), ("nfet", {"l": 2.0}, "model file"),       # never measured
     ("nfet", {"w": 0.403}, "grid"),
@@ -291,7 +292,8 @@ def test_lvs_compares_the_parameters_and_the_shapes(S):
 def test_the_wrong_transistor_type_is_seen(S):
     """Thin and thick oxide devices of one size differ only in a marker layer and the model."""
     inverter(S, nparams={"w": 0.4, "l": 0.5, "type": "LV"})
-    assert not S.run_lvs("inv", "cell")["match"] or True
+    c = S.run_lvs("inv", "cell")            # cell level cannot compare transistors, and says so
+    assert not c["match"] and [e["type"] for e in c["errors"]] == ["devices_not_compared"]
     r = S.run_lvs("inv", "transistor")
     assert r["layout_devices"] == {"nlv": 1, "plv": 1}
     S.layout_modify("inv", S.lay("inv").instance("MN")["id"], {"params": {"type": "HV"}})
@@ -552,3 +554,9 @@ def test_width_of_all_fingers(changed, tmp_path):
     S.schematic_edit("t", "add_pcell", "M1", "nfet", {"d": "y", "g": "a", "s": "VSS", "b": "VSS"}, params={"w": 1.2, "nf": 3})
     d = S.sch("t").devices["M1"]
     assert (d["w"], d["nf"]) == (0.4, 3)
+
+
+def test_a_yes_no_parameter_may_be_0_or_1(S):
+    """Kits declare default=0 for yes/no parameters (KLayout takes it as false): 0 and 1 are read so."""
+    S.layout_place("t", "M1", 0, 0, master="nfet", params={"gate_strap": 1, "nf": 2})
+    assert S.lay("t").instance("M1")["pcell"]["params"]["gate_strap"] is True

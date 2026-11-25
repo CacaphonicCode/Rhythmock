@@ -332,8 +332,11 @@ routes with 0 failed nets, DRC clean, LVS match, and all tests still pass.
 
 `[[lvs.devices.mos]]` (docs/PDK_GUIDE.md).
 
-### B11. Parametric cells of a real kit — ANY (needs the owner's go-ahead)
+### B11. Parametric cells of a real kit — DONE (v0.29.0, GF180MCU; see HANDOFF.md)
 
+**Done (v0.29.0).** The owner agreed (2026-11-25); GF180MCU is in the repository with its
+own cells, models and deck, and an inverter of its cells passes all checks (`tests/test_gf180mcu.py`).
+What follows is the state before that.
 **State.** Parametric cells work and are tested on an invented kit
 (`tests/data/pcellkit`). Model loading and size selection were checked on two
 freely available kits (HANDOFF.md, v0.28.0). **No real kit's parametric-cell

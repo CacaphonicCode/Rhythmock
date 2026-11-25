@@ -15,16 +15,16 @@ kit; a real kit's cells, rule deck and models are the proof that they work.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] Rules: open-source kits may be in the repository (FOR_FUTURE_MODELS.md,
+1. [x] Rules: open-source kits may be in the repository (FOR_FUTURE_MODELS.md,
        .gitignore, docs); the confidential kit's rules are unchanged.
-2. [ ] `USER-DATA/ProcessDesignKit/gf180mcu/`: the kit's cell program, models and
+2. [x] `USER-DATA/ProcessDesignKit/gf180mcu/`: the kit's cell program, models and
        KLayout rule deck copied unmodified (Apache-2.0, licence and source
        recorded), a technology file written from its published layers and rules,
        pdk.toml. `rhythmock doctor` is clean for it.
-3. [ ] An inverter made of the kit's own nmos/pmos cells: passes the kit's DRC
+3. [x] An inverter made of the kit's own nmos/pmos cells: passes the kit's DRC
        deck, LVS and simulation; tests (they skip when KLayout's application is
        missing); fix what the real kit shows to be wrong.
-4. [ ] Docs, HANDOFF, version 0.29.0, PR.
+4. [x] Docs, HANDOFF, version 0.29.0, PR.
 
 ## Goal 2 (2026-11-25): all relevant parasitics, each switchable (v0.30.0)
 
