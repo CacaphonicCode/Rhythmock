@@ -5,6 +5,7 @@ is loaded.
         technology/      the technology file (.tf), layer map (.map/.layermap), display file (.drf)
         design_rules/    rule decks; KLayout decks (.lydrc) are run, others are kept for reference
         cell_library/    LEF (.lef), cell layouts (.gds/.oas), netlists (.cdl/.sp/.spi), timing (.lib)
+        parametric_cells/  parametric cells: KLayout Python modules (pcells.py runs them)
         device_models/   SPICE models (.inc/.mdl/.scs/.l/.pm are included; a .lib needs a section)
         reference/       manuals and notes; never read
         pdk.toml         settings that cannot be found by looking (optional)
@@ -28,6 +29,8 @@ FOLDERS = {
                     "(.lib, Liberty: used to map Verilog onto cells)",
     "device_models": "SPICE transistor models for simulation (.inc / .mdl / .scs / .l / .pm are included as "
                      "they are; a .lib corner library needs its section in pdk.toml [spice] model_libs)",
+    "parametric_cells": "parametric cells: the kit's KLayout Python modules (a pya.Library with PCells), as they "
+                        "are. rhythmock runs them (in a process of their own), so put only code you trust here",
     "reference": "manuals, rule documents, licences and your own notes about the kit; rhythmock does not "
                  "read this folder",
 }

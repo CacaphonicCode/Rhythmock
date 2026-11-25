@@ -46,9 +46,9 @@ its sizes and model values are made up, and say so.
 **Plan** (tick when committed):
 
 1. [ ] The free kit in place, its cells and models tried by hand.
-2. [ ] Worker, `pdk_pcells` tool, kit folder, invented test kit.
-3. [ ] Layout: place, change parameters, protected shapes, flatten (owner), import/export.
-4. [ ] Schematic devices from parametric cells; LVS; transistor types; simulation.
+2. [x] Worker, `pdk_pcells` tool, kit folder, invented test kit.
+3. [x] Layout: place, change parameters, protected shapes, flatten (owner), import/export.
+4. [x] Schematic devices from parametric cells; LVS; transistor types; simulation.
 5. [ ] Web UI.
 6. [ ] Validation on the free kit: DRC with its own deck, LVS, simulation against its
    measurements; agent check.

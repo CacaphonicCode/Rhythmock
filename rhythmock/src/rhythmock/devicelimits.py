@@ -80,7 +80,7 @@ def scan_models(pdk: Pdk) -> dict[str, dict]:
     seen: set = set()
 
     def note(name, kind, rng):
-        e = out.setdefault(name.upper(), {"name": name, "kind": kind, "bins": []})
+        e = out.setdefault(name.upper(), {"name": name, "kind": kind, "bins": [], "params": set(), "nodes": 0})
         if rng:
             e["bins"].append(rng)
 
@@ -116,6 +116,11 @@ def scan_models(pdk: Pdk) -> dict[str, dict]:
                 if len(toks) > 1:
                     sub = toks[1]
                     note(sub, "subckt", None)
+                    text = re.sub(r"\s*=\s*", "=", s)
+                    rest = [t for t in text.split()[2:] if t.lower() != "params:"]
+                    e = out[sub.upper()]
+                    e["params"] |= {t.split("=")[0].lower() for t in rest if "=" in t}
+                    e["nodes"] = e["nodes"] or sum("=" not in t for t in rest)
             elif low.startswith(".ends"):
                 sub = None
             elif low.startswith(".model"):
@@ -153,10 +158,13 @@ def known_models(pdk: Pdk) -> dict[str, str]:
     names = [cfg[k] for k in ("nmos", "pmos") if cfg.get(k)]
     for k in ("nmos_aliases", "pmos_aliases"):
         names += cfg.get(k) or []
-    for kind in ("resistor", "diode", "capacitor"):
+    for kind in ("mos", "resistor", "diode", "capacitor"):
         for spec in cfg.get(kind) or []:
             names += [spec.get("model")] + list(spec.get("aliases") or [])
     names += list(pdk.cfg.get("devices") or {})
+    for m in ((pdk.cfg.get("pcells") or {}).get("cells") or {}).values():
+        v = m.get("model")
+        names += [x for k, x in v.items() if k != "param"] if isinstance(v, dict) else [v]
     names += [m["name"] for m in scan_models(pdk).values()]
     for sub in pdk.cdl.values():
         names += [d.model for d in sub.devices if d.kind != "X"]

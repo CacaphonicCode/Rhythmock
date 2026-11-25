@@ -94,6 +94,14 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         cell origin), obstructions and transistor-level netlist."""
         return S.pdk_cell_info(cell)
 
+    @tool
+    def pdk_pcells(cell: str | None = None) -> dict:
+        """The kit's parametric cells: devices that its own program draws from parameters.
+        They are placed, never drawn: only their parameters can be chosen. With `cell`:
+        its parameters (type, default, allowed values), the device it is, and the sizes
+        its simulation model was made for."""
+        return S.pdk_pcells(cell)
+
     # ---- designs / schematic -----------------------------------------
     @tool
     def list_designs() -> dict:
@@ -142,7 +150,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
     @tool
     def schematic_edit(design: str, op: str, instance: str | None = None, master: str | None = None,
                        connections: dict[str, Any] | None = None, pin: str | None = None,
-                       net: str | None = None, port: str | None = None, direction: str | None = None) -> dict:
+                       net: str | None = None, port: str | None = None, direction: str | None = None,
+                       params: dict | None = None) -> dict:
         """Edit the schematic by hand. op = add_instance (instance, master,
         connections{pin: net}) | remove_instance | connect (instance, pin, net)
         | add_port (port, direction, net) | remove_port
@@ -150,18 +159,24 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
           "w","l": microns}) for a primitive MOS transistor (sizes the kit's model does
           not cover are refused; pdk_info devices.limits has the ranges), or connections=
           {"kind": "R"|"C"|"D", "nodes": [a, b], "value": ohms | farads | um2}
-          for a resistor, capacitor or diode (anode, cathode) | remove_device."""
-        return S.schematic_edit(design, op, instance, master, connections, pin, net, port, direction)
+          for a resistor, capacitor or diode (anode, cathode) | remove_device
+        | add_pcell (instance=name, master=parametric cell, params={...}, connections={"d","g",
+          "s","b": nets}): a transistor that is one of the kit's parametric cells (pdk_pcells)
+        | set_params (instance, params={...}): change a parametric cell's parameters."""
+        return S.schematic_edit(design, op, instance, master, connections, pin, net, port, direction, params)
 
     # ---- layout editing ------------------------------------------------
     @tool
     def layout_place(design: str, instance: str, x: float, y: float, orient: str = "R0",
-                     master: str | None = None) -> dict:
+                     master: str | None = None, params: dict | None = None) -> dict:
         """Place or move an instance; (x, y) is where the cell origin lands.
         orient = R0 | R90 | R180 | R270 | MX | MY | MXR90 | MYR90. Schematic
         instances use the schematic's cell; give `master` for physical-only
-        cells such as fillers."""
-        return S.layout_place(design, instance, x, y, orient, master)
+        cells such as fillers. A parametric cell of the schematic (add_pcell) is
+        placed with the schematic's parameters; one that is not in the schematic
+        needs `master` (its name) and `params`. layout_instance_pins then says
+        where its terminals are."""
+        return S.layout_place(design, instance, x, y, orient, master, params)
 
     @tool
     def layout_add_shapes(design: str, shapes: list[dict]) -> dict:
@@ -192,7 +207,9 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         """Change fields of one drawn object (ids come from layout_add_shapes / layout_query).
         `changes` holds the same fields the object was created with: rect {"bbox":[...]},
         path {"points":[[x,y],...]} or {"width":W}, polygon {"points":[...]}, via / label /
-        instance {"x":X,"y":Y} (via also rows, cols, enc1, enc2; instance also orient),
+        instance {"x":X,"y":Y} (via also rows, cols, enc1, enc2; instance also orient; a
+        parametric cell also {"params": {...}}: its shapes are made anew, and nothing else
+        about them can be changed),
         any object {"layer":L} or {"net":N}. The result is checked like a new object; run
         run_drc afterwards."""
         return S.layout_modify(design, id, changes)
@@ -203,6 +220,14 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         one step; all or none. Objects in a locked region cannot move, and nothing moves
         if one object would land in a locked or enforced keep-out region."""
         return S.layout_move(design, ids, dx, dy)
+
+    @tool
+    def layout_flatten(design: str, ids: list[str]) -> dict:
+        """Owner only: replace placed cells by their shapes, which can then be edited. A
+        flattened parametric cell is no longer the kit's device: its simulation model was
+        not measured on what it becomes, and the schematic then treats it as a drawn device.
+        Agents cannot do this."""
+        return S.layout_flatten(design, ids)
 
     @tool
     def undo(design: str, steps: int = 1) -> dict:

@@ -97,8 +97,10 @@ def schematic_devices(sch: Schematic) -> list[tuple]:
             out.append((dev["kind"], dname, list(dev["nodes"]), dev["model"],
                         {} if dev["value"] is None else {"value": f"{dev['value']:g}" + ("P" if dev["kind"] == "D" else "")}))
             continue
-        out.append(("M", dname, [dev["d"], dev["g"], dev["s"], dev["b"]], dev["model"],
-                    {"W": f"{dev['w']:.6f}U", "L": f"{dev['l']:.6f}U"}))
+        nf = dev.get("nf", 1)               # fingers are separate transistors side by side, as in the layout
+        for k in range(nf):
+            out.append(("M", dname if nf == 1 else f"{dname}@{k + 1}", [dev["d"], dev["g"], dev["s"], dev["b"]],
+                        dev["model"], {"W": f"{dev['w']:.6f}U", "L": f"{dev['l']:.6f}U"}))
     return out
 
 
@@ -160,11 +162,28 @@ def layout_devices(layout: Layout, sch: Schematic, parasitics: bool = True
     return out, missing, caps
 
 
-def subckt_text(name: str, ports: list[str], devices: list[tuple], names: _Names) -> str:
+def _as_subckt(params: dict, info: dict, size_unit: str) -> dict:
+    """A transistor's parameters for a model that the kit wraps in a subcircuit: only those it
+    declares, and sizes as bare microns for kits that scale them ([spice] size_unit = "um")."""
+    out = {}
+    for k, v in params.items():
+        if k.lower() in info["params"]:
+            out[k.lower()] = v.rstrip("UP") if size_unit == "um" else v
+    return out
+
+
+def subckt_text(name: str, ports: list[str], devices: list[tuple], names: _Names, pdk: Pdk | None = None) -> str:
+    wrapped = {}
+    if pdk is not None:
+        from .devicelimits import scan_models
+        wrapped = {k: m for k, m in scan_models(pdk).items() if m["kind"] == "subckt"}
+    unit = str((pdk.cfg.get("spice", {}) if pdk is not None else {}).get("size_unit", ""))
     lines = [f".subckt {names('subckt:' + name)} {' '.join(names(p) for p in ports)}"]
     for kind, dname, nodes, model, params in devices:
         params = dict(params)
         value = params.pop("value", None)
+        if kind == "M" and model.upper() in wrapped:
+            kind, params = "X", _as_subckt(params, wrapped[model.upper()], unit)
         par = " ".join(f"{k}={v}" for k, v in params.items())
         inst = kind.lower() + names("inst:" + dname)
         if kind in ("R", "C", "L"):             # value first, then an optional model
@@ -281,7 +300,7 @@ class Bench:
                 port_nets.append(p["net"])
         self.port_nets = port_nets
         self.names = _Names()
-        self.subckt = subckt_text(sch.name, port_nets + [self.power, self.ground], self.devices, self.names)
+        self.subckt = subckt_text(sch.name, port_nets + [self.power, self.ground], self.devices, self.names, pdk)
         self.node = {net: f"p{k}" for k, net in enumerate(port_nets)}       # test-bench node per port net
 
     def node_of(self, port: str) -> str:

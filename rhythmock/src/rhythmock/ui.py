@@ -63,7 +63,7 @@ def _state(S: Session, design: str) -> dict:
     if S.has_schematic(design):
         s = S.sch(design)
         out["schematic"] = s.summary()
-        out["unplaced"] = sorted(set(s.instances) - {o["name"] for o in l.instances()})
+        out["unplaced"] = sorted((set(s.instances) | set(s.pcells())) - {o["name"] for o in l.instances()})
         out["lvs"] = S.lvs_summary(design, n_errors=60)
     out["done"] = bool(out["drc"]["clean"] and out["lvs"] and out["lvs"]["match"])
     return out

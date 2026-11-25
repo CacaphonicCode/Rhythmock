@@ -20,7 +20,8 @@ class Schematic:
         self.ports: dict[str, dict] = {}        # port name -> {direction, net}
         self.instances: dict[str, dict] = {}    # inst name -> {master, conns{pin: net}}
         self.source: dict = {}                  # provenance (verilog file, yosys stats)
-        # primitive devices. MOS: name -> {model, d, g, s, b, w, l} (um).
+        # primitive devices. MOS: name -> {model, d, g, s, b, w, l} (um); w is one finger's when nf > 1.
+        # A parametric cell also has nf and pcell: {cell, params}; model, w, l, nf follow from those.
         # Others: name -> {kind: "R"|"C"|"D", model, nodes: [a, b], value}
         #   value = ohms (R), farads (C), junction area in um2 (D; nodes are anode, cathode); may be None
         self.devices: dict[str, dict] = {}
@@ -61,6 +62,9 @@ class Schematic:
             m = self.pdk.lef.macros.get(i["master"])
             area += m.width * m.height if m else 0.0
         return {"name": self.name, "n_instances": len(self.instances), "n_primitive_devices": len(self.devices),
+                **({"parametric_cells": {n: {"cell": d["pcell"]["cell"], "model": d["model"], "w": d["w"], "l": d["l"],
+                                             "nf": d["nf"]} for n, d in sorted(self.pcells().items())}}
+                   if self.pcells() else {}),
                 "n_nets": len(self.nets(include_supplies=False)),          # signal nets
                 "supply_nets": sorted(set(self.nets()) - set(self.nets(include_supplies=False))),
                 "ports": {k: v["direction"] for k, v in self.ports.items()},
@@ -100,10 +104,52 @@ class Schematic:
         out = []
         for name, d in sorted(self.devices.items()):
             why = element_problem(d["value"]) if "nodes" in d else \
-                problem(self.pdk, d["model"], d["w"], d["l"])
+                problem(self.pdk, d["model"], d["w"], d["l"]) or self._pcell_problem(d)
             if why:
                 out.append(f"{name}: {why}")
         return out
+
+    def _pcell_problem(self, d: dict) -> str | None:
+        """A parametric cell's device must be the one its parameters make."""
+        if not d.get("pcell"):
+            return None
+        from .pcells import PcellError, require
+        try:
+            v = require(self.pdk).variant(d["pcell"]["cell"], d["pcell"]["params"])
+        except PcellError as e:
+            return str(e)
+        if not v["device"] or any(d.get(k) != v["device"][k] for k in ("model", "w", "l", "nf")):
+            return f"it is the parametric cell {d['pcell']['cell']}, but its size is not what its parameters make"
+        return None
+
+    def _variant(self, cell: str, params: dict | None) -> dict:
+        from .pcells import PcellError, require
+        try:
+            v = require(self.pdk).variant(cell, params)
+        except PcellError as e:
+            raise SchematicError(str(e)) from None
+        if not v["device"]:
+            raise SchematicError(f"this kit's pdk.toml does not say what device the parametric cell '{cell}' is "
+                                 f"([pcells.cells.{cell}]), so it cannot be in a schematic")
+        return v
+
+    def add_pcell(self, name: str, cell: str, params: dict | None, d: str, g: str, s: str, b: str):
+        """A transistor that is one of the kit's parametric cells."""
+        if name in self.devices or name in self.instances:
+            raise SchematicError(f"'{name}' exists")
+        v = self._variant(cell, params)
+        self.devices[name] = {"d": d, "g": g, "s": s, "b": b, **v["device"],
+                              "pcell": {"cell": cell, "params": dict(v["params"])}}
+
+    def set_pcell_params(self, name: str, params: dict):
+        dev = self.devices.get(name)
+        if dev is None or not dev.get("pcell"):
+            raise SchematicError(f"no parametric cell '{name}' in this schematic")
+        v = self._variant(dev["pcell"]["cell"], {**dev["pcell"]["params"], **(params or {})})
+        dev.update(**v["device"], pcell={"cell": dev["pcell"]["cell"], "params": dict(v["params"])})
+
+    def pcells(self) -> dict[str, dict]:
+        return {n: d for n, d in self.devices.items() if d.get("pcell")}
 
     def require_possible_devices(self):
         bad = self.device_problems()
@@ -206,8 +252,9 @@ class Schematic:
                 order = f"{dev['model']} {val}" if dev["kind"] == "D" else f"{val} {dev['model']}"
                 lines.append(f"{dev['kind']}{dname} {a} {b} {order}".rstrip())
                 continue
-            lines.append(f"M{dname} {sp(dev['d'])} {sp(dev['g'])} {sp(dev['s'])} {sp(dev['b'])} {dev['model']} "
-                         f"W={dev['w']:.6f}U L={dev['l']:.6f}U")
+            for k in range(dev.get("nf", 1)):           # one line per finger
+                lines.append(f"M{dname}{f'_{k + 1}' if dev.get('nf', 1) > 1 else ''} {sp(dev['d'])} {sp(dev['g'])} "
+                             f"{sp(dev['s'])} {sp(dev['b'])} {dev['model']} W={dev['w']:.6f}U L={dev['l']:.6f}U")
         lines.append(".ENDS")
         return "\n".join(lines) + "\n"
 

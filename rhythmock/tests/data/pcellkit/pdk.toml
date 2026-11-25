@@ -1,0 +1,44 @@
+# INVENTED kit for rhythmock's tests of parametric cells: sizes, rules and model
+# values are made up (see device_models/README.md).
+name = "invented kit with parametric cells"
+[tech]
+dbu = 0.001
+mfg_grid = 0.005
+drc_groups = ["foundry"]
+[stdcell]
+power_net = "VDD"
+ground_net = "VSS"
+[lvs.devices]
+active = "AA"
+poly = "GT"
+contact = "CT"
+nplus = "NP"
+pplus = "PP"
+nwell = "NW"
+nmos = "nlv"
+pmos = "plv"
+bulk = "assume_supply"
+[[lvs.devices.mos]]
+type = "nmos"
+model = "nhv"
+on = "HV"
+[[lvs.devices.mos]]
+type = "pmos"
+model = "phv"
+on = "HV"
+[spice]
+vdd = 1.8
+[pcells.cells.nfet]
+device = "mos"
+model = { param = "type", LV = "nlv", HV = "nhv" }
+w = "w"
+l = "l"
+nf = "nf"
+[pcells.cells.pfet]
+device = "mos"
+model = { param = "type", LV = "plv", HV = "phv" }
+w = "w"
+l = "l"
+nf = "nf"
+[pcells.cells.pfet.allowed]
+nf = { min = 1, max = 8 }

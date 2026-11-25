@@ -119,7 +119,10 @@ class Session:
                            "layout_import or by drawing into it with layout_add_shapes.")
         if design not in self._lay or self._stale(design, "layout"):
             if f.exists():
-                self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text(encoding="utf-8")))
+                try:
+                    self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text(encoding="utf-8")))
+                except LayoutError as e:        # a parametric cell the kit can no longer make
+                    raise ApiError(f"the layout of '{design}' cannot be opened: {e}") from e
                 self._mtime[(design, "layout")] = f.stat().st_mtime_ns
             elif design not in self._lay:
                 self._lay[design] = self._new_layout(design)
@@ -463,6 +466,23 @@ class Session:
                                            "not in the PDK files (add its GDS or a [custom_vias] table to pdk.toml)"}
         return out
 
+    def pdk_pcells(self, cell: str | None = None) -> dict:
+        """The kit's parametric cells, or everything about one."""
+        from . import pcells
+        P = pcells.of(self.pdk)
+        if P is None:
+            return {"cells": {}, "note": "this kit has no parametric cells"}
+        try:
+            if cell:
+                return P.describe(cell)
+            return {"cells": {n: {"params": [p["name"] for p in c["params"] if not p["readonly"] and not p["hidden"]],
+                                  "device": (P.mapping(n) or {}).get("device"),
+                                  "model": (P.mapping(n) or {}).get("model")}
+                              for n, c in P.cells().items()},
+                    "transistors_only_as_cells": bool(P.cfg.get("only"))}
+        except pcells.PcellError as e:
+            raise ApiError(str(e)) from e
+
     def pdk_list_cells(self, pattern: str = "*") -> dict:
         cells = []
         for name, m in sorted(self.pdk.lef.macros.items()):
@@ -607,7 +627,7 @@ class Session:
 
     def schematic_edit(self, design: str, op: str, instance: str | None = None, master: str | None = None,
                        connections: dict | None = None, pin: str | None = None, net: str | None = None,
-                       port: str | None = None, direction: str | None = None) -> dict:
+                       port: str | None = None, direction: str | None = None, params: dict | None = None) -> dict:
         s = self.sch(design)
         try:
             if op == "add_instance":
@@ -622,6 +642,11 @@ class Session:
                     s.add_element(instance, c.get("kind", "R"), master or "", c["nodes"], c.get("value"))
                 else:
                     s.add_device(instance, master, c["d"], c["g"], c["s"], c["b"], c["w"], c["l"])
+            elif op == "add_pcell":
+                c = connections or {}
+                s.add_pcell(instance, master, params, c["d"], c["g"], c["s"], c["b"])
+            elif op == "set_params":
+                s.set_pcell_params(instance, params or {})
             elif op == "remove_device":
                 del s.devices[instance]
             elif op == "add_port":
@@ -629,7 +654,8 @@ class Session:
             elif op == "remove_port":
                 s.ports.pop(port, None)
             else:
-                raise ApiError("op must be add_instance | remove_instance | connect | add_device | remove_device | add_port | remove_port")
+                raise ApiError("op must be add_instance | remove_instance | connect | add_device | add_pcell | "
+                               "set_params | remove_device | add_port | remove_port")
         except (SchematicError, KeyError, TypeError, ValueError) as e:
             raise ApiError(str(e)) from e
         self._save(design)
@@ -637,20 +663,37 @@ class Session:
 
     # ------------------------------------------------------------- layout
     def layout_place(self, design: str, instance: str, x: float, y: float, orient: str = "R0",
-                     master: str | None = None) -> dict:
-        """Place (or move) an instance. Schematic instances take their master from the schematic."""
-        l = self.lay(design)
+                     master: str | None = None, params: dict | None = None) -> dict:
+        """Place (or move) an instance. Schematic instances and parametric cells take their
+        master and parameters from the schematic."""
+        l = self.lay(design, create=bool(master))
         sch = self.sch(design) if self.has_schematic(design) else None
+        pc = sch.pcells().get(instance) if sch else None
+        cur = l.instance(instance)
         if sch and instance in sch.instances:
             master = sch.instances[instance]["master"]
-        elif not master:
-            raise ApiError(f"'{instance}' is not a schematic instance; give master= to place a physical-only cell")
-        cur = l.instance(instance)
+        elif pc:
+            if params and {**pc["pcell"]["params"], **params} != pc["pcell"]["params"]:
+                raise ApiError(f"{instance}'s parameters come from the schematic; change them there first "
+                               f"(schematic_edit op=set_params), then place it again")
+            master, params = pc["pcell"]["cell"], pc["pcell"]["params"]
+        elif not master and not cur:
+            raise ApiError(f"'{instance}' is not in the schematic; give master= to place a physical-only or parametric cell")
         try:
+            if cur and cur.get("pcell"):
+                if master and master != cur["pcell"]["cell"]:
+                    l.delete([cur["id"]])
+                    cur = None
             if cur:
-                res = l.modify(cur["id"], x=x, y=y, orient=orient, master=master)
+                ch = {"x": x, "y": y, "orient": orient}
+                if cur.get("pcell"):
+                    res = l.modify(cur["id"], **ch, **({"params": params} if params else {}))
+                else:
+                    res = l.modify(cur["id"], **ch, **({"master": master} if master else {}),
+                                   **({"params": params} if params else {}))
             else:
-                res = l.add({"type": "inst", "name": instance, "master": master, "x": x, "y": y, "orient": orient})
+                o = {"type": "inst", "name": instance, "master": master, "x": x, "y": y, "orient": orient}
+                res = l.add({**o, "params": params} if params is not None else o)
         except LayoutError as e:
             raise ApiError(str(e)) from e
         self._save(design)
@@ -721,6 +764,27 @@ class Session:
         self._save(design)
         return res
 
+    def layout_flatten(self, design: str, ids: list[str]) -> dict:
+        if self.role != "owner":
+            raise ApiError("only the owner can flatten cells (the web UI or the command line): a flattened cell is no "
+                           "longer the kit's device, so what is simulated is no longer what was measured")
+        l = self.lay(design)
+        names = [l.objects[i]["name"] for i in ids if i in l.objects and l.objects[i].get("pcell")]
+        try:
+            made = l.flatten(list(ids))
+        except LayoutError as e:
+            raise ApiError(str(e)) from e
+        plain = []
+        if names and self.has_schematic(design):        # they are ordinary drawn devices from now on
+            for n in names:
+                d = self.sch(design).devices.get(n)
+                if d and d.pop("pcell", None):
+                    plain.append(n)
+        self._save(design)
+        return {"flattened": made, "now_drawn_devices": plain,
+                "note": "these shapes can be edited now; they are no longer the kit's cells, so their simulation model "
+                        "was not measured on them"}
+
     def layout_clear(self, design: str, scope: str = "routing") -> dict:
         """scope: routing (drawn shapes, vias, labels) | all (also instances)"""
         l = self.lay(design)
@@ -761,9 +825,15 @@ class Session:
         conns = {}
         if self.has_schematic(design):
             conns = self.sch(design).instances.get(instance, {}).get("conns", {})
+            dev = self.sch(design).devices.get(instance)
+            if dev and o.get("pcell"):
+                conns = {t.upper(): dev[t] for t in "dgsb"}
         pins = l.instance_pins(o)
         return {"instance": instance, "master": o["master"], "origin": [o["x"], o["y"]], "orient": o["orient"],
                 "bbox": l.object_bbox(o),
+                **({"pcell": {k: o["pcell"][k] for k in ("cell", "params")},
+                    "note": "every piece listed under a terminal must be wired to its net; S and D may be exchanged"}
+                   if o.get("pcell") else {}),
                 "pins": {p: {"net": conns.get(p), "shapes": shapes}
                          for p, shapes in pins.items()}}
 
@@ -1033,7 +1103,7 @@ class Session:
             s = self.sch(design)
             placed = {o["name"] for o in l.instances()}
             out["schematic"] = s.summary()
-            out["unplaced_instances"] = sorted(set(s.instances) - placed)
+            out["unplaced_instances"] = sorted((set(s.instances) | set(s.pcells())) - placed)
         d = _drc.run_drc(l, limit=0)
         out["drc"] = {"clean": d["clean"], "n_violations": d["n_violations"], "n_by_source": d["n_by_source"],
                       "summary": d["summary"],
