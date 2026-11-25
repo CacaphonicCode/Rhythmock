@@ -338,6 +338,9 @@ class Session:
                     "only mark device flavours are not needed unless listed here. DRC still applies to everything "
                     "drawn (well and implant enclosures, gate extension, contact coverage).",
         }
+        from .devicelimits import limits
+        names = [n for n in (c.get("nmos"), c.get("pmos"), *(self.pdk.cfg.get("devices") or {})) if n]
+        out["limits"] = {n: {k: v for k, v in limits(self.pdk, n).items() if k != "bins"} for n in dict.fromkeys(names)}
         for kind in ("resistor", "diode", "capacitor"):
             devs = c.get(kind) or []
             if devs:
@@ -627,7 +630,7 @@ class Session:
                 s.ports.pop(port, None)
             else:
                 raise ApiError("op must be add_instance | remove_instance | connect | add_device | remove_device | add_port | remove_port")
-        except (SchematicError, KeyError, TypeError) as e:
+        except (SchematicError, KeyError, TypeError, ValueError) as e:
             raise ApiError(str(e)) from e
         self._save(design)
         return s.summary()
@@ -1137,6 +1140,10 @@ class Session:
                 "node_names": {k: v for k, v in b.names.map.items() if ":" not in k and k != v},
                 "preview": b.subckt[:1200]}
 
+    def _outside(self, b) -> list[str]:
+        from .devicelimits import simulated_outside
+        return simulated_outside(self.pdk, b.devices)[:50]
+
     @staticmethod
     def _cap_summary(b) -> dict:
         caps = b.wire_caps_ff
@@ -1182,6 +1189,7 @@ class Session:
                 "measures": r["measures"], "avg_supply_power_w": avg_i * b.vdd,
                 "deck": str(self._sim_file(design, f"{source}.deck.cir")),
                 "wire_capacitance_ff": self._cap_summary(b),
+                "outside_model_range": self._outside(b),
                 "note": ("layout source: each net carries its wiring capacitance to ground (area and edge); "
                          "no wire resistance or coupling" if source == "layout" and b.wire_caps_ff else
                          "timing reflects devices and the load capacitors only")}
@@ -1215,7 +1223,7 @@ class Session:
                 r = b.run(stim, outs, len(vecs) * period_ns, period_ns / 100.0, 1.0, None,
                           keep=self._sim_file(design, f"{src}.logic.cir"))
                 t = r["time_ns"]
-                runs[src] = {"unlabelled_ports": b.unlabelled,
+                runs[src] = {"unlabelled_ports": b.unlabelled, "outside": self._outside(b),
                              "steps": [{p: spice.logic_at(b.vdd, t, r["signals"][p], (k + 0.98) * period_ns)
                                         for p in outs} for k in range(len(vecs))]}
         except spice.SpiceError as e:
@@ -1231,6 +1239,8 @@ class Session:
         for src in runs:
             if runs[src]["unlabelled_ports"]:
                 res.setdefault("unlabelled_ports", {})[src] = runs[src]["unlabelled_ports"]
+            if runs[src]["outside"]:
+                res.setdefault("outside_model_range", {})[src] = runs[src]["outside"]
         if source == "both":
             mism = [{"step": k, "port": p, "schematic": runs["schematic"]["steps"][k][p],
                      "layout": runs["layout"]["steps"][k][p]}

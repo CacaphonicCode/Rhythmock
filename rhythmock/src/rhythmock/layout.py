@@ -32,6 +32,17 @@ ORIENTS = {
     "MX": (0, True), "MXR90": (1, True), "MY": (2, True), "MYR90": (3, True),
 }
 
+# what can be changed on an object of each type
+_ANY = {"net", "by"}
+FIELDS = {
+    "inst": _ANY | {"name", "master", "x", "y", "orient"},
+    "rect": _ANY | {"layer", "purpose", "bbox"},
+    "polygon": _ANY | {"layer", "purpose", "points"},
+    "path": _ANY | {"layer", "purpose", "points", "width"},
+    "via": _ANY | {"viadef", "x", "y", "rows", "cols", "enc1", "enc2", "orient"},
+    "label": _ANY | {"layer", "purpose", "x", "y", "text"},
+}
+
 
 class LayoutError(Exception):
     pass
@@ -229,12 +240,19 @@ class Layout:
         return warnings
 
     # ------------------------------------------------------------- editing
-    def add(self, obj: dict, _batch: bool = False) -> dict:
+    def _guard_devices(self, olds: list[dict], news: list[dict]):
+        """Raise when the edit would change a device inside a placed cell (celldevices.py)."""
+        from .celldevices import guard
+        guard(self, olds, news)
+
+    def add(self, obj: dict, _batch: bool = False, check_devices: bool = True) -> dict:
         o = dict(obj)
         prefix = {"inst": "I", "label": "L", "via": "V"}.get(o.get("type"), "S")
         o["id"] = f"{prefix}{self._next}"
         self._validate(o)
         warnings = self._guard([o])
+        if check_devices:
+            self._guard_devices([], [o])
         self._next += 1
         self.objects[o["id"]] = o
         self._touch()
@@ -243,11 +261,12 @@ class Layout:
             res["constraint_warnings"] = warnings
         return res
 
-    def add_many(self, objs: list[dict]) -> list[dict]:
-        """All or nothing: if one object is refused, none is added."""
+    def add_many(self, objs: list[dict], check_devices: bool = True) -> list[dict]:
+        """All or nothing: if one object is refused, none is added. check_devices=False (an
+        import) takes a layout that changes devices of placed cells; LVS reports it."""
         cp = self.checkpoint()
         try:
-            return [self.add(o, _batch=True) for o in objs]
+            return [self.add(o, _batch=True, check_devices=check_devices) for o in objs]
         except Exception:
             self.restore(cp)
             raise
@@ -269,11 +288,16 @@ class Layout:
         if oid not in self.objects:
             raise LayoutError(f"no such object id: {oid}")
         old = self.objects[oid]
+        unknown = sorted(set(changes) - FIELDS[old["type"]])
+        if unknown:
+            raise LayoutError(f"{', '.join(unknown)} cannot be changed on {oid}, which is of type {old['type']}; "
+                              f"it has: {', '.join(sorted(FIELDS[old['type']]))}")
         new = {**old, **{k: v for k, v in changes.items() if v is not None}}
         self._validate(new)
         if any(h["kind"] == "locked" for h in self._constraint_hits(old, ("locked",))):
             raise LayoutError(f"edit rejected: object {oid} lies in a locked region")
         warnings = self._guard([new])
+        self._guard_devices([old], [new])
         self.objects[oid] = new
         self._touch()
         res = {"id": oid, "bbox": self.object_bbox(new)}
@@ -297,6 +321,7 @@ class Layout:
         for n in news:
             self._validate(n)
         warnings = self._guard(news)
+        self._guard_devices(olds, news)
         for n in news:
             self.objects[n["id"]] = n
         self._touch()

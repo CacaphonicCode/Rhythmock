@@ -98,6 +98,12 @@ def _anon_islands(layout: Layout, master: str) -> dict[str, kdb.Region]:
     return out
 
 
+def _cell_devices(pdk) -> str:
+    from .celldevices import not_checked
+    why = not_checked(pdk)
+    return f"NOT checked: {why}" if why else "checked: devices inside placed cells are as the kit made them, or listed"
+
+
 def run_lvs(layout: Layout, sch: Schematic) -> dict:
     pdk = layout.pdk
     ex = Extracted(layout)
@@ -242,12 +248,17 @@ def run_lvs(layout: Layout, sch: Schematic) -> dict:
                                "cell_layer": lay, "routing_layer": other,
                                "bbox": [layout._u(b.left), layout._u(b.bottom), layout._u(b.right), layout._u(b.top)]})
 
+    # a cell is only a black box while nothing drawn changes the devices in it
+    from . import celldevices
+    errors = celldevices.changes(layout) + errors
+
     summary: dict[str, int] = defaultdict(int)
     for e in errors:
         summary[e["type"]] += 1
     return {"match": not errors, "n_errors": len(errors), "summary": dict(summary),
             "nets_total": len(net_terms), "nets_ok": n_ok - sum(1 for e in errors if e["type"] == "short"),
             "physical_only_instances": len(physical_only), "errors": errors[:300],
+            "cell_devices": _cell_devices(pdk),
             "scope": "cell-level connectivity over layers " + ", ".join(ex.layers)}
 
 

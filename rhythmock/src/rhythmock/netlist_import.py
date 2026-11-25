@@ -94,7 +94,7 @@ def import_spice(pdk: Pdk, path: str | Path, top: str | None = None, name: str |
                 par = {k.upper(): v for k, v in d.params.items()}
                 w = spice_length_um(par["W"])
                 dd, g, s, b = (net(n) for n in d.nodes[:4])
-                sch.add_device(dname, d.model, dd, g, s, b, w, spice_length_um(par["L"]))
+                sch.add_device(dname, d.model, dd, g, s, b, w, spice_length_um(par["L"]), check=False)
             elif d.kind == "X":
                 cell = lib_upper.get(d.model.upper())
                 if cell:
@@ -118,7 +118,7 @@ def import_spice(pdk: Pdk, path: str | Path, top: str | None = None, name: str |
                 val = spice_number(raw) if raw is not None else None
                 if d.kind == "D" and val is not None and val < 1e-3:
                     val *= 1e12                 # a diode area given in m2 -> um2
-                sch.add_element(dname, d.kind, d.model, [net(n) for n in d.nodes[:2]], val)
+                sch.add_element(dname, d.kind, d.model, [net(n) for n in d.nodes[:2]], val, check=False)
             else:
                 raise SchematicError(f"{dname}: element type '{d.kind}' is not supported "
                                      f"(X cells/subcircuits, M, R, C and D are)")
@@ -126,6 +126,7 @@ def import_spice(pdk: Pdk, path: str | Path, top: str | None = None, name: str |
     expand(subs[top], "", {p: p for p in subs[top].pins})
     if not sch.instances and not sch.devices:
         raise SchematicError(f"subcircuit {top} is empty")
+    sch.require_possible_devices()              # all problems at once, not one per attempt
     return sch
 
 
@@ -166,6 +167,7 @@ def import_schematic(pdk: Pdk, path: str | Path, fmt: str = "auto", top: str | N
         bad = sorted({i["master"] for i in sch.instances.values()} - set(pdk.lef.macros))
         if bad:
             raise SchematicError(f"cells not in this PDK: {bad}")
+        sch.require_possible_devices()
         sch.name = name or sch.name
         return sch
     if fmt in ("verilog", "verilog_netlist"):

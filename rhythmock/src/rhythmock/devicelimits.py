@@ -1,0 +1,278 @@
+"""What sizes and models a device of a kit can have.
+
+A simulation model describes a device only over the sizes it was measured
+(and fitted) for; outside them the simulator's answer means nothing, or it
+refuses. Limits of a MOS model, strongest first:
+
+1. pdk.toml   [devices.<model>]   w = [min, max], l = [min, max] (microns),
+              or sizes = [[W, L], ...] when only certain sizes exist;
+2. the ranges the model files state: lmin / lmax / wmin / wmax of `.model`
+   cards (a binned model has one card per range), also inside the subcircuit
+   that wraps a model;
+3. the kit's own rules: W cannot be below minWidth of the active layer, nor L
+   below minWidth of poly ([lvs.devices] names the layers).
+
+Where a kit states nothing, nothing is made up: only sizes that cannot exist
+(zero, negative, off the manufacturing grid) are refused. Values in a model file
+that are expressions are not evaluated; such a range counts as not stated.
+"""
+from __future__ import annotations
+
+import math
+import re
+from pathlib import Path
+
+from .cdl import spice_number
+from .pdk import Pdk
+
+_INC = re.compile(r"""^\.inc(?:lude)?\s+["']?([^"']+?)["']?\s*$""", re.I)
+_LIB = re.compile(r"""^\.lib\s+(?:["']([^"']+)["']|(\S+))(?:\s+(\S+))?\s*$""", re.I)
+_RANGE = ("lmin", "lmax", "wmin", "wmax")
+EPS = 1e-6                  # um
+
+
+def _logical_lines(path: Path):
+    cur = None
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = raw.strip()
+        if not s or s[0] in "*$;":
+            continue
+        if s.startswith("+"):
+            if cur is not None:
+                cur += " " + s[1:]
+            continue
+        if cur is not None:
+            yield cur
+        cur = s
+    if cur is not None:
+        yield cur
+
+
+def _um(text: str) -> float | None:
+    v = spice_number(text)
+    return None if v is None else round(v * 1e6, 9)
+
+
+def _model_card(line: str):
+    """(name, type, bin or None) of a `.model` line."""
+    text = re.sub(r"[()]", " ", line)
+    text = re.sub(r"\s*=\s*", "=", text)
+    toks = text.split()
+    if len(toks) < 3:
+        return None
+    rng = {}
+    for t in toks[3:]:
+        k, _, v = t.partition("=")
+        if k.lower() in _RANGE and v:
+            rng[k.lower()] = _um(v)
+    full = all(rng.get(k) is not None for k in _RANGE)
+    return toks[1], toks[2].lower(), rng if full else None
+
+
+def scan_models(pdk: Pdk) -> dict[str, dict]:
+    """Every model and subcircuit of the kit's model files: NAME -> {name, kind, bins}.
+    kind is the model's type (nmos, pmos, r, ...) or "subckt"; bins are the stated
+    size ranges in microns, empty when the files state none."""
+    cache = pdk.__dict__
+    if "_device_models" in cache:
+        return cache["_device_models"]
+    out: dict[str, dict] = {}
+    seen: set = set()
+
+    def note(name, kind, rng):
+        e = out.setdefault(name.upper(), {"name": name, "kind": kind, "bins": []})
+        if rng:
+            e["bins"].append(rng)
+
+    def read(path: Path, section: str | None, depth: int = 0):
+        path = path.resolve()
+        if (path, section) in seen or depth > 40 or not path.is_file():
+            return
+        seen.add((path, section))
+        active = section is None            # with a section: only lines between .lib NAME and .endl
+        sub = None
+        for s in _logical_lines(path):
+            low = s.lower()
+            if low.startswith(".endl"):
+                if section is not None:
+                    active = False
+                continue
+            m = _LIB.match(s)
+            if m:
+                fname, sec = m.group(1) or m.group(2), m.group(3)
+                if sec is None:             # `.lib NAME` opens a section
+                    if section is not None:
+                        active = fname.lower() == section.lower()
+                elif active:
+                    read(path.parent / fname, sec, depth + 1)
+                continue
+            if not active:
+                continue
+            m = _INC.match(s)
+            if m:
+                read(path.parent / m.group(1), None, depth + 1)
+            elif low.startswith(".subckt"):
+                toks = s.split()
+                if len(toks) > 1:
+                    sub = toks[1]
+                    note(sub, "subckt", None)
+            elif low.startswith(".ends"):
+                sub = None
+            elif low.startswith(".model"):
+                card = _model_card(s)
+                if card:
+                    name, kind, rng = card
+                    if sub is not None:     # a model private to a subcircuit states the subcircuit's range
+                        if rng and kind in ("nmos", "pmos"):
+                            note(sub, "subckt", rng)
+                        continue
+                    base, _, k = name.rpartition(".")
+                    if base and k.isdigit():        # nch.3 is a range of the binned model nch
+                        name = base
+                    note(name, kind, rng)
+
+    spice = pdk.cfg.get("spice", {})
+    for f in spice.get("models", []):
+        read(pdk.dir / f, None)
+    for entry in spice.get("model_libs", []):
+        read(pdk.dir / entry[0], entry[1])
+    cache["_device_models"] = out
+    return out
+
+
+def _settings(pdk: Pdk, model: str) -> dict:
+    for name, t in (pdk.cfg.get("devices") or {}).items():
+        if name.upper() == model.upper() and isinstance(t, dict):
+            return t
+    return {}
+
+
+def known_models(pdk: Pdk) -> dict[str, str]:
+    """NAME -> the name as the kit writes it, from everything the kit says about devices."""
+    cfg = (pdk.lvs_cfg or {}).get("devices") or {}
+    names = [cfg[k] for k in ("nmos", "pmos") if cfg.get(k)]
+    for k in ("nmos_aliases", "pmos_aliases"):
+        names += cfg.get(k) or []
+    for kind in ("resistor", "diode", "capacitor"):
+        for spec in cfg.get(kind) or []:
+            names += [spec.get("model")] + list(spec.get("aliases") or [])
+    names += list(pdk.cfg.get("devices") or {})
+    names += [m["name"] for m in scan_models(pdk).values()]
+    for sub in pdk.cdl.values():
+        names += [d.model for d in sub.devices if d.kind != "X"]
+    return {n.upper(): n for n in reversed([n for n in names if n])}
+
+
+def _first(v):
+    return v if isinstance(v, str) else (v[0] if v else None)
+
+
+def limits(pdk: Pdk, model: str) -> dict:
+    """{w_min, w_max, l_min, l_max (microns or None), sizes, bins, source} of a MOS model."""
+    out = {"w_min": None, "w_max": None, "l_min": None, "l_max": None, "sizes": None, "bins": None, "source": ""}
+    t = _settings(pdk, model)
+    if t.get("sizes") or t.get("w") or t.get("l"):
+        if t.get("sizes"):
+            out["sizes"] = [[float(w), float(l)] for w, l in t["sizes"]]
+        for k in "wl":
+            if t.get(k):
+                out[f"{k}_min"], out[f"{k}_max"] = float(t[k][0]), float(t[k][1])
+        out["source"] = f"pdk.toml [devices.{model}]"
+        return out
+    bins = scan_models(pdk).get(model.upper(), {}).get("bins")
+    if bins:
+        out.update(bins=[dict(b) for b in bins], source="the size ranges in the kit's model file",
+                   w_min=min(b["wmin"] for b in bins), w_max=max(b["wmax"] for b in bins),
+                   l_min=min(b["lmin"] for b in bins), l_max=max(b["lmax"] for b in bins))
+        return out
+    cfg = (pdk.lvs_cfg or {}).get("devices") or {}
+    src = []
+    for k, role in (("w", "active"), ("l", "poly")):
+        layer = _first(cfg.get(role))
+        v = pdk.rule_value("minWidth", layer) if layer else None
+        if v is not None:
+            out[f"{k}_min"] = float(v)
+            src.append(f"{k.upper()}: minWidth({layer})")
+    out["source"] = "the kit's rules (" + ", ".join(src) + ")" if src else "none stated by the kit"
+    return out
+
+
+def _bad_number(v) -> bool:
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return True
+    return not math.isfinite(v) or v <= 0
+
+
+def outside(pdk: Pdk, model: str, w: float, l: float) -> str | None:
+    """Why a size is outside what the model covers, or None."""
+    lim = limits(pdk, model)
+    size = f"W={w:g} L={l:g} um"
+    if lim["sizes"] is not None:
+        if any(abs(w - a) < EPS and abs(l - b) < EPS for a, b in lim["sizes"]):
+            return None
+        shown = ", ".join(f"{a:g}/{b:g}" for a, b in lim["sizes"][:20])
+        return f"{size} is not one of the sizes {model} exists in (W/L): {shown} ({lim['source']})"
+    for k, v in (("w", w), ("l", l)):
+        lo, hi = lim[f"{k}_min"], lim[f"{k}_max"]
+        if (lo is not None and v < lo - EPS) or (hi is not None and v > hi + EPS):
+            rng = f"{lo:g} or more" if hi is None else f"{lo:g} to {hi:g}"
+            return f"{size}: {k.upper()} of {model} must be {rng} um ({lim['source']})"
+    if lim["bins"] and not any(b["wmin"] - EPS <= w <= b["wmax"] + EPS and b["lmin"] - EPS <= l <= b["lmax"] + EPS
+                               for b in lim["bins"]):
+        return f"{size}: no size range of {model} covers it ({lim['source']})"
+    return None
+
+
+def problem(pdk: Pdk, model: str, w, l) -> str | None:
+    """Why a MOS device of this model and size cannot be, or None."""
+    for k, v in (("W", w), ("L", l)):
+        try:
+            float(v)
+        except (TypeError, ValueError):
+            return f"{k} must be a number of microns, got {v!r}"
+        if _bad_number(v):
+            return f"{k} must be a positive number of microns, got {v}"
+    w, l = float(w), float(l)
+    known = known_models(pdk)
+    if known and str(model).upper() not in known:
+        return f"unknown model '{model}'; this kit's models: {_some(known)}"
+    why = outside(pdk, model, w, l)
+    if why:
+        return why
+    g = pdk.mfg_grid
+    for k, v in (("W", w), ("L", l)):
+        if g and abs(v / g - round(v / g)) * g > EPS:
+            return f"{k}={v:g} um is not a multiple of the manufacturing grid ({g:g} um), so it cannot be drawn"
+    return None
+
+
+def element_problem(value) -> str | None:
+    """Why an R, C or D element cannot be, or None. Its model name is not checked: netlists name
+    models of elements a kit does not describe, and LVS lists those as not compared."""
+    if value is not None and _bad_number(value):
+        return f"the value must be a positive number, got {value}"
+    return None
+
+
+def _some(known: dict) -> str:
+    names = sorted(set(known.values()))
+    return ", ".join(names[:30]) + (f" and {len(names) - 30} more" if len(names) > 30 else "")
+
+
+def simulated_outside(pdk: Pdk, devices: list[tuple]) -> list[str]:
+    """Devices of a simulation that are outside what their model covers, in words."""
+    from .netlist_import import spice_length_um
+    out = []
+    for kind, name, _nodes, model, params in devices:
+        if kind != "M":
+            continue
+        par = {k.upper(): v for k, v in params.items()}
+        try:
+            why = outside(pdk, model, spice_length_um(par.get("W", "0")), spice_length_um(par.get("L", "0")))
+        except Exception:           # a size written as an expression: nothing to compare
+            continue
+        if why:
+            out.append(f"{name}: {why}")
+    return out

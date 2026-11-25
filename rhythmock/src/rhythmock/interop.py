@@ -44,10 +44,28 @@ def export_stream(layout: Layout, path: str | Path) -> str:
     return str(path)
 
 
+def _differs(pdk, src: kdb.Layout, name: str) -> bool:
+    """Whether a cell of a stream file has other mask geometry than the kit's cell of that name."""
+    scale = kdb.ICplxTrans(src.dbu / pdk.dbu)
+
+    def mask(lay, tr):
+        out: dict = {}
+        for li in lay.layer_indexes():
+            info = lay.get_info(li)
+            lpp = pdk.gds_to_lpp.get((info.layer, info.datatype))
+            if lpp and lpp[1] in pdk.geometry_purposes:
+                r = kdb.Region(lay.cell(name).begin_shapes_rec(li))
+                out.setdefault(lpp, kdb.Region()).insert(r.transformed(tr) if tr else r)
+        return out
+    a, b = mask(src, scale), mask(pdk.lib_layout, None)
+    return any(not (a.get(k, kdb.Region()) ^ b.get(k, kdb.Region())).is_empty() for k in set(a) | set(b))
+
+
 def import_stream(layout: Layout, path: str | Path, top: str | None = None, merge: bool = False) -> dict:
     """Read a GDSII/OASIS file into the layout.  Instances of cells that exist
     in the PDK library become instances; every other cell is flattened into
     polygons; text becomes labels.  Layers are mapped through the PDK layer map."""
+    from . import celldevices
     pdk = layout.pdk
     path = Path(path)
     if not path.exists():
@@ -70,6 +88,7 @@ def import_stream(layout: Layout, path: str | Path, top: str | None = None, merg
     used = {o["name"] for o in layout.instances()} if merge else set()
     counter = [0]
     lib = pdk.lib_layout
+    replaced: set[str] = set()
 
     def inst_name(given):
         if given and str(given) not in used:
@@ -118,6 +137,7 @@ def import_stream(layout: Layout, path: str | Path, top: str | None = None, merg
                 simple = abs(t.mag - 1) < 1e-9 and t.is_ortho()
                 if simple and lib.cell(child.name) is not None and pdk.has_cell(child.name):
                     d = t.disp
+                    replaced.add(child.name)
                     objs.append({"type": "inst", "name": inst_name(inst.property(NAME_PROP) if depth == 0 else None),
                                  "master": child.name, "x": um(d.x), "y": um(d.y),
                                  "orient": _ORIENT_OF[(int(round(t.angle / 90.0)) % 4, t.is_mirror())]})
@@ -129,11 +149,13 @@ def import_stream(layout: Layout, path: str | Path, top: str | None = None, merg
         ids = list(layout.objects)
         if ids:
             layout.delete(ids)
-    res = layout.add_many(objs)
+    res = layout.add_many(objs, check_devices=False)        # what it changes is reported, not refused
     kinds = Counter(o["type"] for o in objs)
     return {"file": str(path), "top": cell.name, "imported": dict(kinds),
             "skipped_unmapped_layers": dict(skipped),
             "constraint_warnings": [w for r in res for w in r.get("constraint_warnings", [])],
+            "cells_replaced_that_differed": sorted(n for n in replaced if _differs(pdk, src, n)),
+            "cell_devices_changed": [e for e in celldevices.changes(layout) if e["kind"] != "joined"],
             "note": "cells with the name of a PDK library cell were replaced by the PDK's own copy"}
 
 

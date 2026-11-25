@@ -16,6 +16,23 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.27.0 (2026-11-25): devices in placed cells are protected; impossible device sizes refused
+
+* The owner asked whether cells with measured behaviour can be changed. They
+  could: `active` drawn over a library cell widened its transistor with DRC
+  clean, cell LVS matching, "done"; poly joining two cells was invisible to
+  cell LVS too. `celldevices.py` compares each placed cell's device regions
+  with and without the drawn shapes; both LVS levels report
+  `cell_device_changed`; `Layout._guard_devices` refuses such edits (add,
+  modify, move, place; not imports, which list them, with
+  `cells_replaced_that_differed`). `layout_modify` refuses unknown fields.
+* `devicelimits.py`: sizes and models of schematic devices (edit, netlist and
+  JSON import; LVS for older saved designs), limits from pdk.toml
+  `[devices.*]`, model-file ranges, or the kit's minWidth rules;
+  `outside_model_range` in simulations; `pdk_info.devices.limits`.
+* Verified: tests written first; the original reproduction through the CLI,
+  MCP and the browser. Full suite: 234 passed. Not verified: other kits.
+
 ## v0.26.0 (2026-11-23): moving the view, sideways scrolling, layers in chip order
 
 * Right-drag pans (context menu off over the picture); a mostly sideways
@@ -733,6 +750,8 @@ Not done / not verified:
 | `antenna.py` | antenna ratio check from `antennaModels` |
 | `spice.py` | netlists for simulation, stimuli, ngspice runner, logic sampling |
 | `tools.py` | the tool list shared by `server.py` and `ui.py` |
+| `celldevices.py` | devices inside placed cells stay as the kit made them (LVS error, refused edits) |
+| `devicelimits.py` | which sizes and models a device can have (settings, model files, rules) |
 | `lvs_devices.py` | MOS extraction and netlist comparison (transistor-level LVS) |
 | `place.py` | row placer with fillers, supply straps |
 | `route.py` | grid router: pin access, Dijkstra per net, retry with reordering |
