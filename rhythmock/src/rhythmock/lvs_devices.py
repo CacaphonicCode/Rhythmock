@@ -142,11 +142,32 @@ class _Log(kdb.GenericNetlistCompareLogger):
 
 
 def extract_devices(layout: Layout, sch: Schematic | None = None):
-    """Returns (holder, netlist, top circuit); keep `holder` alive while using the netlist."""
+    """Transistors (and the resistors, diodes, capacitors described in pdk.toml) and their
+    connections, extracted from the drawn geometry. Returns (holder, netlist, top circuit);
+    keep `holder` alive while using the netlist."""
     pdk = layout.pdk
     cfg = pdk.lvs_cfg.get("devices")
     if not cfg:
         raise DeviceLvsError("pdk.toml has no [lvs.devices] section; transistor-level LVS is not configured")
+    D, flavours, plans = _device_regions(layout, cfg)
+    l2n, flat, H, text_layers = _to_extractor(layout, D)
+    _recognise_devices(l2n, H, cfg, flavours, plans)
+    _connect(l2n, flat, H, cfg, plans, pdk.metal_stack(), text_layers)
+    l2n.extract_netlist()
+    nl = l2n.netlist()
+    circ = nl.circuit_by_name("TOP")
+    if cfg.get("bulk", "assume_supply") == "assume_supply":
+        _tie_bulk_to_supplies(pdk, cfg, circ, plans)
+    nl.make_top_level_pins()
+    nl.purge()
+    return {"l2n": l2n, "flat": flat, "layers": H}, nl, nl.circuit_by_name("TOP")
+
+
+def _device_regions(layout: Layout, cfg: dict):
+    """The regions devices are made of, by role (nsd, psd, ngate, pgate, taps, poly, wells,
+    contact, the metal stack), the transistor types told apart by marker layers, and the
+    resistors, diodes and capacitors of pdk.toml. Returns (regions, flavours, plans)."""
+    pdk = layout.pdk
     regs = layout.regions()
     E = kdb.Region()
     def g(key):                     # a role may name one layer or a list of layers
@@ -200,8 +221,14 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
                     D[f"_{kind[:3]}{k}_{role}"] = region_expr(expr, roles)
                     keys[t] = f"_{kind[:3]}{k}_{role}"
             plans.append((kind, spec, keys))
+    return D, flavours, plans
+
+
+def _to_extractor(layout: Layout, D: dict):
+    """A flat layout of the regions (and the port labels) for KLayout's extractor.
+    Returns (l2n, the flat layout, extractor layer per region, label layers)."""
     flat = kdb.Layout()
-    flat.dbu = pdk.dbu
+    flat.dbu = layout.pdk.dbu
     ft = flat.create_cell("TOP")
     idx = {}
     for k, (n, r) in enumerate(D.items()):
@@ -216,6 +243,11 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
                 kdb.Text(sp(o["text"]).upper(), layout._d(o["x"]), layout._d(o["y"])))
     l2n = kdb.LayoutToNetlist(kdb.RecursiveShapeIterator(flat, ft, []))
     H = {n: l2n.make_polygon_layer(idx[n], n) for n in D}
+    return l2n, flat, H, text_layers
+
+
+def _recognise_devices(l2n, H: dict, cfg: dict, flavours: list, plans: list):
+    """Transistors of each type, then the resistors, diodes and capacitors of pdk.toml."""
     nmos, pmos = cfg.get("nmos", "NMOS"), cfg.get("pmos", "PMOS")
     l2n.extract_devices(kdb.DeviceExtractorMOS4Transistor(nmos),
                         {"SD": H["nsd"], "G": H["ngate"], "P": H["poly"], "W": H["bulk"]})
@@ -233,6 +265,11 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
         else:
             ex = kdb.DeviceExtractorCapacitor(spec["model"], float(spec.get("area_cap", 1.0e-15)))
         l2n.extract_devices(ex, {t: H[key] for t, key in keys.items()})
+
+
+def _connect(l2n, flat, H: dict, cfg: dict, plans: list, stack: list, text_layers: dict):
+    """What conducts into what: diffusion and poly through contacts to the first metal,
+    then up the via stack; labels name the nets they sit on."""
     for n in H:
         l2n.connect(H[n])
     for kind, spec, keys in plans:                   # derived terminal regions join their parent conductor
@@ -257,33 +294,30 @@ def extract_devices(layout: Layout, sch: Schematic | None = None):
         l2n.connect(H[cut], H[hi])
     for n, li in text_layers.items():
         l2n.connect(H[n], l2n.make_text_layer(li, "lbl_" + n))
-    l2n.extract_netlist()
-    nl = l2n.netlist()
-    circ = nl.circuit_by_name("TOP")
-    if cfg.get("bulk", "assume_supply") == "assume_supply":
-        # tap-less libraries: treat wells / substrate as tied to the supply rails
-        vdd = circ.net_by_name(sp(pdk.stdcell.get("power_net", "VDD")).upper())
-        vss = circ.net_by_name(sp(pdk.stdcell.get("ground_net", "VSS")).upper())
-        kinds_of = mos_models(cfg)
-        for d in circ.each_device():
-            cname = d.device_class().name
-            if cname in kinds_of:
-                net = vss if kinds_of[cname] == "nmos" else vdd
-                if net is not None:
-                    d.connect_terminal("B", net)
-        for kind, spec, keys in plans:               # diode sides that sit directly in substrate / well
-            if kind != "diode":
+
+
+def _tie_bulk_to_supplies(pdk, cfg: dict, circ, plans: list):
+    """Tap-less libraries: the wells and the substrate are taken as tied to the supply rails."""
+    sp = Schematic._sp
+    vdd = circ.net_by_name(sp(pdk.stdcell.get("power_net", "VDD")).upper())
+    vss = circ.net_by_name(sp(pdk.stdcell.get("ground_net", "VSS")).upper())
+    kinds_of = mos_models(cfg)
+    for d in circ.each_device():
+        cname = d.device_class().name
+        if cname in kinds_of:
+            net = vss if kinds_of[cname] == "nmos" else vdd
+            if net is not None:
+                d.connect_terminal("B", net)
+    for kind, spec, keys in plans:               # diode sides that sit directly in substrate / well
+        if kind != "diode":
+            continue
+        for term, key in (("A", keys["P"]), ("C", keys["N"])):
+            net = vss if key == "bulk" else vdd if key == "nwell" else None
+            if net is None:
                 continue
-            for term, key in (("A", keys["P"]), ("C", keys["N"])):
-                net = vss if key == "bulk" else vdd if key == "nwell" else None
-                if net is None:
-                    continue
-                for d in circ.each_device():
-                    if d.device_class().name == spec["model"]:
-                        d.connect_terminal(term, net)
-    nl.make_top_level_pins()
-    nl.purge()
-    return {"l2n": l2n, "flat": flat, "layers": H}, nl, nl.circuit_by_name("TOP")
+            for d in circ.each_device():
+                if d.device_class().name == spec["model"]:
+                    d.connect_terminal(term, net)
 
 
 def _alone(pdk, master: str):
