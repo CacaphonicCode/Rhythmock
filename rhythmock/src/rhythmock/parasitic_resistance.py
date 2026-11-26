@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 import klayout.db as kdb
 import klayout.pex as pex
 
+from .unionfind import UnionFind
+
 MIN_R = 1e-3            # ohm
 FIRST_CUT_INDEX = 100   # extractor layer ids of cuts (conductors are 1, 2, ...)
 
@@ -142,7 +144,7 @@ def _named(rn, base: str, ids: dict, owners: dict) -> Network:
     # (rarely, a few internal nodes still come out numbered differently: same circuit, other names)
     nodes = sorted(rn.each_node(), key=_node_order)
     elements = list(rn.each_element())
-    join = _Joins()
+    join = UnionFind()
     for e in elements:
         if e.resistance() < MIN_R:
             join.union(e.a().object_id(), e.b().object_id())
@@ -189,25 +191,6 @@ def _named(rn, base: str, ids: dict, owners: dict) -> Network:
 def _node_order(n):
     b = n.location()
     return (n.type().to_i(), n.layer(), n.port_index(), b.left, b.bottom, b.right, b.top)
-
-
-class _Joins:
-    """Union-find over node ids."""
-
-    def __init__(self):
-        self.parent: dict = {}
-
-    def find(self, a):
-        self.parent.setdefault(a, a)
-        while self.parent[a] != a:
-            self.parent[a] = self.parent[self.parent[a]]
-            a = self.parent[a]
-        return a
-
-    def union(self, a, b):
-        ra, rb = self.find(a), self.find(b)
-        if ra != rb:
-            self.parent[ra] = rb
 
 
 def _one_cut_area(cuts: kdb.Region, dbu: float) -> float:
