@@ -393,6 +393,26 @@ entry or reader if a check fails, add a hand-written test and the format to
 **Done when** `agent verify` passes for each and the example entries carry
 `verified`.
 
+### B12. Parasitics: beyond the rule-based model — ANY
+
+State: v0.32.0 checks the capacitance against kpex and FasterCap
+(`tests/test_second_opinion.py`; how to run: `HANDOFF.md`).
+
+* Coupling between wires alongside each other on neighbouring layers is three
+  times too low (`docs/LIMITATIONS.md`; a strict expected failure in the
+  tests). Ways on: a field solver as an optional engine for `simulate` (kpex
+  can drive FasterCap and writes a netlist; the transistors' own capacitance
+  must then be kept out, which kpex's `--check-device-caps` is about), or a
+  correction fitted to field solves (kpex has a `calibrate` command).
+* The comparison layouts are one hand-wired inverter with wires added. Not
+  compared: the upper metals (kpex's GF180MCU variant has the 1.1 um top
+  metal, ours 0.9 um: same numbers in open_pdks, other heights for a field
+  solver), poly wiring beside poly, layouts with many nets.
+* The resistor network has no independent check (a small finite-difference
+  solver for an L, a T and a step in width would be one).
+* FasterCap builds on Linux only so far (`tools/fastercap/pixi.toml`); kpex
+  needs the KLayout application with Ruby (klayout.de's, not conda-forge's).
+
 ### B7. Smaller items — ANY
 
 * Rule-deck violations carry no measured value (the deck's markers have none);

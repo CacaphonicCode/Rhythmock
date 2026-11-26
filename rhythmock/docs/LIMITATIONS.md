@@ -180,8 +180,22 @@ entry says so and only the tech-file rules decide.
   fringe to the wiring beside it, below and above, with Magic's model; side
   by side on one layer, value / (spacing + offset), shielded by shapes
   between), and the transistors' junctions. Each kind is checked against hand
-  calculations (`tests/test_parasitics.py`) and, for capacitance, against
-  kpex's 2.5D engine on GF180MCU layouts (`HANDOFF.md`, "Second opinion").
+  calculations (`tests/test_parasitics.py`); the capacitance also against two
+  other programs on GF180MCU layouts (`tests/test_second_opinion.py`, in the
+  optional `extract` environment): kpex's 2.5D engine, which follows the same
+  model (every net within 4 %), and FasterCap, a 3D field solver, which
+  follows none (what a wire adds: to ground and beside a close neighbour
+  within 5 %, about 10 % low at 1 um spacing and through floating metal).
+* **Known gap, measured with the field solver:** wires on neighbouring layers
+  that run alongside each other without overlapping couple about three times
+  more than the model says (40 um of Metal2 0.8 um beside a Metal1 wire:
+  0.48 fF here and in kpex's 2.5D engine, 1.45 fF in FasterCap). It is a limit
+  of the rule-based model (Magic's), not of its numbers; the nets' whole
+  capacitance is still within a few percent there, their crosstalk is not.
+  Not compared: Calibre xRC, Quantus/QRC, Magic itself.
+* The wire resistance network comes from KLayout's extractor and has no
+  independent check beyond hand calculations on straight wires (kpex uses the
+  same extractor, and gives the same network).
 * Simplifications: one value per layer (no width or density dependence; real
   extractors use tables); everything within `side_halo_um` (8 um in GF180MCU)
   of an edge is looked at, nothing beyond; the diffusion's own resistance and
