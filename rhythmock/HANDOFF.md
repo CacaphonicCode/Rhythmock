@@ -52,15 +52,20 @@ each one switchable. Until now there was one capacitor to ground per net.
   side-by-side pair counted half, a shield cancelled a whole pair instead of
   the length behind it, and (in the tests themselves) a label placed so that
   the added wire was a dead end.
-* **QUCS not added (the owner left the choice open, 2026-11-25).** Qucs-S is a
-  schematic program that runs ngspice or Xyce underneath. IHP's own Qucs-S
-  examples (IHP-Open-PDK `ihp-sg13g2/libs.tech/qucs-s/examples`) load the
-  kit's ngspice model library and plot ngspice's results. Its own engine
-  (qucsator) is strong in RF analyses (S-parameters, harmonic balance), but
-  the kits publish their transistor models for ngspice and Xyce (GF180MCU's
-  `models/` has exactly those two folders), not for qucsator, and rhythmock
-  already runs the kits' ngspice files. If a second engine is wanted, Xyce is
-  the useful one: the same kits ship models for it.
+* **qucsator not added (the owner left the choice open, 2026-11-25; the
+  question was about the engine, not the Qucs-S program).** qucsator and its
+  maintained successor qucsator-rf (GPL-2.0, github.com/ra3xdh/qucsator_rf)
+  are their own, non-SPICE simulators for RF work: S-parameters, harmonic
+  balance, noise, transmission lines and microstrip. Their only MOSFET models
+  are the classic Shichman-Hodges one (`src/components/devices/mosfet.cpp`,
+  Meyer capacitances) and EKV 2.6 in Verilog-A; there is no BSIM or PSP.
+  The kits' transistors are BSIM4 (FreePDK45 and GF180MCU: level 54, GF180MCU
+  version 4.5) and PSP 103.6 (IHP SG13G2). qucsator could therefore only
+  simulate them with a textbook model in place of the kit's measured one,
+  the very thing parametric cells and kit models exist to avoid. It is not
+  packaged on conda-forge or Ubuntu either. If RF analyses are ever wanted,
+  ngspice has S-parameter analysis and Xyce has harmonic balance, both with
+  the kits' own models (GF180MCU ships ngspice and Xyce models).
 
 ## v0.29.0 (2026-11-25): a real kit with parametric cells (GF180MCU), in the repository
 

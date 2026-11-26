@@ -15,7 +15,7 @@ owner asked about the qucsator simulation engine, not the Qucs-S program.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] qucsator: what the engine can run; try the kits' transistor models in
+1. [x] qucsator: what the engine can run; try the kits' transistor models in
        it if it can be installed; decide (add as an option or say why not).
 2. [ ] Validation against independent tools: the kit's own LVS deck on the
        GF180MCU inverter; the kit's DRC deck against rhythmock's own rules on
