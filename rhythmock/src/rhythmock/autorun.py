@@ -96,11 +96,12 @@ def _assistants_path(given: str | None, ws: W.Workspace | None = None) -> Path:
     return assistants_file()
 
 
-def pick_assistant(found: list[dict], name: str | None, workdir: Path) -> dict:
+def pick_assistant(found: list[dict], name: str | None, workdir: Path, source: Path | None = None) -> dict:
     """By name (exact, then a unique part of the name or program, any case);
-    without a name: the first entry that is installed and not known to be unconnected."""
+    without a name: the first entry that is installed and not known to be unconnected.
+    `source` is the file they were read from (for the message when there are none)."""
     if not found:
-        raise RunError(f"no assistants in {apath}: copy assistants.example.toml (next to it, in USER-DATA/agents/) "
+        raise RunError(f"no assistants in {source or 'assistants.toml'}: copy assistants.example.toml (next to it, in USER-DATA/agents/) "
                        "to assistants.toml (see `rhythmock assistants`)")
     if name:
         n = name.lower()
@@ -138,7 +139,7 @@ def init(ws: W.Workspace, assistant: str, model: str | None = None, assistants_p
     """Declares the workspace's agent, after checking that its program is installed and
     connected. Fails (RunError) if it is not."""
     apath = _assistants_path(assistants_path)
-    a = pick_assistant(A.load(apath), assistant, Path.home())
+    a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
     with_model(a, model, apath)
     h = A.health(a, None, Path.home())
     if not h.get("ready"):
@@ -159,7 +160,7 @@ def show(ws: W.Workspace, out=print) -> int:
     from .userdata import assistants_file
     apath = Path(ag.get("assistants") or assistants_file())
     try:
-        a = pick_assistant(A.load(apath), ag["assistant"], Path.home())
+        a = pick_assistant(A.load(apath), ag["assistant"], Path.home(), apath)
         h = A.health(a, None, Path.home())
     except (RunError, A.AssistantError) as e:
         out(f"agent of {ws.name}: {ag['assistant']}, declared {ag.get('declared')}, but: {e}")
@@ -296,6 +297,65 @@ class _Log:
         self.f.close()
 
 
+def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port: int, ui_port: int):
+    """rhythmock's MCP server (and web UI) for the run, in a process group of its own so
+    stopping it stops everything it started. Returns (process, its log file)."""
+    cmd = [sys.executable, "-m", "rhythmock.server", "--workspace", str(ws_path), "--transport", "streamable-http",
+           "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath), "--fixed-workspace"]
+    if pdk:
+        cmd[3:3] = ["--pdk", pdk]
+    server_log = open(folder / "server.log", "w")
+    kw = {"start_new_session": True} if os.name != "nt" else \
+        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    server = subprocess.Popen(cmd, stdout=server_log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
+    return server, server_log
+
+
+def _wait_for_server(server, mcp_port: int, folder: Path):
+    """Up to 30 s for the server to listen; if it does not, the end of its log says why."""
+    for _ in range(150):
+        if _listening(mcp_port) or server.poll() is not None:
+            break
+        time.sleep(0.2)
+    if not _listening(mcp_port):
+        tail = (folder / "server.log").read_text(errors="replace").splitlines()[-15:]
+        raise RunError("rhythmock's server did not start:\n  " + "\n  ".join(tail))
+
+
+def _banner(run_name, ws, new_ws, a, model, ui_port, mcp_url, inputs, snap, untested, folder) -> list[str]:
+    """What the run prints first: where it runs, how to watch it, how to undo it."""
+    head = [f"rhythmock agent run {run_name}",
+            f"  workspace : {ws.name}  ({ws.path})" + ("  [new]" if new_ws else ""),
+            f"  assistant : {a['name']}" + (f" (model {model})" if model else ""),
+            f"  web UI    : http://127.0.0.1:{ui_port}   (open it to watch)" if ui_port else "  web UI    : off",
+            f"  MCP       : {mcp_url}"]
+    if inputs:
+        head.append(f"  inputs    : {', '.join(str(p.relative_to(ws.path)) for p in inputs)}")
+    if snap:
+        head.append(f"  snapshot  : \"{snap['name']}\" (undo the run: rhythmock -w {ws.name} snapshot restore "
+                    f"\"{snap['name']}\")")
+    head += ["  " + w for w in untested]
+    head.append(f"  full log  : tail -f \"{folder / 'report.txt'}\"")
+    head.append(f"  reasoning : tail -f \"{folder / 'verbose-log.txt'}\"")
+    return head
+
+
+def _echo_calls(activity, log, out, now: float):
+    """The design-tool calls the agent made since the last look: into the report, one line each on screen."""
+    for raw in activity.lines():
+        try:
+            r = json.loads(raw)
+        except ValueError:
+            continue
+        if r.get("source") != "mcp":
+            continue
+        where = f"  {r['design']}" if r.get("design") else ""
+        err = "" if r.get("ok") else f"  ERROR: {r.get('error', '')}"
+        log.event(min(r.get("ts", now), now), "call", f"{r['tool']}{where}  {r.get('args', '')}"
+                  + (f"  ({r.get('ms')} ms)" if r.get("ok") else err), call=r)
+        out(f"  {log.stamp(r.get('ts', now))} {r['tool']}{where}" + (err[:170] if err else ""))
+
+
 def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: str | None = None,
            model: str | None = None, files: list[str] = (), pdk: str | None = None,
            assistants_path: str | None = None, ui_port: int = 8800, mcp_port: int = 8765,
@@ -311,7 +371,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     ws = W.Workspace(workspace) if workspace is not None else None
     apath = _assistants_path(assistants_path, ws)
     declared = (ws.meta().get("agent") or {}) if ws else {}
-    a = pick_assistant(A.load(apath), assistant or declared.get("assistant"), Path.home())
+    a = pick_assistant(A.load(apath), assistant or declared.get("assistant"), Path.home(), apath)
     if not assistant and declared and model is None:
         model = declared.get("model")
     a = with_model(a, model, apath)
@@ -344,14 +404,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     mcp_port = _free_port(mcp_port)
     ui_port = _free_port(ui_port) if ui_port else 0
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
-    cmd = [sys.executable, "-m", "rhythmock.server", "--workspace", str(ws.path), "--transport", "streamable-http",
-           "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath), "--fixed-workspace"]
-    if pdk:
-        cmd[3:3] = ["--pdk", pdk]
-    server_log = open(folder / "server.log", "w")
-    kw = {"start_new_session": True} if os.name != "nt" else \
-        {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
-    server = subprocess.Popen(cmd, stdout=server_log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, **kw)
+    server, server_log = _start_server(ws.path, folder, apath, pdk, mcp_port, ui_port)
     runner = A.Runner(cwd, ws.path)
     t0 = time.time()
     log = _Log(folder / "report.txt", t0)
@@ -360,27 +413,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     interrupted, since = False, 0
     vlog = _VerboseLog(folder, t0)
     try:
-        for _ in range(150):
-            if _listening(mcp_port) or server.poll() is not None:
-                break
-            time.sleep(0.2)
-        if not _listening(mcp_port):
-            tail = (folder / "server.log").read_text(errors="replace").splitlines()[-15:]
-            raise RunError("rhythmock's server did not start:\n  " + "\n  ".join(tail))
-
-        head = [f"rhythmock agent run {run_name}",
-                f"  workspace : {ws.name}  ({ws.path})" + ("  [new]" if new_ws else ""),
-                f"  assistant : {a['name']}" + (f" (model {model})" if model else ""),
-                f"  web UI    : http://127.0.0.1:{ui_port}   (open it to watch)" if ui_port else "  web UI    : off",
-                f"  MCP       : {mcp_url}"]
-        if inputs:
-            head.append(f"  inputs    : {', '.join(str(p.relative_to(ws.path)) for p in inputs)}")
-        if snap:
-            head.append(f"  snapshot  : \"{snap['name']}\" (undo the run: rhythmock -w {ws.name} snapshot restore "
-                        f"\"{snap['name']}\")")
-        head += ["  " + w for w in untested]
-        head.append(f"  full log  : tail -f \"{folder / 'report.txt'}\"")
-        head.append(f"  reasoning : tail -f \"{folder / 'verbose-log.txt'}\"")
+        _wait_for_server(server, mcp_port, folder)
+        head = _banner(run_name, ws, new_ws, a, model, ui_port, mcp_url, inputs, snap, untested, folder)
         for line in head:
             out(line)
         vlog.header(run_name, ws.name, a, model, request, untested)
@@ -400,18 +434,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         while True:
             st = runner.status(since)
             now = time.time()
-            for raw in activity.lines():
-                try:
-                    r = json.loads(raw)
-                except ValueError:
-                    continue
-                if r.get("source") != "mcp":
-                    continue
-                where = f"  {r['design']}" if r.get("design") else ""
-                err = "" if r.get("ok") else f"  ERROR: {r.get('error', '')}"
-                log.event(min(r.get("ts", now), now), "call", f"{r['tool']}{where}  {r.get('args', '')}"
-                          + (f"  ({r.get('ms')} ms)" if r.get("ok") else err), call=r)
-                out(f"  {log.stamp(r.get('ts', now))} {r['tool']}{where}" + (err[:170] if err else ""))
+            _echo_calls(activity, log, out, now)
             # the agent's lines after the calls: every call they mention was logged before they were read
             for line in st["lines"]:
                 agent_lines.append(line)
@@ -554,7 +577,7 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
     program gets `verified = "<version>, <date>"` in its assistants.toml entry. Returns 0
     when every required check passes, 1 otherwise. Uses the program's AI allowance."""
     apath = _assistants_path(assistants_path)
-    a = pick_assistant(A.load(apath), assistant, Path.home())
+    a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
     version = A.program_version(a)
     name = f"verify-{_slug(a['name'])}-{time.strftime('%m%d-%H%M%S')}"
     ws = W.create(name)

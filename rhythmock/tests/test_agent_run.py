@@ -365,3 +365,11 @@ def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, caps
     out = capsys.readouterr().out
     assert code == 1 and '[FAIL] its output was read in the format "claude-stream-json"' in out
     assert "NOT VERIFIED" in out and "TESTING_AGENTS.md" in out
+
+
+def test_no_assistants_is_explained_not_a_crash(tmp_path):
+    """It once raised NameError (the message named a variable the function did not have)."""
+    empty = tmp_path / "assistants.toml"
+    empty.write_text("")
+    with pytest.raises(autorun.RunError, match="no assistants in .*assistants.toml: copy assistants.example.toml"):
+        autorun.pick_assistant([], None, tmp_path, empty)
