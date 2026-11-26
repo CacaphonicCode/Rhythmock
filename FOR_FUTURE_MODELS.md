@@ -419,6 +419,8 @@ module. `rhythmock/` layout:
 | command line | `cli.py`, `client.py` | `tests/test_client_http.py` and others |
 | import and export (GDS, OASIS, SKILL, netlists) | `interop.py`, `netlist_import.py`, `synth.py` | `tests/test_import_ui.py`, `test_flow.py` |
 | simulation | `spice.py` | `tests/test_spice.py` |
+| parasitics in simulation | `parasitics.py` and `parasitic_*.py` (values, wiring, resistance, capacitance) | `tests/test_parasitics.py` |
+| a real kit with parametric cells | `USER-DATA/ProcessDesignKit/gf180mcu/`, `pcells.py` | `tests/test_gf180mcu.py`, `test_crosscheck_gf180.py`, `test_pcells.py` |
 | tasks and scoring for agent experiments | `tasks.py`, `tasks/*.json` | `tests/test_tasks.py` |
 | kit bring-up helpers | `doctor.py`, `compare.py` | `tests/test_doctor_compare.py` |
 
