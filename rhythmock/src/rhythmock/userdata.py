@@ -35,6 +35,3 @@ def assistants_file() -> Path:
     old = Path.cwd() / "assistants.toml"
     return old if not new.exists() and old.exists() else new
 
-
-def assistants_example() -> Path:
-    return user_data() / "agents" / "assistants.example.toml"
