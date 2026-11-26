@@ -16,6 +16,52 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.31.0 (2026-11-25): validated against the kit's own tools; code cleaned up
+
+The owner asked for another pass: validate and test as much as possible, then
+clean the code up for modularity, clarity and readability.
+
+**Validation, each now a test:**
+* The GF180MCU kit's own LVS deck agrees with rhythmock on the inverter
+  (transistor types, W, L, and the junction areas and perimeters given to the
+  model) and fails where rhythmock fails (gate wire missing).
+* The hand-written GF180MCU technology file agrees with the kit's DRC deck,
+  case by case at, under and over each limit: width, spacing and area of
+  Metal1-3, via size/spacing/enclosure, contact size/spacing, 90 random cases
+  (`test_crosscheck_gf180.py`).
+* 40 sizes of the kit's transistors (3.3/5/6 V, fingers, taps, guard rings)
+  measure as their parameters say. Some of the kit's own cells break its deck
+  (drawn by the kit's program alone too), listed in the kit's README.
+* Resistance shows in timing: a 200 um poly feed (5.2 kohm) adds 64 ps,
+  against about 75 ps by hand.
+* Not done: a comparison with another extractor (Magic). Running it needs a
+  download the session's permission check refused; it waits for the owner.
+
+**Bugs found and fixed:** DRC counted faults inside unmodified cells for the
+deck but not for the tech-file rules in a layout of nothing but cells (the
+first fix set aside everything in layouts with no cells; the new cross-check
+caught that); a wire's capacitance went to one network node instead of being
+shared over its ends; netlist node numbers changed from run to run; the agent
+runner crashed (NameError) when no AI program was listed.
+
+**Clean-up** (behaviour unchanged, each checked against saved results):
+* parasitics split by purpose into `parasitic_values.py`, `parasitic_wiring.py`,
+  `parasitic_resistance.py`, `parasitic_capacitance.py` and `parasitics.py`
+  (36 saved netlists: the same circuits);
+* `doctor.check` one function per area (identical answers for three kits);
+* `cli.main`: `_parser()` and a function per larger command (identical --help);
+* `lvs.run_lvs` and `lvs_devices.extract_devices` in named steps (identical
+  LVS answers on 9 layouts); one `unionfind.py` instead of two copies;
+* `devicelimits.scan_models` as a small reader class (identical results on
+  five kits); `celldevices.guard` split by its two jobs; four steps lifted out
+  of the agent runner.
+* Left as they are on purpose: the router, placer, DRC rule interpreter, file
+  parsers and the web server's handler are long because they are algorithms or
+  parsers; they are covered by tests, and splitting them would risk much for
+  little. The tool list in `tools.py` is long but one declaration per tool.
+* qucsator (the Qucs engine, not the Qucs-S program) was looked at and not
+  added: see v0.30.0.
+
 ## v0.30.0 (2026-11-25): all relevant parasitics, each switchable
 
 The owner asked for every relevant parasitic in simulations of the layout,
@@ -52,15 +98,20 @@ each one switchable. Until now there was one capacitor to ground per net.
   side-by-side pair counted half, a shield cancelled a whole pair instead of
   the length behind it, and (in the tests themselves) a label placed so that
   the added wire was a dead end.
-* **QUCS not added (the owner left the choice open, 2026-11-25).** Qucs-S is a
-  schematic program that runs ngspice or Xyce underneath. IHP's own Qucs-S
-  examples (IHP-Open-PDK `ihp-sg13g2/libs.tech/qucs-s/examples`) load the
-  kit's ngspice model library and plot ngspice's results. Its own engine
-  (qucsator) is strong in RF analyses (S-parameters, harmonic balance), but
-  the kits publish their transistor models for ngspice and Xyce (GF180MCU's
-  `models/` has exactly those two folders), not for qucsator, and rhythmock
-  already runs the kits' ngspice files. If a second engine is wanted, Xyce is
-  the useful one: the same kits ship models for it.
+* **qucsator not added (the owner left the choice open, 2026-11-25; the
+  question was about the engine, not the Qucs-S program).** qucsator and its
+  maintained successor qucsator-rf (GPL-2.0, github.com/ra3xdh/qucsator_rf)
+  are their own, non-SPICE simulators for RF work: S-parameters, harmonic
+  balance, noise, transmission lines and microstrip. Their only MOSFET models
+  are the classic Shichman-Hodges one (`src/components/devices/mosfet.cpp`,
+  Meyer capacitances) and EKV 2.6 in Verilog-A; there is no BSIM or PSP.
+  The kits' transistors are BSIM4 (FreePDK45 and GF180MCU: level 54, GF180MCU
+  version 4.5) and PSP 103.6 (IHP SG13G2). qucsator could therefore only
+  simulate them with a textbook model in place of the kit's measured one,
+  the very thing parametric cells and kit models exist to avoid. It is not
+  packaged on conda-forge or Ubuntu either. If RF analyses are ever wanted,
+  ngspice has S-parameter analysis and Xyce has harmonic balance, both with
+  the kits' own models (GF180MCU ships ngspice and Xyce models).
 
 ## v0.29.0 (2026-11-25): a real kit with parametric cells (GF180MCU), in the repository
 
@@ -863,6 +914,12 @@ Not done / not verified:
 | `tasks.py` | graded tasks: setup of a starting point and its prompt |
 | `antenna.py` | antenna ratio check from `antennaModels` |
 | `spice.py` | netlists for simulation, stimuli, ngspice runner, logic sampling |
+| `parasitics.py` | the parasitics switch and the netlist elements: puts each capacitance on a resistor-network node |
+| `parasitic_values.py` | where the parasitics' numbers come from (pdk.toml, tech file, LEF) |
+| `parasitic_wiring.py` | the extracted layout by net and layer, for the parasitics |
+| `parasitic_resistance.py` | one net's resistor network (KLayout's `klayout.pex`) |
+| `parasitic_capacitance.py` | how much capacitance lies where (to the substrate, between nets) |
+| `unionfind.py` | union-find, used by cell-level LVS and the resistor networks |
 | `tools.py` | the tool list shared by `server.py` and `ui.py` |
 | `pcells.py`, `pcell_worker.py` | parametric cells: the kit's program in its own process, checks on every variant |
 | `celldevices.py` | devices inside placed cells stay as the kit made them (LVS error, refused edits) |

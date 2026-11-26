@@ -70,30 +70,50 @@ def _model_card(line: str):
 
 
 def scan_models(pdk: Pdk) -> dict[str, dict]:
-    """Every model and subcircuit of the kit's model files: NAME -> {name, kind, bins}.
-    kind is the model's type (nmos, pmos, r, ...) or "subckt"; bins are the stated
-    size ranges in microns, empty when the files state none."""
-    cache = pdk.__dict__
-    if "_device_models" in cache:
-        return cache["_device_models"]
-    out: dict[str, dict] = {}
-    seen: set = set()
-    uses: dict[str, str] = {}               # subcircuit -> the model of the transistor in it
+    """Every model and subcircuit of the kit's model files: NAME -> {name, kind, bins,
+    params, nodes}. kind is the model's type (nmos, pmos, r, ...) or "subckt"; bins are
+    the stated size ranges in microns, empty when the files state none."""
+    if "_device_models" not in pdk.__dict__:
+        reader = _ModelFiles()
+        spice = pdk.cfg.get("spice", {})
+        for f in spice.get("models", []):
+            reader.read(pdk.dir / f, None)
+        for entry in spice.get("model_libs", []):
+            reader.read(pdk.dir / entry[0], entry[1])
+        pdk.__dict__["_device_models"] = reader.result()
+    return pdk.__dict__["_device_models"]
 
-    def note(name, kind, rng):
-        e = out.setdefault(name.upper(), {"name": name, "kind": kind, "bins": [], "params": set(), "nodes": 0})
-        if kind == "subckt":                # a subcircuit may have the name of the model it wraps
+
+class _ModelFiles:
+    """Reads SPICE model files: .include, .lib sections, .subckt (with the parameters they
+    take and the transistor model inside), .model cards with their size ranges."""
+
+    def __init__(self):
+        self.out: dict[str, dict] = {}
+        self.seen: set = set()
+        self.uses: dict[str, str] = {}         # subcircuit -> the model of the transistor in it
+
+    def result(self) -> dict[str, dict]:
+        for name, inner in self.uses.items():   # a subcircuit is measured where the model in it is
+            if not self.out[name]["bins"] and inner in self.out:
+                self.out[name]["bins"] = list(self.out[inner]["bins"])
+        return self.out
+
+    def _note(self, name, kind, rng):
+        e = self.out.setdefault(name.upper(), {"name": name, "kind": kind, "bins": [], "params": set(), "nodes": 0})
+        if kind == "subckt":                    # a subcircuit may have the name of the model it wraps
             e["kind"] = kind
         if rng and rng not in e["bins"]:
             e["bins"].append(rng)
 
-    def read(path: Path, section: str | None, depth: int = 0):
+    def read(self, path: Path, section: str | None, depth: int = 0):
+        """One file; with a section, only the lines between `.lib SECTION` and `.endl`."""
         path = path.resolve()
-        if (path, section) in seen or depth > 40 or not path.is_file():
+        if (path, section) in self.seen or depth > 40 or not path.is_file():
             return
-        seen.add((path, section))
-        active = section is None            # with a section: only lines between .lib NAME and .endl
-        sub = None
+        self.seen.add((path, section))
+        active = section is None
+        sub = None                              # the subcircuit being read
         for s in _logical_lines(path):
             low = s.lower()
             if low.startswith(".endl"):
@@ -103,56 +123,53 @@ def scan_models(pdk: Pdk) -> dict[str, dict]:
             m = _LIB.match(s)
             if m:
                 fname, sec = m.group(1) or m.group(2), m.group(3)
-                if sec is None:             # `.lib NAME` opens a section
+                if sec is None:                 # `.lib NAME` opens a section
                     if section is not None:
                         active = fname.lower() == section.lower()
-                elif active:
-                    read(path.parent / fname, sec, depth + 1)
+                elif active:                    # `.lib FILE SECTION` reads one of another file
+                    self.read(path.parent / fname, sec, depth + 1)
                 continue
             if not active:
                 continue
             m = _INC.match(s)
             if m:
-                read(path.parent / m.group(1), None, depth + 1)
+                self.read(path.parent / m.group(1), None, depth + 1)
             elif low.startswith(".subckt"):
-                toks = s.split()
-                if len(toks) > 1:
-                    sub = toks[1]
-                    note(sub, "subckt", None)
-                    text = re.sub(r"\s*=\s*", "=", s)
-                    rest = [t for t in text.split()[2:] if t.lower() != "params:"]
-                    e = out[sub.upper()]
-                    e["params"] |= {t.split("=")[0].lower() for t in rest if "=" in t}
-                    e["nodes"] = e["nodes"] or sum("=" not in t for t in rest)
+                sub = self._subckt(s) or sub
             elif low.startswith(".ends"):
                 sub = None
             elif sub is not None and low.startswith(".param"):      # some kits declare them in the body
-                out[sub.upper()]["params"] |= {k.lower() for k in re.findall(r"([A-Za-z_]\w*)\s*=", s)}
+                self.out[sub.upper()]["params"] |= {k.lower() for k in re.findall(r"([A-Za-z_]\w*)\s*=", s)}
             elif sub is not None and low[0] == "m" and len(s.split()) > 5:
-                uses.setdefault(sub.upper(), s.split()[5].upper())
+                self.uses.setdefault(sub.upper(), s.split()[5].upper())
             elif low.startswith(".model"):
-                card = _model_card(s)
-                if card:
-                    name, kind, rng = card
-                    if sub is not None:     # a model private to a subcircuit states the subcircuit's range
-                        if rng and kind in ("nmos", "pmos"):
-                            note(sub, "subckt", rng)
-                        continue
-                    base, _, k = name.rpartition(".")
-                    if base and k.isdigit():        # nch.3 is a range of the binned model nch
-                        name = base
-                    note(name, kind, rng)
+                self._model(s, sub)
 
-    spice = pdk.cfg.get("spice", {})
-    for f in spice.get("models", []):
-        read(pdk.dir / f, None)
-    for entry in spice.get("model_libs", []):
-        read(pdk.dir / entry[0], entry[1])
-    for name, inner in uses.items():        # a subcircuit is measured where the model in it is
-        if not out[name]["bins"] and inner in out:
-            out[name]["bins"] = list(out[inner]["bins"])
-    cache["_device_models"] = out
-    return out
+    def _subckt(self, line: str) -> str | None:
+        toks = line.split()
+        if len(toks) < 2:
+            return None
+        sub = toks[1]
+        self._note(sub, "subckt", None)
+        rest = [t for t in re.sub(r"\s*=\s*", "=", line).split()[2:] if t.lower() != "params:"]
+        e = self.out[sub.upper()]
+        e["params"] |= {t.split("=")[0].lower() for t in rest if "=" in t}
+        e["nodes"] = e["nodes"] or sum("=" not in t for t in rest)
+        return sub
+
+    def _model(self, line: str, sub: str | None):
+        card = _model_card(line)
+        if not card:
+            return
+        name, kind, rng = card
+        if sub is not None:                     # a model private to a subcircuit states the subcircuit's range
+            if rng and kind in ("nmos", "pmos"):
+                self._note(sub, "subckt", rng)
+            return
+        base, _, k = name.rpartition(".")
+        if base and k.isdigit():                # nch.3 is a range of the binned model nch
+            name = base
+        self._note(name, kind, rng)
 
 
 def _settings(pdk: Pdk, model: str) -> dict:

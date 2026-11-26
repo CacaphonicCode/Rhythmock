@@ -33,7 +33,8 @@ def _f(level: str, area: str, what: str, do: str = "") -> dict:
 
 
 def check(pdk_path: str | Path, smoke: bool = True) -> dict:
-    out: list[dict] = []
+    """Every check, in the order a new kit is usually fixed. smoke=False skips the ones
+    that build something (a library cell with DRC, the kit's parametric cells)."""
     try:
         pdk = Pdk(pdk_path)
     except Exception as e:      # the kit does not even load: say so and stop
@@ -43,9 +44,23 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
             "(docs/PDK_GUIDE.md describes every key; USER-DATA/ProcessDesignKit/freepdk45/ is a working example). "
             "A parse error of the tech file with a line number means a construct techfile.py does not know: "
             "add a failing case to tests/test_techfile.py first, then extend the parser.")], "n_fail": 1, "n_warn": 0}
-    t = pdk.tech
+    out: list[dict] = []
+    for section in (_files, _rules, _layers, _vias, _library, _devices, _simulation, _decks):
+        out += section(pdk)
+    if smoke:
+        out += _smoke(pdk, any_fail=any(f["level"] == "FAIL" for f in out))
+        out += _pcells(pdk)
+    n_fail = sum(f["level"] == "FAIL" for f in out)
+    n_warn = sum(f["level"] == "WARN" for f in out)
+    nxt = ("fix the FAIL items above, then run doctor again" if n_fail else
+           "run the whole flow: `rhythmock --pdk <kit> --workspace ws flow examples/mux2.v --top mux2`, then counter4; "
+           "then compare against the real tools (docs/BACKLOG.md A3)")
+    return {"pdk": pdk.name, "findings": out, "n_fail": n_fail, "n_warn": n_warn, "next": nxt}
 
-    # ---------------------------------------------------------------- files
+
+def _files(pdk) -> list[dict]:
+    """Which files of the kit's folders are read, and which decks are run."""
+    out: list[dict] = []
     fd = pdk.found
     if fd["files"] or fd["decks"] or fd["models"]:
         names = [*fd["files"].values(), *[d["file"] for d in fd["decks"]], *fd["models"]]
@@ -64,8 +79,13 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
         out.append(_f("OK", "files", f"rule decks run as pdk.toml [[drc.decks]] says: {', '.join(run)}"))
     if kept:
         out.append(_f("OK", "files", f"rule decks kept for reference, not run: {', '.join(kept)}"))
+    return out
 
-    # ---------------------------------------------------------------- rules
+
+def _rules(pdk) -> list[dict]:
+    """The tech-file rules checked by DRC, and those rhythmock cannot check."""
+    out: list[dict] = []
+    t = pdk.tech
     missing_groups = [g for g in pdk.drc_groups if g not in t.groups]
     if not pdk.drc_groups:
         out.append(_f("FAIL", "rules", "pdk.toml [tech] drc_groups is empty, so no tech-file rule is checked",
@@ -88,8 +108,14 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
                       "parameters to _KNOWN), add a synthetic case to tests/data/minipdk/mini.tf and tests/test_drc.py, "
                       "and a row to docs/LIMITATIONS.md. `rhythmock --pdk <kit> drc <design>` lists the exact entries under "
                       "unsupported_rules. A kind with an unknown parameter is listed as 'name(layers) [parameter]'."))
+    return out
 
-    # ---------------------------------------------------------------- layers
+
+def _layers(pdk) -> list[dict]:
+    """GDS numbers and functions of the layers; the metal stack; the router's layers."""
+    out: list[dict] = []
+    t = pdk.tech
+    rules = t.rules_for(pdk.drc_groups)
     used = {l for r in rules for l in r.layers}
     for v in t.via_defs.values():
         used |= {v.layer1, v.layer2, v.cut_layer}
@@ -122,8 +148,13 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
     if bad or not r.get("layers") or not r.get("pin_layer"):
         out.append(_f("FAIL", "routing", f"pdk.toml [routing] is incomplete or names unknown layers: {bad}",
                       "set layers = [the metals the helper router may use] and pin_layer = the layer of the cell pins"))
+    return out
 
-    # ---------------------------------------------------------------- vias
+
+def _vias(pdk) -> list[dict]:
+    """Standard vias, and fixed vias that have (or lack) geometry."""
+    out: list[dict] = []
+    t = pdk.tech
     fixed = pdk.fixed_vias()
     no_geo = [n for n in t.custom_via_defs if not pdk.custom_via_shapes(n)]
     out.append(_f("OK", "vias", f"{len(t.via_defs)} standard vias, {len(fixed) - len(no_geo)} fixed vias with geometry"))
@@ -131,8 +162,12 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
         out.append(_f("WARN", "vias", f"{len(no_geo)} custom vias cannot be placed (no geometry): {no_geo}",
                       "run `rhythmock --pdk <kit> via-cells --out <dir>` and follow the README it writes "
                       "(exports the via cells from Virtuoso as GDS); then add that GDS to pdk.toml [files] gds"))
+    return out
 
-    # ---------------------------------------------------------------- library
+
+def _library(pdk) -> list[dict]:
+    """The standard cells: LEF, GDS, netlists, timing, sites, supply and filler cells."""
+    out: list[dict] = []
     macros = pdk.lef.macros
     if not macros:
         out.append(_f("WARN", "library", "no LEF macros: there are no standard cells to place",
@@ -166,8 +201,12 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
             out.append(_f("WARN", "library", f"[stdcell] fillers/tie cells missing or not in the LEF: {gone}",
                           "name the kit's filler cells (widest first) and tie cells; without fillers rows have gaps "
                           "(well and implant spacing violations), without tie cells constants cannot be mapped"))
+    return out
 
-    # ---------------------------------------------------------------- devices (transistor LVS, simulation)
+
+def _devices(pdk) -> list[dict]:
+    """pdk.toml [lvs.devices]: what transistor-level LVS and layout simulation need."""
+    out: list[dict] = []
     dv = pdk.lvs_cfg.get("devices", {})
     need = ("active", "poly", "contact", "nplus", "pplus", "nmos", "pmos")
     if not dv:
@@ -201,8 +240,12 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
                               "USER-DATA/ProcessDesignKit/freepdk45/pdk.toml is commented there) naming the layers that form the device"))
         if dv.get("bulk", "assume_supply") == "assume_supply":
             out.append(_f("OK", "devices", "bulk = \"assume_supply\": wells are taken as tied to the supplies, taps are not checked"))
+    return out
 
-    # ---------------------------------------------------------------- simulation, decks
+
+def _simulation(pdk) -> list[dict]:
+    """The simulator and the kit's models."""
+    out: list[dict] = []
     sp = pdk.cfg.get("spice", {})
     if sp:
         if not shutil.which(sp.get("simulator", "ngspice")):
@@ -214,22 +257,35 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
         if gone or not (sp.get("models") or sp.get("model_libs")):
             out.append(_f("WARN", "simulation", f"device model files missing: {gone or 'none configured'}",
                           "simulation needs the kit's SPICE models ([spice] models / model_libs); they stay on your machine"))
-        from .parasitics import describe
-        par = describe(pdk)
-        gaps = {k: par[k].get("missing") or par[k].get("side_missing") for k in ("wire_r", "via_r", "ground_c")}
-        gaps["coupling_c (side by side)"] = par["coupling_c"]["side_missing"]
-        gaps = {k: v for k, v in gaps.items() if v}
-        have = sorted(k for k in ("wire_r", "via_r", "ground_c") if par[k]["layers"])
-        if par["coupling_c"]["over"] or par["coupling_c"]["side"]:
-            have.append("coupling_c")
-        src = ", ".join(f"{k}" for k in par["sources"]) or "nowhere"
-        out.append(_f("OK" if not gaps else "WARN", "parasitics",
-                      f"values for {', '.join(have) or 'nothing'} (from {src})" +
-                      ("" if not gaps else "; none for " + "; ".join(f"{k}: {', '.join(v)}" for k, v in gaps.items())),
-                      "" if not gaps else "missing values leave that layer out of that kind; add them in pdk.toml "
-                      "[parasitics.<layer>] if the kit's documents give them (docs/PDK_GUIDE.md)"))
+        out += _parasitics(pdk)
     else:
         out.append(_f("WARN", "simulation", "no [spice] section: the simulate tools are off", "see USER-DATA/ProcessDesignKit/freepdk45/pdk.toml"))
+    return out
+
+
+def _parasitics(pdk) -> list[dict]:
+    """Which parasitics the kit has values for, and where they came from."""
+    out: list[dict] = []
+    from .parasitics import describe
+    par = describe(pdk)
+    gaps = {k: par[k].get("missing") or par[k].get("side_missing") for k in ("wire_r", "via_r", "ground_c")}
+    gaps["coupling_c (side by side)"] = par["coupling_c"]["side_missing"]
+    gaps = {k: v for k, v in gaps.items() if v}
+    have = sorted(k for k in ("wire_r", "via_r", "ground_c") if par[k]["layers"])
+    if par["coupling_c"]["over"] or par["coupling_c"]["side"]:
+        have.append("coupling_c")
+    src = ", ".join(f"{k}" for k in par["sources"]) or "nowhere"
+    out.append(_f("OK" if not gaps else "WARN", "parasitics",
+                  f"values for {', '.join(have) or 'nothing'} (from {src})" +
+                  ("" if not gaps else "; none for " + "; ".join(f"{k}: {', '.join(v)}" for k, v in gaps.items())),
+                  "" if not gaps else "missing values leave that layer out of that kind; add them in pdk.toml "
+                  "[parasitics.<layer>] if the kit's documents give them (docs/PDK_GUIDE.md)"))
+    return out
+
+
+def _decks(pdk) -> list[dict]:
+    """Rule decks configured in pdk.toml, and whether KLayout can run them."""
+    out: list[dict] = []
     decks = pdk.cfg.get("drc", {}).get("decks", [])
     if not decks:
         out.append(_f("WARN", "decks", "no rule deck configured: DRC is the tech-file rules only",
@@ -243,9 +299,16 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
             out.append(_f("WARN", "decks", "configured decks are skipped: "
                           + klayout_app(d.get("program", "klayout"))["reason"].split(". Install")[0],
                           "install a current KLayout from https://www.klayout.de/build.html (tested: 0.30.13)"))
+    return out
 
-    # ---------------------------------------------------------------- smoke test: one library cell on its own
-    if smoke and macros and not any(f["level"] == "FAIL" for f in out):
+
+def _smoke(pdk, any_fail: bool) -> list[dict]:
+    """One library cell placed on its own must be DRC clean (skipped after a FAIL)."""
+    out: list[dict] = []
+    from .drc import run_drc
+    from .layout import Layout
+    macros = pdk.lef.macros
+    if macros and not any_fail:
         try:
             cells = sorted((m for m in macros if pdk.has_cell(m) and not pdk.is_dont_use(m) and pdk.signal_pins(m)),
                            key=lambda m: macros[m].width)
@@ -269,10 +332,14 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
         except Exception as e:
             out.append(_f("FAIL", "smoke", f"placing one library cell and running DRC failed: {type(e).__name__}: {e}",
                           "run `rhythmock --pdk <kit> flow examples/mux2.v --top mux2` for the full traceback"))
+    return out
 
-    # ---------------------------------------------------------------- parametric cells: each one, with its defaults
+
+def _pcells(pdk) -> list[dict]:
+    """Each of the kit's parametric cells, made with its default parameters."""
+    out: list[dict] = []
     from . import pcells
-    P = pcells.of(pdk) if smoke else None
+    P = pcells.of(pdk)
     if P is not None:
         try:
             names = sorted(P.cells())
@@ -299,13 +366,7 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
                               'add [pcells.cells.<name>] (docs/PDK_GUIDE.md); device = "none" for cells with no device'))
         except pcells.PcellError as e:
             out.append(_f("FAIL", "pcells", str(e), "the kit's Python in parametric_cells/ does not run"))
-
-    n_fail = sum(f["level"] == "FAIL" for f in out)
-    n_warn = sum(f["level"] == "WARN" for f in out)
-    nxt = ("fix the FAIL items above, then run doctor again" if n_fail else
-           "run the whole flow: `rhythmock --pdk <kit> --workspace ws flow examples/mux2.v --top mux2`, then counter4; "
-           "then compare against the real tools (docs/BACKLOG.md A3)")
-    return {"pdk": pdk.name, "findings": out, "n_fail": n_fail, "n_warn": n_warn, "next": nxt}
+    return out
 
 
 def render(res: dict) -> str:

@@ -190,6 +190,13 @@ entry says so and only the tech-file rules decide.
   diffusion have one value. A kit gives values only for what its files hold:
   FreePDK45 has no side-by-side coupling and no poly capacitance to the
   substrate (`rhythmock doctor` and `pdk_info` say which are missing).
+* A layout gives the same netlist each time, except that in rare cases a few
+  internal resistor-network nodes of one net are numbered differently (KLayout's
+  extractor places them so; the circuit is the same).
+* A wire's capacitance is shared over the network nodes on it (half at each end
+  of a straight wire, the pi model): right for Elmore delay, an approximation of
+  a long wire's distributed delay (a 5 kohm poly feed: 64 ps simulated, about
+  75 ps by a hand estimate for the distributed wire; not compared with a finer model).
 * `outside_model_range` in the answer names devices whose size the kit's
   model does not cover; the numbers for those mean nothing.
 * Results are only as good as the model files in `[spice]`. The bundled

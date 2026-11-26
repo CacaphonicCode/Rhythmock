@@ -309,21 +309,8 @@ def _report(a, W):
     return 0
 
 
-def main(argv: list[str] | None = None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv:
-        print(GUIDE)
-        return 0
-    argv = _expand_load(argv)
-    k = 0                               # global options before the command go to the server too
-    while k + 1 < len(argv) and argv[k] in ("--pdk", "--workspace", "-w"):
-        k += 2
-    if argv[k:k + 1] == ["mcp"]:
-        from .server import main as server_main
-        return server_main(argv[:k] + argv[k + 1:])
-    if argv and argv[0] in ("tools", "call"):        # client of a running server; needs no PDK
-        from .client import main as client_main
-        return client_main(argv)
+def _parser() -> argparse.ArgumentParser:
+    """Every command and its options."""
     ap = argparse.ArgumentParser(prog="rhythmock", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pdk", help="kit: a folder name in ProcessDesignKit/ (rhythmock pdk list) or a path; "
@@ -471,7 +458,193 @@ def main(argv: list[str] | None = None):
     dr.add_argument("--no-smoke", action="store_true", help="skip placing one library cell and running DRC on it")
     vc = sub.add_parser("via-cells", help="custom vias without geometry; --out writes the Virtuoso export script")
     vc.add_argument("--out", help="directory for via_cells.il and README_via_cells.md")
-    a = ap.parse_args(argv)
+    return ap
+
+
+def _agent(a, W, chosen: bool) -> int:
+    """Run, set up or verify an AI agent on the workspace."""
+    from . import autorun as R
+    ws = W.Workspace(a.workspace)
+    if a.action == "init":
+        if not a.text:
+            raise R.RunError("which assistant? e.g. rhythmock -w NAME agent init claude -m opus")
+        return R.init(ws, a.text, a.model, a.assistants)
+    if a.action == "show":
+        return R.show(ws)
+    if a.action == "verify":
+        return R.verify(a.assistant or a.text, a.model, a.assistants, record=a.record,
+                        timeout_s=a.timeout, ui_port=a.ui_port if a.ui_port else 0, mcp_port=a.mcp_port)
+    text = a.text
+    if a.prompt_file:
+        from pathlib import Path
+        text = Path(a.prompt_file).expanduser().read_text(encoding="utf-8")
+    return R.prompt(text or "", workspace=ws.path if chosen else None, assistant=a.assistant,
+                    model=a.model, files=a.file, pdk=a.pdk, assistants_path=a.assistants,
+                    ui_port=a.ui_port, mcp_port=a.mcp_port, timeout_s=a.timeout, verbose=a.verbose,
+                    keep_open=a.keep_open, snapshot=not a.no_snapshot)
+
+
+def _kit_check(a, show) -> int:
+    """doctor and via-cells: look at the kit only; they must work when it does not load."""
+    from . import kits as K
+    from . import doctor
+    try:
+        kit = K.resolve(a.pdk, need_config=False) if a.pdk else K.for_workspace(None, a.workspace)
+    except K.KitError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    if a.cmd == "via-cells":
+        show(doctor.via_cells(kit, a.out))
+        return 0
+    res = doctor.check(kit, smoke=not a.no_smoke)
+    print(json.dumps(res, indent=1) if a.json else doctor.render(res))
+    return 1 if res["n_fail"] else 0
+
+
+def _compare(a, S, show) -> int:
+    """Compare a layout's DRC/LVS verdicts with the real tools' reports."""
+    from . import compare as cmp
+    from pathlib import Path
+    try:
+        res = cmp.compare(S, a.gds, a.calibre, a.top, a.netlist, a.lvs_report, a.tolerance)
+    except cmp.CompareError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    text = json.dumps(res, indent=1) if a.json else cmp.render(res)
+    if a.out:
+        Path(a.out).write_text(text, encoding="utf-8")
+        print(f"report written to {a.out}; DRC {'agree' if res['drc']['agree'] else 'DIFFER'}")
+    else:
+        print(text)
+    return 0 if res["drc"]["agree"] and res.get("lvs", {}).get("agree", True) else 1
+    return 0
+
+
+def _flow(a, S, show) -> int:
+    """Synthesize or import, place, route, check, export: the whole flow in one command."""
+    from pathlib import Path
+    from .netlist_import import detect_format
+    d = a.design or a.top or Path(a.verilog).stem
+    if a.schematic or detect_format(a.verilog) != "verilog":
+        r = S.schematic_import(d, a.verilog, top=a.top)
+        print(f"import    : {json.dumps(r['cell_counts'])} primitive devices: {r['n_primitive_devices']}")
+    else:
+        if not a.top:
+            raise ApiError("--top is required for Verilog")
+        print("synthesis :", json.dumps(S.synthesize(d, a.top, verilog_path=a.verilog)["cell_counts"]))
+    for fmt in ("spice", "spice_transistor", "verilog", "svg"):
+        S.schematic_export(d, fmt)
+    if a.stop_after == "synth":
+        return 0
+    pl = S.auto_place(d, utilization=a.utilization)
+    S.add_power_straps(d)
+    print(f"placement : {pl['placed']} cells, {pl['rows']} rows, core {pl['core_bbox']}")
+    if a.stop_after == "place":
+        return 0
+    r = S.auto_route(d)
+    print(f"routing   : {r['n_routed']} nets routed, {len(r['failed'])} failed")
+    for x in r["failed"]:
+        print(f"            failed {x['net']}: {x['reason']}")
+    drc, lvs = S.run_drc(d), S.run_lvs(d)
+    print(f"DRC       : {'clean' if drc['clean'] else 'VIOLATIONS'} {drc['summary']} "
+          f"constraint violations: {drc['n_constraint_violations']} "
+          f"(library-internal, not counted: {drc['library_internal']['count']})")
+    print(f"LVS       : {'match' if lvs['match'] else 'MISMATCH'} {lvs['summary']}")
+    print("GDS       :", S.export_gds(d)["path"])
+    print("picture   :", S.render(d))
+    v = S.design_save(d, "result of rhythmock flow")["saved"]["version"]
+    print(f"saved     : version {v} (Revert in the web UI returns to it)")
+    return 0 if drc["clean"] and lvs["match"] else 1
+    return 0
+
+
+def _assistants(a, S, show) -> int:
+    """Health check of the AI agent programs in assistants.toml."""
+    from pathlib import Path as _P
+    from . import assistants as _A
+    from .userdata import assistants_file
+    path = _P(a.assistants) if a.assistants else assistants_file()
+    found = _A.load(path)
+    if not found:
+        print(f"no assistants in {path}: copy assistants.example.toml (in USER-DATA/agents/) there")
+        return 1
+    srv = S.agent_server()
+    url = f"{srv['address']}/mcp" if srv.get("attached") and srv.get("address") else None
+    print(f"{path}; rhythmock MCP server: {url or 'not running (start it with: pixi run ui)'}")
+    for h in _A.health_all(found, url, _P.cwd()):
+        state = "ready" if h.get("ready") else "not installed" if h.get("installed") is False else "NOT READY"
+        print(f"\n{h['name']}: {state}")
+        for k in ("path", "version", "connection", "hint"):
+            if h.get(k):
+                print(f"  {k:10s} {h[k]}")
+        for w in h.get("untested") or []:
+            print(f"  {w}")
+    print("\nOnly a test run shows whether an agent may really use the tools: Test in the web UI's Assistant tab.")
+    return 0
+    return 0
+
+
+def _sim(a, S, show) -> int:
+    """Logic check by SPICE: one line per step, schematic and layout side by side."""
+    vec = json.loads(open(a.vectors).read()) if a.vectors else None
+    r = S.simulate_logic(a.design, a.source, vec, a.clock, a.period, parasitics=a.parasitics)
+    outs = r["outputs"]
+    for row in r["table"]:
+        cols = "  ".join(f"{src}: " + " ".join(f"{p}={row[src][p]}" for p in outs)
+                         for src in ("schematic", "layout") if src in row)
+        print(f"{row['step']:3d}  " + " ".join(f"{k}={v}" for k, v in row["in"].items()) + "  ->  " + cols)
+    if "layout_matches_schematic" in r:
+        print("layout matches schematic" if r["layout_matches_schematic"]
+              else f"MISMATCH in {len(r['mismatches'])} place(s): {r['mismatches'][:5]}")
+        return 0 if r["layout_matches_schematic"] else 1
+    return 0
+
+
+def _export(a, S, show) -> int:
+    """Write a design in a format Virtuoso can read."""
+    if a.format in ("cdl", "verilog"):
+        r = S.schematic_export(a.design, "spice" if a.format == "cdl" else "verilog", a.output)
+        r.pop("preview", None)
+        show(r)
+    else:
+        show(S.export_layout(a.design, a.format, a.output, a.cell_lib))
+    return 0
+
+
+def _task(a, S, show) -> int:
+    """Prepared exercises for AI agents: list, set up, prepare a run."""
+    from . import tasks
+    if a.action == "list":
+        for t in tasks.list_tasks():
+            print(f"{t['name']:32s} level {t['level']}  {t['title']}")
+    else:
+        if not a.task:
+            raise ApiError("give a task name or file")
+        if a.action == "prepare-run":
+            if not a.dir:
+                raise ApiError("prepare-run needs --dir (an empty directory for the agent)")
+            show(tasks.prepare_run(S, a.task, a.dir, a.design, a.port, a.calls))
+        else:
+            show(tasks.setup(S, a.task, a.design))
+    return 0
+
+
+def main(argv: list[str] | None = None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print(GUIDE)
+        return 0
+    argv = _expand_load(argv)
+    k = 0                               # global options before the command go to the server too
+    while k + 1 < len(argv) and argv[k] in ("--pdk", "--workspace", "-w"):
+        k += 2
+    if argv[k:k + 1] == ["mcp"]:
+        from .server import main as server_main
+        return server_main(argv[:k] + argv[k + 1:])
+    if argv and argv[0] in ("tools", "call"):        # client of a running server; needs no PDK
+        from .client import main as client_main
+        return client_main(argv)
+    a = _parser().parse_args(argv)
 
     def show(x):
         print(json.dumps(x, indent=1))
@@ -493,41 +666,13 @@ def main(argv: list[str] | None = None):
         if a.cmd == "report":
             return _report(a, W)
         if a.cmd == "agent":
-            ws = W.Workspace(a.workspace)
-            if a.action == "init":
-                if not a.text:
-                    raise R.RunError("which assistant? e.g. rhythmock -w NAME agent init claude -m opus")
-                return R.init(ws, a.text, a.model, a.assistants)
-            if a.action == "show":
-                return R.show(ws)
-            if a.action == "verify":
-                return R.verify(a.assistant or a.text, a.model, a.assistants, record=a.record,
-                                timeout_s=a.timeout, ui_port=a.ui_port if a.ui_port else 0, mcp_port=a.mcp_port)
-            text = a.text
-            if a.prompt_file:
-                from pathlib import Path
-                text = Path(a.prompt_file).expanduser().read_text(encoding="utf-8")
-            return R.prompt(text or "", workspace=ws.path if chosen else None, assistant=a.assistant,
-                            model=a.model, files=a.file, pdk=a.pdk, assistants_path=a.assistants,
-                            ui_port=a.ui_port, mcp_port=a.mcp_port, timeout_s=a.timeout, verbose=a.verbose,
-                            keep_open=a.keep_open, snapshot=not a.no_snapshot)
+            return _agent(a, W, chosen)
     except (W.WorkspaceError, K.KitError, R.RunError, R.A.AssistantError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
     if a.cmd in ("doctor", "via-cells"):                 # look at the kit only; must work when it does not load
-        from . import doctor
-        try:
-            kit = K.resolve(a.pdk, need_config=False) if a.pdk else K.for_workspace(None, a.workspace)
-        except K.KitError as e:
-            print(f"error: {e}", file=sys.stderr)
-            return 2
-        if a.cmd == "via-cells":
-            show(doctor.via_cells(kit, a.out))
-            return 0
-        res = doctor.check(kit, smoke=not a.no_smoke)
-        print(json.dumps(res, indent=1) if a.json else doctor.render(res))
-        return 1 if res["n_fail"] else 0
+        return _kit_check(a, show)
 
     try:
         preset = load_constraint_file(a.constraints) if getattr(a, "constraints", None) else None
@@ -537,54 +682,9 @@ def main(argv: list[str] | None = None):
         if a.cmd == "info":
             show(S.pdk_info())
         elif a.cmd == "compare":
-            from . import compare as cmp
-            from pathlib import Path
-            try:
-                res = cmp.compare(S, a.gds, a.calibre, a.top, a.netlist, a.lvs_report, a.tolerance)
-            except cmp.CompareError as e:
-                print(f"error: {e}", file=sys.stderr)
-                return 2
-            text = json.dumps(res, indent=1) if a.json else cmp.render(res)
-            if a.out:
-                Path(a.out).write_text(text, encoding="utf-8")
-                print(f"report written to {a.out}; DRC {'agree' if res['drc']['agree'] else 'DIFFER'}")
-            else:
-                print(text)
-            return 0 if res["drc"]["agree"] and res.get("lvs", {}).get("agree", True) else 1
+            return _compare(a, S, show)
         elif a.cmd == "flow":
-            from pathlib import Path
-            from .netlist_import import detect_format
-            d = a.design or a.top or Path(a.verilog).stem
-            if a.schematic or detect_format(a.verilog) != "verilog":
-                r = S.schematic_import(d, a.verilog, top=a.top)
-                print(f"import    : {json.dumps(r['cell_counts'])} primitive devices: {r['n_primitive_devices']}")
-            else:
-                if not a.top:
-                    raise ApiError("--top is required for Verilog")
-                print("synthesis :", json.dumps(S.synthesize(d, a.top, verilog_path=a.verilog)["cell_counts"]))
-            for fmt in ("spice", "spice_transistor", "verilog", "svg"):
-                S.schematic_export(d, fmt)
-            if a.stop_after == "synth":
-                return 0
-            pl = S.auto_place(d, utilization=a.utilization)
-            S.add_power_straps(d)
-            print(f"placement : {pl['placed']} cells, {pl['rows']} rows, core {pl['core_bbox']}")
-            if a.stop_after == "place":
-                return 0
-            r = S.auto_route(d)
-            print(f"routing   : {r['n_routed']} nets routed, {len(r['failed'])} failed")
-            for x in r["failed"]:
-                print(f"            failed {x['net']}: {x['reason']}")
-            drc, lvs = S.run_drc(d), S.run_lvs(d)
-            print(f"DRC       : {'clean' if drc['clean'] else 'VIOLATIONS'} {drc['summary']} "
-                  f"constraint violations: {drc['n_constraint_violations']} "
-                  f"(library-internal, not counted: {drc['library_internal']['count']})")
-            print(f"LVS       : {'match' if lvs['match'] else 'MISMATCH'} {lvs['summary']}")
-            print("GDS       :", S.export_gds(d)["path"])
-            print("picture   :", S.render(d))
-            v = S.design_save(d, "result of rhythmock flow")["saved"]["version"]
-            print(f"saved     : version {v} (Revert in the web UI returns to it)")
-            return 0 if drc["clean"] and lvs["match"] else 1
+            return _flow(a, S, show)
         elif a.cmd == "ui":
             from .ui import serve
             from .restart import restart_in
@@ -594,64 +694,17 @@ def main(argv: list[str] | None = None):
             print(json.dumps(r, indent=1) if a.json else r["text"])
             return 0 if r["all_done"] and not r["failed"] else 1
         elif a.cmd == "assistants":
-            from pathlib import Path as _P
-            from . import assistants as _A
-            from .userdata import assistants_file
-            path = _P(a.assistants) if a.assistants else assistants_file()
-            found = _A.load(path)
-            if not found:
-                print(f"no assistants in {path}: copy assistants.example.toml (in USER-DATA/agents/) there")
-                return 1
-            srv = S.agent_server()
-            url = f"{srv['address']}/mcp" if srv.get("attached") and srv.get("address") else None
-            print(f"{path}; rhythmock MCP server: {url or 'not running (start it with: pixi run ui)'}")
-            for h in _A.health_all(found, url, _P.cwd()):
-                state = "ready" if h.get("ready") else "not installed" if h.get("installed") is False else "NOT READY"
-                print(f"\n{h['name']}: {state}")
-                for k in ("path", "version", "connection", "hint"):
-                    if h.get(k):
-                        print(f"  {k:10s} {h[k]}")
-                for w in h.get("untested") or []:
-                    print(f"  {w}")
-            print("\nOnly a test run shows whether an agent may really use the tools: Test in the web UI's Assistant tab.")
-            return 0
+            return _assistants(a, S, show)
         elif a.cmd == "sim":
-            vec = json.loads(open(a.vectors).read()) if a.vectors else None
-            r = S.simulate_logic(a.design, a.source, vec, a.clock, a.period, parasitics=a.parasitics)
-            outs = r["outputs"]
-            for row in r["table"]:
-                cols = "  ".join(f"{src}: " + " ".join(f"{p}={row[src][p]}" for p in outs)
-                                 for src in ("schematic", "layout") if src in row)
-                print(f"{row['step']:3d}  " + " ".join(f"{k}={v}" for k, v in row["in"].items()) + "  ->  " + cols)
-            if "layout_matches_schematic" in r:
-                print("layout matches schematic" if r["layout_matches_schematic"]
-                      else f"MISMATCH in {len(r['mismatches'])} place(s): {r['mismatches'][:5]}")
-                return 0 if r["layout_matches_schematic"] else 1
+            return _sim(a, S, show)
         elif a.cmd == "import-layout":
             show(S.layout_import(a.design, a.file, a.top, a.merge))
         elif a.cmd == "export":
-            if a.format in ("cdl", "verilog"):
-                r = S.schematic_export(a.design, "spice" if a.format == "cdl" else "verilog", a.output)
-                r.pop("preview", None)
-                show(r)
-            else:
-                show(S.export_layout(a.design, a.format, a.output, a.cell_lib))
+            return _export(a, S, show)
         elif a.cmd == "import":
             show(S.schematic_import(a.design, a.netlist, a.format, a.top))
         elif a.cmd == "task":
-            from . import tasks
-            if a.action == "list":
-                for t in tasks.list_tasks():
-                    print(f"{t['name']:32s} level {t['level']}  {t['title']}")
-            else:
-                if not a.task:
-                    raise ApiError("give a task name or file")
-                if a.action == "prepare-run":
-                    if not a.dir:
-                        raise ApiError("prepare-run needs --dir (an empty directory for the agent)")
-                    show(tasks.prepare_run(S, a.task, a.dir, a.design, a.port, a.calls))
-                else:
-                    show(tasks.setup(S, a.task, a.design))
+            return _task(a, S, show)
         elif a.cmd == "score":
             show(S.score(a.design, a.source))
         elif a.cmd == "drc":

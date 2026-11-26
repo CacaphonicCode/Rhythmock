@@ -258,18 +258,29 @@ def guard(layout: Layout, olds: list[dict], news: list[dict]):
     if not_checked(layout.pdk):
         return
     if cells_only(layout.pdk):
-        new = _drawn_boxes(layout, news)
-        if new:
-            gone = {o["id"] for o in olds}
-            was = _drawn_boxes(layout, list(layout.objects.values()))
-            rest = _drawn_boxes(layout, [o for o in layout.objects.values() if o["id"] not in gone])
-            added = _drawn_gates(rest + new) - _drawn_gates(was)
-            if not added.is_empty():
-                b = added.bbox()
-                raise LayoutError("edit rejected: it draws a transistor at "
-                                  f"{[layout._u(v) for v in (b.left, b.bottom, b.right, b.top)]}. In this kit transistors "
-                                  "are placed as parametric cells (pdk_pcells), never drawn: their models were measured "
-                                  "on the kit's own shapes")
+        _refuse_drawn_transistors(layout, olds, news)
+    _refuse_cell_changes(layout, olds, news)
+
+
+def _refuse_drawn_transistors(layout: Layout, olds: list[dict], news: list[dict]):
+    """In a kit whose transistors come only as parametric cells ([pcells] only = true)."""
+    new = _drawn_boxes(layout, news)
+    if new:
+        gone = {o["id"] for o in olds}
+        was = _drawn_boxes(layout, list(layout.objects.values()))
+        rest = _drawn_boxes(layout, [o for o in layout.objects.values() if o["id"] not in gone])
+        added = _drawn_gates(rest + new) - _drawn_gates(was)
+        if not added.is_empty():
+            b = added.bbox()
+            raise LayoutError("edit rejected: it draws a transistor at "
+                              f"{[layout._u(v) for v in (b.left, b.bottom, b.right, b.top)]}. In this kit transistors "
+                              "are placed as parametric cells (pdk_pcells), never drawn: their models were measured "
+                              "on the kit's own shapes")
+
+
+def _refuse_cell_changes(layout: Layout, olds: list[dict], news: list[dict]):
+    """A drawn shape (or a newly placed cell) that changes the devices of a placed cell;
+    a change that was there before the edit (an imported layout) does not count."""
     if not (layout.instances() or any(n["type"] == "inst" for n in news)):
         return
     gone = {o["id"] for o in olds}
