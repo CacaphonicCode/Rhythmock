@@ -23,6 +23,13 @@ https://github.com/mflowgen/freepdk-45nm for reference under those terms.
 Python dependencies (installed from PyPI, not bundled): klayout (GPL-3.0),
 yowasp-yosys (ISC), mcp (MIT), pytest (MIT). Optional external programs: ngspice (BSD), Icarus Verilog (GPL), KLayout (GPL), Playwright (Apache 2.0) with Chrome or Chromium.
 
+Optional second opinions on the parasitics, only in the pixi environment
+`extract` (not installed by default, not bundled): kpex 0.12.0
+(https://github.com/iic-jku/kpex, GPL-3.0-or-later), run as a separate program
+by the comparison tests; rhythmock's code does not import it. Its formulas were
+read to understand Magic's fringe model; rhythmock's implementation is its own,
+with the numbers taken from open_pdks (Apache 2.0).
+
 ## GF180MCU
 
 Under `USER-DATA/ProcessDesignKit/gf180mcu/`, these are unmodified copies from
