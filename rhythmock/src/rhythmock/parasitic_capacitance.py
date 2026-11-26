@@ -89,8 +89,8 @@ def _planes(wiring) -> list[tuple[str, dict[int, kdb.Region]]]:
     planes = []
     if wiring.active and any(r in wiring.extracted for r in ("nsd", "psd", "ntap", "ptap")):
         planes.append((wiring.active, {n.cluster_id: d for n in wiring.nets if not (d := wiring.diffusion(n)).is_empty()}))
-    for layer in wiring.conductors:
-        nets = {n.cluster_id: r for n in wiring.nets if not (r := wiring.shapes(n, layer)).is_empty()}
+    for layer in wiring.conductors:                 # with the wiring on no net (floating)
+        nets = {n.cluster_id: r for n in wiring.all_nets if not (r := wiring.shapes(n, layer)).is_empty()}
         planes.append((layer, nets))
     return planes
 

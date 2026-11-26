@@ -149,7 +149,8 @@ attofarads), the LEF (`RESISTANCE RPERSQ`, `CAPACITANCE CPERSQDIST`,
     fringe_up = { Metal2 = 0.0329 }       # its edges to a layer above, beside them (fF/um)
     [parasitics.Contact]
     res_ohm    = 6.3                 # per cut
-    res_ohm_on = { Poly2 = 8.0 }     # a cut on that layer below
+    res_ohm_on = { Poly2 = 8.0, Pplus = 5.2 }   # a cut on that layer below; for a contact on
+                                     # diffusion, the implant layer (n+ or p+) it lies in
 
 The edge values are the full fringe of an edge with nothing beside it. How it
 is shared out over what lies beside the edge (Magic's model, with its numbers

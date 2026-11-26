@@ -3,6 +3,10 @@
 Built on the device extraction (lvs_devices.extract_devices), which names poly, the
 contact and the diffusions by their role ("poly", "contact", "nsd", ...) and metals by
 their own names; here every layer is asked for by the name the kit uses.
+
+The extraction keeps only nets with a device or a pin. Wiring on no net (floating
+metal: a shield, a dummy piece) still takes capacitance from the nets around it, so it
+is found here from the shapes no net has (`floating`; pieces joined by a via are one).
 """
 from __future__ import annotations
 
@@ -11,8 +15,19 @@ import math
 import klayout.db as kdb
 
 from .parasitic_values import conductors, role_layer
+from .unionfind import UnionFind
 
 DIFFUSION_ROLES = ("nsd", "psd", "ntap", "ptap")
+
+
+class FloatingNet:
+    """Wiring connected to nothing: the nets' stand-in for it (ids below zero)."""
+
+    def __init__(self, cluster_id: int, name: str, shapes: dict[str, kdb.Region]):
+        self.cluster_id, self.name, self.layer_shapes = cluster_id, name, shapes
+
+    def each_terminal(self):
+        return iter(())
 
 
 class Wiring:
@@ -26,10 +41,12 @@ class Wiring:
         stack = self.pdk.metal_stack()
         self.first_metal = stack[0][0] if stack else None
         self.conductors = [l for l in conductors(self.pdk) if self.has(l)]
-        self.nets = list(circ.each_net())
-        self.net_by_id = {n.cluster_id: n for n in self.nets}
+        self.nets = list(circ.each_net())                   # the circuit's nets
         self._shapes: dict[tuple[int, str], kdb.Region] = {}
         self._labels = self._find_labels()
+        self.floating = self._find_floating()
+        self.all_nets = self.nets + self.floating
+        self.net_by_id = {n.cluster_id: n for n in self.all_nets}
 
     def _key(self, layer: str) -> str:
         if layer == self.poly:
@@ -43,6 +60,8 @@ class Wiring:
 
     def shapes(self, net, layer: str) -> kdb.Region:
         """A net's shapes on a layer, merged (cached)."""
+        if isinstance(net, FloatingNet):
+            return net.layer_shapes.get(layer, kdb.Region())
         k = (net.cluster_id, layer)
         if k not in self._shapes:
             self._shapes[k] = (self.l2n.shapes_of_net(net, self.extracted[self._key(layer)], True).merged()
@@ -96,6 +115,43 @@ class Wiring:
         for side in (1, -1):
             p = kdb.Point(mid.x + int(round(side * edge.dy() / n)), mid.y - int(round(side * edge.dx() / n)))
             found = self.l2n.probe_net(self.extracted[self._key(layer)], p)
-            if found is not None:
-                return found
+            if found is not None and found.cluster_id in self.net_by_id:
+                return self.net_by_id[found.cluster_id]
+            spot = kdb.Region(kdb.Box(p, p).enlarged(1))
+            for f in self.floating:
+                if not (self.shapes(f, layer) & spot).is_empty():
+                    return f
         return None
+
+    def _find_floating(self) -> list[FloatingNet]:
+        """The wiring no net has, per piece; pieces joined by a contact or via are one."""
+        pieces: list[tuple[str, kdb.Polygon]] = []
+        for layer in self.conductors:
+            taken = kdb.Region()
+            for net in self.nets:
+                taken += self.shapes(net, layer)
+            pieces += [(layer, p) for p in (self.every_shape(layer) - taken).merged().each()]
+        if not pieces:
+            return []
+        join = UnionFind()
+        stack = [(self.poly, self.contact, self.first_metal)] if self.poly and self.contact else []
+        for lo, cut, hi in stack + list(self.pdk.metal_stack()):
+            for c in self.every_shape(cut).each() if cut else []:
+                cr = kdb.Region(c)
+                touching = [k for k, (layer, p) in enumerate(pieces)
+                            if layer in (lo, hi) and not (kdb.Region(p) & cr).is_empty()]
+                for k in touching[1:]:
+                    join.union(touching[0], k)
+        groups: dict[int, list[int]] = {}
+        for k in range(len(pieces)):
+            groups.setdefault(join.find(k), []).append(k)
+        order = {l: i for i, l in enumerate(self.conductors)}
+        ordered = sorted(groups.values(), key=lambda ks: min((order[pieces[k][0]], pieces[k][1].bbox().left,
+                                                              pieces[k][1].bbox().bottom) for k in ks))
+        out = []
+        for i, ks in enumerate(ordered, start=1):
+            shapes: dict[str, kdb.Region] = {}
+            for k in ks:
+                shapes.setdefault(pieces[k][0], kdb.Region()).insert(pieces[k][1])
+            out.append(FloatingNet(-i, f"floating{i}", {l: r.merged() for l, r in shapes.items()}))
+        return out

@@ -19,7 +19,7 @@ live in their own optional pixi environments, and their tests skip elsewhere.
 
 1. [x] pixi environment `extract` with kpex (PyPI `kpex`, GPL-3.0, run as a
        separate program, never imported by Rhythmock's own code); THIRD_PARTY.md.
-2. [ ] Compare kpex's 2.5D engine with Rhythmock on the GF180MCU test layouts
+2. [x] Compare kpex's 2.5D engine with Rhythmock on the GF180MCU test layouts
        (inverter, wires side by side, wire over wire, poly feed); a test in the
        `extract` environment that skips without kpex; results in HANDOFF.md.
        First run (scratch, 7 layouts): the big numbers agree within 0.2-4.5 %
@@ -31,7 +31,7 @@ live in their own optional pixi environments, and their tests skip elsewhere.
        edge's own layer stops it; `defaultsideoverlap` values into pdk.toml.
        Today a close neighbour does not shield the fringe (+12-20 % on dense
        wires) and wiring beside a wire on another layer is missed.
-   2b. [ ] Floating metal: a piece of wiring on no net is dropped (its
+   2b. [x] Floating metal: a piece of wiring on no net is dropped (its
        capacitance between the nets it lies between is lost, -22 % in the
        shield case). Keep it and remove its node exactly (series of
        capacitors: C_ij += C_ki C_kj / sum C_k).
@@ -51,6 +51,12 @@ started, whatever files you find; run `git status` and
 ## Log
 
 (newest first)
+
+* 2, 2b: floating metal (found in parasitic_wiring.py, node removed in
+  parasitics.py); p+ contacts 5.2 ohm; `tests/test_second_opinion.py` (7
+  layouts against kpex, nets within 4 %). Resistance: kpex's wire network is
+  the same to six digits (both use KLayout's extractor: no independent check);
+  kpex has 5.9 ohm per poly contact where open_pdks, our source, says 8.
 
 * 2a: fringe model; gates take the wiring's fringe and overlap; capacitors
   added up per node pair. kpex on 7 layouts: every net and pair within 3 %,

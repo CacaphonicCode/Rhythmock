@@ -184,12 +184,14 @@ entry says so and only the tech-file rules decide.
   kpex's 2.5D engine on GF180MCU layouts (`HANDOFF.md`, "Second opinion").
 * Simplifications: one value per layer (no width or density dependence; real
   extractors use tables); everything within `side_halo_um` (8 um in GF180MCU)
-  of an edge is looked at, nothing beyond; a floating shape shields but takes
-  no capacitance itself; the diffusion's own resistance and
-  the gate's capacitances are left to the transistor model; contacts on n+ and
-  p+ diffusion have one value. A kit gives values only for what its files hold:
-  FreePDK45 has no side-by-side coupling and no poly capacitance to the
-  substrate (`rhythmock doctor` and `pdk_info` say which are missing).
+  of an edge is looked at, nothing beyond; the diffusion's own resistance and
+  the gate's capacitances are left to the transistor model; a well is ground
+  (no capacitance or resistance of its own). A kit gives values only for what
+  its files hold: FreePDK45 has no side-by-side coupling, no fringe to wiring
+  above, and no poly capacitance to the substrate (`rhythmock doctor` and
+  `pdk_info` say which are missing).
+* Wiring on no net (floating metal) takes capacitance from the nets around it;
+  its node is removed exactly, so those nets are coupled through it.
 * A layout gives the same netlist each time, except that in rare cases a few
   internal resistor-network nodes of one net are numbered differently (KLayout's
   extractor places them so; the circuit is the same).

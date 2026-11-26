@@ -4,7 +4,7 @@ the difference, so everything else cancels out.
 
 GF180MCU values (pdk.toml [parasitics], from open_pdks): Metal1 0.09 ohm/sq, area 0.029304 fF/um2,
 edge 0.040002 fF/um, side 0.033896 fF/(spacing + 0.034 um); Metal2 over Metal1 0.059027 fF/um2 and
-0.049021 fF/um of edge; a contact on poly 8 ohm, on diffusion 6.3 ohm."""
+0.049021 fF/um of edge; a contact on poly 8 ohm, on n+ diffusion 6.3 ohm, on p+ 5.2 ohm."""
 import pytest
 
 from rhythmock import spice
@@ -112,7 +112,8 @@ def test_wire_resistance_is_squares_times_sheet_resistance(S):
 
 def test_contact_and_via_resistance(S):
     """With via_r the input reaches the gates through one contact on poly (8 ohm); the nmos
-    source reaches VSS through its two contacts on diffusion in parallel (6.3 / 2 ohm)."""
+    source reaches VSS through its two contacts on n+ diffusion in parallel (6.3 / 2 ohm), the
+    pmos source VDD through its four on p+ diffusion (5.2 / 4 ohm)."""
     inverter(S, input=long_input(20.0))
     on, off = bench(S, ["wire_r", "via_r"]).devices, bench(S, ["wire_r"]).devices
     g_on, g_off = (resistance(d, "a", gate_of(d, "nmos_3p3")) for d in (on, off))
@@ -120,6 +121,14 @@ def test_contact_and_via_resistance(S):
     s_on, s_off = (resistance(d, "VSS", source_of(d, "nmos_3p3")) for d in (on, off))
     # the two contacts sit at different places along the metal, so they are not quite in parallel
     assert s_on - s_off == pytest.approx(6.3 / 2, rel=0.02)
+    p_on, p_off = (resistance(d, "VDD", source_of(d, "pmos_3p3")) for d in (on, off))
+    # four contacts 0.5 um apart along a 0.38 um wide Metal1 strip (0.118 ohm between
+    # neighbours), fed from one end: a ladder, a little more than 5.2 / 4
+    step = 0.5 / 0.38 * 0.09
+    ladder = [("R", "", [f"m{k}", "diffusion"], "", {"value": "5.2"}) for k in range(4)]
+    ladder += [("R", "", [f"m{k}", f"m{k + 1}"], "", {"value": str(step)}) for k in range(3)]
+    assert p_on - p_off == pytest.approx(resistance(ladder, "m0", "diffusion"), rel=0.01)
+    assert 5.2 / 4 < p_on - p_off < 6.3 / 4
 
 
 def test_without_resistance_the_nets_are_single_nodes(S):
@@ -185,16 +194,30 @@ def test_wires_on_two_layers_side_by_side_couple_through_their_fringe(S):
 
 def test_a_neighbour_takes_the_fringe_it_stands_in(S):
     """A wire's edge fringe to the substrate stops at the first shape beside it on its layer: a
-    floating Metal1 strip 0.3 um above the input, 40 um long, leaves 40 um of the input's upper
-    edge only the first 0.3 um of its fringe (Metal1 to substrate: 0.040002 fF/um, spread from
-    0.029304 fF/um2)."""
+    Metal1 wire of the output 0.3 um above the input, 40 um longer, leaves 40 um more of the
+    input's upper edge only the first 0.3 um of its fringe (Metal1 to substrate: 0.040002
+    fF/um, spread from 0.029304 fF/um2)."""
     ground = []
-    for shapes in ([], [R("Metal1", -60.0, 2.87, -20.0, 3.21)]):
-        d = inverter(S, f"n{len(shapes)}", input=long_input(100.0))
-        S.layout_add_shapes(d, shapes)
-        ground.append(bench(S, ["ground_c"], d).parasitics["ground_ff"]["a"])
+    for start in (-20.0, -60.0):
+        d = inverter(S, f"n{-start:g}", input=long_input(100.0))
+        S.layout_add_shapes(d, [R("Metal1", start, 2.87, 1.17, 3.21)])
+        ground.append(bench(S, True, d).parasitics["ground_ff"]["a"])
     lost = 40 * 0.040002 * fringe(0.3, 8.0, area_ff=0.029304)
     assert ground[0] - ground[1] == pytest.approx(lost, rel=0.01)
+
+
+def test_floating_metal_with_coupling_switched_off_is_ground(S):
+    """Without coupling, what a net has to a floating strip counts as to ground, like any other
+    net's (the usual decoupled extraction)."""
+    inverter(S, input=long_input(100.0))
+    S.layout_add_shapes("inv", [R("Metal1", -60.0, 2.9, -10.0, 3.2)])
+    off = bench(S, ["ground_c"]).parasitics
+    assert off["coupling_ff"] == {} and "floating1" not in off["ground_ff"]
+    alone = inverter(S, "alone", input=long_input(100.0))
+    gained = off["ground_ff"]["a"] - bench(S, ["ground_c"], alone).parasitics["ground_ff"]["a"]
+    # the side coupling to the strip, less the fringe of the input's upper edge it stands in
+    by_hand = 0.033896 * 50 / (0.33 + 0.034) - 50 * 0.040002 * fringe(0.33, 8.0, 0.029304)
+    assert gained == pytest.approx(by_hand, rel=0.01)
 
 
 def test_wires_side_by_side_couple_and_a_wire_between_shields(S):
@@ -213,8 +236,18 @@ def test_wires_side_by_side_couple_and_a_wire_between_shields(S):
     assert open_ == pytest.approx(0.033896 * 50.35 / (1.0 + 0.034), rel=0.02)
     S.layout_add_shapes(far, [R("Metal1", -60.0, 2.9, -10.0, 3.2)])
     shielded = bench(S, True, far).parasitics["coupling_ff"]["a | y"] - before
-    # 40 of the 50.35 um are behind it (the wire also passes over the input's poly: that part stays)
-    assert open_ - shielded == pytest.approx(0.033896 * 40 / (1.0 + 0.034), rel=0.01)
+    # 40 of the 50.35 um are behind it (the wire also passes over the input's poly: that part
+    # stays). The strip is on no net, so the two wires are coupled through it instead, like
+    # capacitors in series: input to strip (50 um, 0.33 um apart), strip to output (40 um,
+    # 0.37 um apart), and the strip's own capacitance to the substrate (its area; of its long
+    # edges' fringe only what the neighbours leave; its ends and the 10 um with no neighbour above).
+    to_input, to_output = 0.033896 * 50 / (0.33 + 0.034), 0.033896 * 40 / (0.37 + 0.034)
+    to_substrate = (50 * 0.3 * 0.029304 + 0.040002 * (50 * fringe(0, 0.33, 0.029304) + 40 * fringe(0, 0.37, 0.029304)
+                                                      + 10 + 2 * 0.3))
+    through = to_input * to_output / (to_input + to_output + to_substrate)
+    direct = open_ - 0.033896 * 40 / (1.0 + 0.034)
+    assert shielded == pytest.approx(direct + through, rel=0.01)
+    assert shielded > open_                # floating metal between two wires couples them more, not less
 
 
 def test_coupling_switched_off_goes_to_ground(S):

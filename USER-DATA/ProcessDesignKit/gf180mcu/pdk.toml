@@ -83,7 +83,7 @@ thr         = "2"
 # from open_pdks gf180mcu/magic/gf180mcu-extract.tech (Apache 2.0, commit 2fdf40d5, 2026-11-20),
 # whose capacitances are from the foundry document PDS_035_03, converted here from aF to fF.
 # The sheet resistances agree with the kit's own model file (device_models/sm141064.ngspice,
-# section res_typical). Contacts on p+ diffusion are 5.2 ohm there; one value (n+) is used here.
+# section res_typical).
 [parasitics]
 side_halo_um = 8.0      # open_pdks: sidehalo 8, fringeshieldhalo 8
 
@@ -141,7 +141,7 @@ over = { COMP = [0.00611, 0.031213], Poly2 = [0.006337, 0.031513], Metal1 = [0.0
 
 [parasitics.Contact]
 res_ohm = 6.3
-res_ohm_on = { Poly2 = 8.0 }
+res_ohm_on = { Poly2 = 8.0, Pplus = 5.2 }   # open_pdks: contact pc 8000, pdc 5200 (ndc 6300 above)
 
 [parasitics.Via1]
 res_ohm = 4.5

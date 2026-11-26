@@ -9,7 +9,8 @@
         over = { Metal1 = [0.059, 0.049] }   # over a lower layer: [fF/um2, fF/um of edge]
         fringe_up = { Metal2 = 0.033 }       # this layer's edges to a layer above, beside them (fF/um)
         res_ohm         = 4.5         # a cut layer: ohm per cut
-        res_ohm_on      = { Poly2 = 8.0 }    # a cut on that layer below
+        res_ohm_on      = { Poly2 = 8.0, Pplus = 5.2 }   # a cut on that layer below (for a contact
+                                             #   on diffusion: the implant layer it lies in)
      [parasitics] side_halo_um = 8.0        # how far out from an edge its fringe and its
                                             #   side-by-side neighbours are looked for
   2. the technology file's techLayerProperties: sheetResistance, contactResistance,
