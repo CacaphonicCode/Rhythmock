@@ -139,18 +139,62 @@ def test_capacitance_to_ground_is_area_and_edge(S):
     assert caps[0] - caps[1] == pytest.approx(by_hand, rel=1e-3)
 
 
+def fringe(near, far, area_ff=0.059027, halo=8.0):
+    """Magic's fringe model: the part of an edge's fringe that reaches a shape lying from `near`
+    to `far` um out from it (spread 0.02 per aF/um2 of the pair's area value; the 8 um halo = 1)."""
+    import math
+    a = 0.02 * area_ff * 1e3
+    return (math.atan(a * far) - math.atan(a * near)) / math.atan(a * halo)
+
+
+# the output's Metal2: from a via on its Metal1 up to y 12 (out of reach of the input, 8 um),
+# then left along y 12.0 - 12.3
+UP_AND_LEFT = [R("Via1", 0.855, 3.37, 1.115, 3.63), R("Metal2", 0.8, 3.36, 1.125, 12.3),
+               R("Metal2", -40.0, 12.0, 1.125, 12.3)]
+
+
 def test_a_wire_over_another_net_couples_to_it(S):
-    """A Metal2 strip of the output crosses the Metal1 input (1.0 x 0.34 um of overlap and two
-    0.34 um edges over it) and the input's poly (0.28 x 0.28 um, two 0.28 um edges; Metal2 over
-    Poly2 0.019263 fF/um2, 0.036179 fF/um)."""
-    over = [R("Via1", 0.855, 3.37, 1.115, 3.63), R("Metal2", -40.0, 3.36, 1.125, 3.64),
-            R("Metal2", -40.0, 1.0, -39.0, 3.64)]
+    """The output's Metal2 comes down across the Metal1 input (x -40..-39): 1.0 x 0.34 um of
+    overlap (Metal2 over Metal1 0.059027 fF/um2); its two sides see the input beyond them for
+    the whole 8 um (0.34 um each, 0.049021 fF/um); and the input's two edges see the Metal2
+    above, beside them (Metal1 edge to Metal2 0.032918 fF/um): 0.79 to 9.73 um up from the top
+    edge (all of it within reach), 0 to 1.23 um down from the bottom edge."""
     inverter(S, input=long_input(100.0))
-    before = bench(S).parasitics["coupling_ff"].get("a | y", 0.0)
-    S.layout_add_shapes("inv", over)
+    S.layout_add_shapes("inv", UP_AND_LEFT)
+    before = bench(S).parasitics["coupling_ff"]["a | y"]
+    S.layout_add_shapes("inv", [R("Metal2", -40.0, 1.0, -39.0, 12.3)])
     after = bench(S).parasitics["coupling_ff"]["a | y"]
-    by_hand = 1.0 * 0.34 * 0.059027 + 2 * 0.34 * 0.049021 + 0.28 * 0.28 * 0.019263 + 2 * 0.28 * 0.036179
+    by_hand = (1.0 * 0.34 * 0.059027 + 2 * 0.34 * 0.049021
+               + 1.0 * 0.032918 * (fringe(0, 0.79) + fringe(0.79, 9.73)) + 1.0 * 0.032918 * fringe(0, 1.23))
     assert after - before == pytest.approx(by_hand, rel=0.01)
+
+
+def test_wires_on_two_layers_side_by_side_couple_through_their_fringe(S):
+    """The output's Metal2 runs along the Metal1 input, 0.79 um above its top edge (y 3.36 -
+    3.64 over 2.23 - 2.57), for 40 um instead of 20: 20 um more of the Metal2's lower edge
+    reaching down to the input (0.79 to 1.13 um away, 0.049021 fF/um) and of the input's upper
+    edge reaching up to the Metal2 (0.79 to 1.07 um, 0.032918 fF/um)."""
+    coupling = []
+    for x in (40.0, 20.0):
+        d = inverter(S, f"along{x:g}", input=long_input(100.0))
+        S.layout_add_shapes(d, [R("Via1", 0.855, 3.37, 1.115, 3.63), R("Metal2", -x, 3.36, 1.125, 3.64)])
+        coupling.append(bench(S, True, d).parasitics["coupling_ff"]["a | y"])
+    by_hand = 20 * (0.049021 * fringe(0.79, 1.13) + 0.032918 * fringe(0.79, 1.07))
+    assert coupling[0] - coupling[1] == pytest.approx(by_hand, rel=0.01)
+
+
+def test_a_neighbour_takes_the_fringe_it_stands_in(S):
+    """A wire's edge fringe to the substrate stops at the first shape beside it on its layer: a
+    floating Metal1 strip 0.3 um above the input, 40 um long, leaves 40 um of the input's upper
+    edge only the first 0.3 um of its fringe (Metal1 to substrate: 0.040002 fF/um, spread from
+    0.029304 fF/um2)."""
+    ground = []
+    for shapes in ([], [R("Metal1", -60.0, 2.87, -20.0, 3.21)]):
+        d = inverter(S, f"n{len(shapes)}", input=long_input(100.0))
+        S.layout_add_shapes(d, shapes)
+        ground.append(bench(S, ["ground_c"], d).parasitics["ground_ff"]["a"])
+    lost = 40 * 0.040002 * fringe(0.3, 8.0, area_ff=0.029304)
+    assert ground[0] - ground[1] == pytest.approx(lost, rel=0.01)
 
 
 def test_wires_side_by_side_couple_and_a_wire_between_shields(S):

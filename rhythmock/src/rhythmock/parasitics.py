@@ -87,6 +87,7 @@ class Extraction:
         self.ground_ff: dict[str, float] = defaultdict(float)
         self.coupling_ff: dict[tuple[str, str], float] = defaultdict(float)
         self.n_resistors = 0
+        self._caps: dict[tuple[str, str], float] = {}        # node pair -> fF, in the order first met
         self.networks: dict[int, resistance.Network] = {}
         if {"wire_r", "via_r"} & kinds:
             for net in self.wiring.nets:
@@ -104,6 +105,9 @@ class Extraction:
                     self._to_ground_shared(f)
                 else:
                     self._between(f)
+        for (a, b), ff in self._caps.items():
+            if ff >= MIN_C:
+                self.elements.append(("C", f"cp{len(self.elements)}", [a, b], "", {"value": f"{ff:.6g}f"}))
 
     # ---------------------------------------------------------------- nodes
     def terminal(self, device, terminal: str, net) -> str:
@@ -160,8 +164,10 @@ class Extraction:
         self.elements.append(("R", f"rp{self.n_resistors}", [a, b], "", {"value": f"{ohm:.6g}"}))
 
     def _capacitor(self, a, b, ff):
-        if ff >= MIN_C and a != b:
-            self.elements.append(("C", f"cp{len(self.elements)}", [a, b], "", {"value": f"{ff:.6g}f"}))
+        """Capacitance between two nodes; what lands on the same pair is added up (one capacitor)."""
+        if a != b:
+            key = (a, b) if (b, a) not in self._caps else (b, a)
+            self._caps[key] = self._caps.get(key, 0.0) + ff
 
     def summary(self) -> dict:
         return {"kinds": sorted(self.kinds), "resistors": self.n_resistors,

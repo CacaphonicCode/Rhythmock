@@ -7,9 +7,11 @@
         side_cap_ff     = 0.0339      # side by side: fF per um of length * um, divided by
         side_offset_um  = 0.034       #   (spacing + offset)
         over = { Metal1 = [0.059, 0.049] }   # over a lower layer: [fF/um2, fF/um of edge]
+        fringe_up = { Metal2 = 0.033 }       # this layer's edges to a layer above, beside them (fF/um)
         res_ohm         = 4.5         # a cut layer: ohm per cut
         res_ohm_on      = { Poly2 = 8.0 }    # a cut on that layer below
-     [parasitics] side_halo_um = 2.0        # farthest side-by-side neighbour considered
+     [parasitics] side_halo_um = 8.0        # how far out from an edge its fringe and its
+                                            #   side-by-side neighbours are looked for
   2. the technology file's techLayerProperties: sheetResistance, contactResistance,
      areaCap / perimeterCap (one layer: to the substrate; two: between them). Their unit is
      not written in the file; it is read as attofarads (aF/um2, aF/um), the only one that
@@ -35,7 +37,8 @@ class Values:
     edge: dict[str, float] = field(default_factory=dict)           # fF/um to the substrate
     side: dict[str, tuple[float, float]] = field(default_factory=dict)   # (fF, offset um)
     over: dict[tuple[str, str], tuple[float, float]] = field(default_factory=dict)   # (upper, lower) -> (fF/um2, fF/um)
-    halo_um: float = 2.0
+    up: dict[tuple[str, str], float] = field(default_factory=dict)       # (lower, upper) -> fF/um of the lower's edge
+    halo_um: float = 8.0
     source: dict[str, set] = field(default_factory=lambda: defaultdict(set))   # source -> layers it gave
 
     def offer(self, table: dict, key, value: float, source: str):
@@ -58,7 +61,7 @@ def values(pdk) -> Values:
 
 def _from_pdk_toml(v: Values, cfg: dict):
     src = "pdk.toml"
-    v.halo_um = float(cfg.get("side_halo_um", 2.0))
+    v.halo_um = float(cfg.get("side_halo_um", 8.0))
     for layer, t in cfg.items():
         if not isinstance(t, dict):
             continue
@@ -77,6 +80,8 @@ def _from_pdk_toml(v: Values, cfg: dict):
         for below, pair in (t.get("over") or {}).items():
             area, edge = (list(pair) + [0.0, 0.0])[:2]
             v.offer(v.over, (layer, below), (float(area), float(edge)), src)
+        for above, edge in (t.get("fringe_up") or {}).items():
+            v.offer(v.up, (layer, above), float(edge), src)
 
 
 def _from_tech_file(v: Values, pdk):
@@ -152,6 +157,7 @@ def describe(pdk) -> dict:
                      "missing": [l for l in cond if l not in v.area and l not in v.edge],
                      "unit": "[fF/um2, fF/um]"},
         "coupling_c": {"over": {f"{a} over {b}": list(x) for (a, b), x in v.over.items()},
+                       "fringe_up": {f"{a} edge to {b} above": x for (a, b), x in v.up.items()},
                        "side": {l: {"cap_ff": k, "offset_um": o} for l, (k, o) in v.side.items()},
                        "side_missing": [l for l in cond if l not in v.side],
                        "side_halo_um": v.halo_um},

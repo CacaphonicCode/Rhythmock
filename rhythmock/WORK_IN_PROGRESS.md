@@ -17,14 +17,14 @@ live in their own optional pixi environments, and their tests skip elsewhere.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] pixi environment `extract` with kpex (PyPI `kpex`, GPL-3.0, run as a
+1. [x] pixi environment `extract` with kpex (PyPI `kpex`, GPL-3.0, run as a
        separate program, never imported by Rhythmock's own code); THIRD_PARTY.md.
 2. [ ] Compare kpex's 2.5D engine with Rhythmock on the GF180MCU test layouts
        (inverter, wires side by side, wire over wire, poly feed); a test in the
        `extract` environment that skips without kpex; results in HANDOFF.md.
        First run (scratch, 7 layouts): the big numbers agree within 0.2-4.5 %
        (long wires to ground, side by side); three gaps found:
-   2a. [ ] Magic's fringe model: an edge's fringe to the substrate and to
+   2a. [x] Magic's fringe model: an edge's fringe to the substrate and to
        wiring beside it (not under it), (2/pi)(atan(a*far) - atan(a*near)),
        a = 0.02 * the pair's area value, scaled to 100 % at the 8 um halo
        (open_pdks `sidehalo 8`, `fringeshieldhalo 8`); the first shape on the
@@ -51,6 +51,12 @@ started, whatever files you find; run `git status` and
 ## Log
 
 (newest first)
+
+* 2a: fringe model; gates take the wiring's fringe and overlap; capacitors
+  added up per node pair. kpex on 7 layouts: every net and pair within 3 %,
+  except VDD/VSS to the gate net beside a long neighbour (-17 to -20 %,
+  0.008 fF) and the floating-strip case (step 2b).
+* 1: environment `extract` (commit 1372875).
 
 ## Template
 

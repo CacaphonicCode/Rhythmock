@@ -176,18 +176,18 @@ entry says so and only the tech-file rules decide.
   and the wiring's parasitics (`parasitics.py`), each kind switchable:
   wire resistance (a resistor network per net, KLayout's extractor), contact
   and via resistance, capacitance to the substrate (where no lower wiring
-  shields it), coupling between nets (one wire over another; side by side on
-  one layer, value / (spacing + offset), shielded by shapes between), and the
-  transistors' junctions. Each kind is checked against hand calculations
-  (`tests/test_parasitics.py`); **no comparison with another extractor**
-  (Magic, Calibre xRC, QRC) has been made.
+  shields it), coupling between nets (one wire over another; each edge's
+  fringe to the wiring beside it, below and above, with Magic's model; side
+  by side on one layer, value / (spacing + offset), shielded by shapes
+  between), and the transistors' junctions. Each kind is checked against hand
+  calculations (`tests/test_parasitics.py`) and, for capacitance, against
+  kpex's 2.5D engine on GF180MCU layouts (`HANDOFF.md`, "Second opinion").
 * Simplifications: one value per layer (no width or density dependence; real
-  extractors use tables); the edge of a lower wire under an upper one is not
-  counted (only the upper wire's edge over the lower one); side coupling looks
-  only `side_halo_um` (2 um) far; a floating shape shields side coupling but
-  takes no capacitance itself; the diffusion's own resistance and the gate's
-  capacitances are left to the transistor model; contacts on n+ and p+
-  diffusion have one value. A kit gives values only for what its files hold:
+  extractors use tables); everything within `side_halo_um` (8 um in GF180MCU)
+  of an edge is looked at, nothing beyond; a floating shape shields but takes
+  no capacitance itself; the diffusion's own resistance and
+  the gate's capacitances are left to the transistor model; contacts on n+ and
+  p+ diffusion have one value. A kit gives values only for what its files hold:
   FreePDK45 has no side-by-side coupling and no poly capacitance to the
   substrate (`rhythmock doctor` and `pdk_info` say which are missing).
 * A layout gives the same netlist each time, except that in rare cases a few

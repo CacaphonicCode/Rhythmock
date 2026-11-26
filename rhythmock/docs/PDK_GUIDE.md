@@ -137,7 +137,8 @@ attofarads), the LEF (`RESISTANCE RPERSQ`, `CAPACITANCE CPERSQDIST`,
 `EDGECAPACITANCE`, a cut layer's `RESISTANCE`). In `pdk.toml`, in fF and um:
 
     [parasitics]
-    side_halo_um = 2.0               # farthest side-by-side neighbour considered
+    side_halo_um = 8.0               # how far out from an edge its fringe and side-by-side
+                                     # neighbours are looked for (Magic's sidehalo)
     [parasitics.Metal1]
     sheet_res_ohm   = 0.09           # ohm per square
     area_cap_ff_um2 = 0.0293         # to the substrate
@@ -145,9 +146,19 @@ attofarads), the LEF (`RESISTANCE RPERSQ`, `CAPACITANCE CPERSQDIST`,
     side_cap_ff     = 0.0339         # side by side: side_cap_ff * length / (spacing + side_offset_um)
     side_offset_um  = 0.034
     over = { Poly2 = [0.0514, 0.0467] }   # over a lower layer: [fF/um2, fF/um of edge]
+    fringe_up = { Metal2 = 0.0329 }       # its edges to a layer above, beside them (fF/um)
     [parasitics.Contact]
     res_ohm    = 6.3                 # per cut
     res_ohm_on = { Poly2 = 8.0 }     # a cut on that layer below
+
+The edge values are the full fringe of an edge with nothing beside it. How it
+is shared out over what lies beside the edge (Magic's model, with its numbers
+these values fit): `src/rhythmock/parasitic_capacitance.py`. With Magic's
+extraction file of a kit (`*-extract.tech`), the values are: `defaultareacap`
+and `defaultperimeter` (to the substrate), `defaultoverlap` and
+`defaultsideoverlap` (a pair: the upper layer's edge to the lower layer is the
+second number of `over`, the lower layer's edge to the upper one is
+`fringe_up`), `defaultsidewall` (side by side), all in aF.
 
 `rhythmock doctor` says which kinds have values for which layers and where
 they came from. `USER-DATA/ProcessDesignKit/gf180mcu/pdk.toml` is a complete
