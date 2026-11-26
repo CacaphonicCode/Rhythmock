@@ -616,7 +616,13 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="pane" id="pane-sim">
  <h3>Simulate (SPICE, ngspice)</h3>
  <div class="row">netlist from <select id="simsrc"><option>schematic</option><option>layout</option></select>
-  <label title="layout source: each net carries its wiring capacitance"><input type="checkbox" id="simpar" checked> wiring capacitance</label></div>
+</div>
+ <div class="row" id="simpars" title="what the layout's wiring adds (netlist from layout only)">layout parasitics:
+  <label title="resistance of poly and metal wires"><input type="checkbox" class="simpar" value="wire_r" checked> wire R</label>
+  <label title="resistance of contacts and vias"><input type="checkbox" class="simpar" value="via_r" checked> via R</label>
+  <label title="capacitance of the wiring to the substrate"><input type="checkbox" class="simpar" value="ground_c" checked> C to ground</label>
+  <label title="capacitance between different nets (off: it goes to ground)"><input type="checkbox" class="simpar" value="coupling_c" checked> coupling C</label>
+  <label title="source/drain junctions of the transistors"><input type="checkbox" class="simpar" value="junction_c" checked> junctions</label></div>
  <div class="row"><button id="bnet" onclick="spiceNet()">SPICE netlist</button>
   <button id="blogic" onclick="logicSim()">Logic check</button><label><input type="checkbox" id="simboth"> schematic and layout side by side</label></div>
  <div class="row">clock <input id="simclk" size="6" placeholder="(none)"> vectors <input id="simvec" size="24" placeholder='all combinations, or [{"a":1},...]'></div>
@@ -1224,9 +1230,12 @@ async function pollApprovals(){try{const j=await get('/api/approvals');$('apask'
   b.style.display=''}catch(e){}}
 setInterval(pollApprovals,1000);pollApprovals();
 function simArgs(){const a={source:$('simsrc').value};return a}
-async function spiceNet(){const r=await call('spice_netlist',{source:$('simsrc').value,parasitics:$('simpar').checked});if(!r)return;
-  $('simout').innerHTML=`<div class="muted">${r.n_devices} devices, written to ${esc(r.path)}</div><pre class="out">${esc(r.preview)}</pre>`}
-async function logicSim(){const a={source:$('simboth').checked?'both':$('simsrc').value};
+function simPars(){return [...document.querySelectorAll('.simpar')].filter(x=>x.checked).map(x=>x.value)}
+function parNote(p){if(!p||!p.kinds)return'';return `<div class="muted">parasitics: ${p.kinds.length?esc(p.kinds.join(', ')):'none'}; `+
+  `${p.resistors} resistors, ${p.coupling_total_ff} fF between nets</div>`}
+async function spiceNet(){const r=await call('spice_netlist',{source:$('simsrc').value,parasitics:simPars()});if(!r)return;
+  $('simout').innerHTML=`<div class="muted">${r.n_devices} devices, written to ${esc(r.path)}</div>`+parNote(r.parasitics)+`<pre class="out">${esc(r.preview)}</pre>`}
+async function logicSim(){const a={source:$('simboth').checked?'both':$('simsrc').value,parasitics:simPars()};
   if($('simclk').value.trim())a.clock=$('simclk').value.trim();
   if($('simvec').value.trim()){try{a.vectors=JSON.parse($('simvec').value)}catch(e){say('vectors must be JSON, e.g. [{"a":1,"b":0}]');return}}
   $('simout').innerHTML='<div class="muted">simulating...</div>';const r=await call('simulate_logic',a);if(!r){$('simout').innerHTML='';return}
@@ -1237,10 +1246,10 @@ async function logicSim(){const a={source:$('simboth').checked?'both':$('simsrc'
     rows.map(x=>`<tr><td>${x.step}</td><td>${fmt(x.in)}</td>`+srcs.map(s=>`<td>${fmt(x[s])}</td>`).join('')+'</tr>').join('')+'</table>'}
 async function tranSim(){let inputs;try{inputs=JSON.parse($('siminputs').value||'{}')}catch(e){say('inputs must be JSON, see the example in the box');return}
   $('simout').innerHTML='<div class="muted">simulating...</div>';
-  const r=await call('simulate',{inputs,tstop_ns:+$('simstop').value||10,source:$('simsrc').value,parasitics:$('simpar').checked});
+  const r=await call('simulate',{inputs,tstop_ns:+$('simstop').value||10,source:$('simsrc').value,parasitics:simPars()});
   if(!r){$('simout').innerHTML='';return}
   $('simout').innerHTML=plotWaves(r.waveforms,r.vdd)+'<div class="muted">'+Object.entries(r.signals).map(([k,v])=>`${esc(k)}: ${v.min_v}..${v.max_v} V, ${v.n_edges} edge(s)`).join('<br>')+
-    `<br>average supply power ${(r.avg_supply_power_w*1e6).toFixed(2)} uW</div>`}
+    `<br>average supply power ${(r.avg_supply_power_w*1e6).toFixed(2)} uW</div>`+parNote(r.parasitics)}
 function plotWaves(wf,vdd){const t=wf.time_ns,sig=Object.keys(wf).filter(k=>k!='time_ns'),W=380,H=46,L=46;if(!t||!t.length)return'';
   const T=t[t.length-1]||1,V=Math.max(vdd||1,...sig.flatMap(s=>wf[s]));
   let svg=`<svg width="${W}" height="${sig.length*(H+8)+18}" style="font:11px sans-serif;background:#fff">`;

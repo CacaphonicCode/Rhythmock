@@ -162,6 +162,9 @@ class TechFile:
     group_operators: dict[str, str] = field(default_factory=dict)
     custom_via_defs: dict[str, dict] = field(default_factory=dict)   # name -> {lib, cell, view, layer1, layer2}
     tech_params: dict[str, Any] = field(default_factory=dict)
+    # techLayerProperties: (property, layer, other layer or None, value), e.g.
+    # ("sheetResistance", "metal1", None, 0.38), ("areaCap", "metal1", "metal2", 34.0)
+    layer_properties: list[tuple[str, str, str | None, float]] = field(default_factory=list)
 
     def rules_for(self, groups: list[str] | None) -> list[Rule]:
         if not groups:
@@ -356,6 +359,12 @@ def load_techfile(path: str | Path) -> TechFile:
             v = e[0] if isinstance(e, Node) and e else e
             if isinstance(v, float):
                 tf.mfg_grid = v
+    for n in _find(root, "techLayerProperties"):
+        for e in n:
+            if isinstance(e, Node) and len(e) >= 3 and isinstance(e[0], str) and isinstance(e[-1], float):
+                names = [str(x) for x in e[1:-1]]
+                if 1 <= len(names) <= 2:
+                    tf.layer_properties.append((str(e[0]), names[0], names[1] if len(names) > 1 else None, e[-1]))
     for n in _find(root, "techParams"):
         for e in n:
             if isinstance(e, Node) and len(e) >= 2 and isinstance(e[0], str):

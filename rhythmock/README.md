@@ -301,9 +301,11 @@ per clock cycle with `clock`), reads the outputs as 0/1/x and, with
 behaves differently from the schematic. `simulate` runs a transient with
 stimuli given as levels, clocks, bit patterns or piecewise-linear points and
 returns edges, sampled waveforms, `meas` results and average supply power.
-With the layout as source every net also carries the capacitance of its
-wiring (area and edge terms per layer, from the technology LEF or
-`pdk.toml [parasitics]`), so long wires slow a gate down as they should.
+With the layout as source the netlist also carries the wiring's parasitics:
+wire and via resistance, capacitance to the substrate and between nets, and
+the transistors' junctions, from the kit's files or `pdk.toml [parasitics]`.
+Each kind can be switched off (`parasitics` = true, false or a list; the web
+page has a box for each; `rhythmock sim --parasitics none`).
 `spice_netlist` writes the subcircuit used. The simulator command and the
 model files are set in `pdk.toml [spice]`. See `docs/LIMITATIONS.md` for
 what the simulation does not include (parasitics, above all).
