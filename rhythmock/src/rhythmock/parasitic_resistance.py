@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import klayout.db as kdb
 import klayout.pex as pex
 
+from .parasitic_values import role_layer
 from .unionfind import UnionFind
 
 MIN_R = 1e-3            # ohm
@@ -110,8 +111,8 @@ def _ports(wiring, net, values, kinds, ids, geometry) -> _Ports:
                                   )["devices"].append((device.id(), terminal))
     if wiring.first_metal in ids and wiring.contact is not None:
         contacts = wiring.shapes(net, wiring.contact) & wiring.shapes(net, wiring.first_metal)
-        per_cut = values.cut.get(wiring.contact, 0.0) if "via_r" in kinds else 0.0
         for k, d in enumerate(diffusions.values()):
+            per_cut = _ohm_on_diffusion(wiring, values, d["shape"]) if "via_r" in kinds else 0.0
             for p in (contacts & kdb.Region(d["shape"])).each():
                 ports.contacts.append(p)
                 ports.contact_owner.append((k, d["devices"], per_cut))
@@ -119,6 +120,17 @@ def _ports(wiring, net, values, kinds, ids, geometry) -> _Ports:
     if label is not None and label[0] in ids and ids[label[0]] in geometry:
         ports.label = (ids[label[0]], label[1])
     return ports
+
+
+def _ohm_on_diffusion(wiring, values, diffusion: kdb.Polygon) -> float:
+    """Ohm per contact on a diffusion: the value for its implant (`res_ohm_on` the n+ or p+
+    layer) where the kit gives one, else the contact's own."""
+    here = kdb.Region(diffusion)
+    for role in ("pplus", "nplus"):
+        implant = role_layer(wiring.pdk, role)
+        if (wiring.contact, implant) in values.cut_on and not (wiring.every_shape(implant) & here).is_empty():
+            return values.cut_on[(wiring.contact, implant)]
+    return values.cut.get(wiring.contact, 0.0)
 
 
 def _owners(wiring, ids, ports: _Ports) -> dict[tuple[int, int], tuple]:

@@ -83,9 +83,9 @@ thr         = "2"
 # from open_pdks gf180mcu/magic/gf180mcu-extract.tech (Apache 2.0, commit 2fdf40d5, 2026-11-20),
 # whose capacitances are from the foundry document PDS_035_03, converted here from aF to fF.
 # The sheet resistances agree with the kit's own model file (device_models/sm141064.ngspice,
-# section res_typical). Contacts on p+ diffusion are 5.2 ohm there; one value (n+) is used here.
+# section res_typical).
 [parasitics]
-side_halo_um = 2.0
+side_halo_um = 8.0      # open_pdks: sidehalo 8, fringeshieldhalo 8
 
 [parasitics.Poly2]
 sheet_res_ohm = 7.3
@@ -93,6 +93,7 @@ area_cap_ff_um2 = 0.11067
 edge_cap_ff_um = 0.050695
 side_cap_ff = 0.011156
 side_offset_um = -0.082
+fringe_up = { Metal1 = 0.017958, Metal2 = 0.008801, Metal3 = 0.005897, Metal4 = 0.004443, Metal5 = 0.003393 }
 
 [parasitics.Metal1]
 sheet_res_ohm = 0.09
@@ -101,6 +102,7 @@ edge_cap_ff_um = 0.040002
 side_cap_ff = 0.033896
 side_offset_um = 0.034
 over = { COMP = [0.039502, 0.043384], Poly2 = [0.051434, 0.046685] }
+fringe_up = { Metal2 = 0.032918, Metal3 = 0.018424, Metal4 = 0.013241, Metal5 = 0.009878 }
 
 [parasitics.Metal2]
 sheet_res_ohm = 0.09
@@ -109,6 +111,7 @@ edge_cap_ff_um = 0.033938
 side_cap_ff = 0.04579
 side_offset_um = 0.116
 over = { COMP = [0.017305, 0.035189], Poly2 = [0.019263, 0.036179], Metal1 = [0.059027, 0.049021] }
+fringe_up = { Metal3 = 0.037604, Metal4 = 0.022562, Metal5 = 0.015854 }
 
 [parasitics.Metal3]
 sheet_res_ohm = 0.09
@@ -117,6 +120,7 @@ edge_cap_ff_um = 0.030707
 side_cap_ff = 0.054507
 side_offset_um = 0.188
 over = { COMP = [0.011079, 0.031415], Poly2 = [0.01185, 0.031943], Metal1 = [0.020238, 0.036619], Metal2 = [0.059027, 0.049006] }
+fringe_up = { Metal4 = 0.040114, Metal5 = 0.023133 }
 
 [parasitics.Metal4]
 sheet_res_ohm = 0.09
@@ -125,6 +129,7 @@ edge_cap_ff_um = 0.028614
 side_cap_ff = 0.061684
 side_offset_um = 0.25
 over = { COMP = [0.008148, 0.02909], Poly2 = [0.008557, 0.029435], Metal1 = [0.012212, 0.032121], Metal2 = [0.020238, 0.036571], Metal3 = [0.059027, 0.048976] }
+fringe_up = { Metal5 = 0.035678 }
 
 [parasitics.Metal5]
 sheet_res_ohm = 0.04
@@ -136,7 +141,7 @@ over = { COMP = [0.00611, 0.031213], Poly2 = [0.006337, 0.031513], Metal1 = [0.0
 
 [parasitics.Contact]
 res_ohm = 6.3
-res_ohm_on = { Poly2 = 8.0 }
+res_ohm_on = { Poly2 = 8.0, Pplus = 5.2 }   # open_pdks: contact pc 8000, pdc 5200 (ndc 6300 above)
 
 [parasitics.Via1]
 res_ohm = 4.5

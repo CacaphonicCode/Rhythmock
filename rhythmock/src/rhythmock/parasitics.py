@@ -20,6 +20,11 @@ Where the numbers come from: parasitic_values.py. This module puts it together: 
 resistor networks, and each capacitance on the network node nearest to where it is (a
 wire's capacitance to ground is shared by the nodes on it: half at each end of a straight
 wire, the pi model, whose Elmore delay is the distributed wire's).
+
+Wiring on no net (floating metal) takes capacitance like any other; its node is then
+removed exactly (capacitors in series: between each two of its neighbours i and j,
+C_ki * C_kj / the sum of all its C_k), so the nets it lies between are coupled through
+it and the netlist has no node without a path to ground.
 """
 from __future__ import annotations
 
@@ -30,7 +35,7 @@ import klayout.db as kdb
 from . import parasitic_capacitance as capacitance
 from . import parasitic_resistance as resistance
 from .parasitic_values import conductors, cut_layers, describe, values          # noqa: F401  (the public face)
-from .parasitic_wiring import Wiring
+from .parasitic_wiring import FloatingNet, Wiring
 
 KINDS = {
     "wire_r": "resistance of the wires (poly and metal)",
@@ -80,13 +85,18 @@ class Extraction:
     `elements` are netlist lines ("R" | "C", name, [a, b], "", {"value": ...})."""
 
     def __init__(self, layout, holder, circ, net_name, kinds: frozenset[str], ground: str):
-        self.kinds, self.ground, self.net_name = kinds, ground, net_name
+        self.kinds, self.ground = kinds, ground
+        self.net_name = lambda net: net.name if isinstance(net, FloatingNet) else net_name(net)
         self.wiring = Wiring(layout, holder, circ)
         self.values = values(layout.pdk)
         self.elements: list[tuple] = []
         self.ground_ff: dict[str, float] = defaultdict(float)
         self.coupling_ff: dict[tuple[str, str], float] = defaultdict(float)
         self.n_resistors = 0
+        # capacitance found: (node, node, to ground?) -> fF, in the order first met; the
+        # ground's own node is `ground`. `_net_of` says which net a node belongs to.
+        self._caps: dict[tuple[str, str, bool], float] = {}
+        self._net_of: dict[str, str] = {ground: ground}
         self.networks: dict[int, resistance.Network] = {}
         if {"wire_r", "via_r"} & kinds:
             for net in self.wiring.nets:
@@ -104,6 +114,9 @@ class Extraction:
                     self._to_ground_shared(f)
                 else:
                     self._between(f)
+        self._remove_floating_nodes()
+        self._summarise()
+        self._write_capacitors()
 
     # ---------------------------------------------------------------- nodes
     def terminal(self, device, terminal: str, net) -> str:
@@ -146,22 +159,69 @@ class Extraction:
                 self._to_ground(f.a, f.ff, self.node(f.a, f.at, f.layer_a))
                 self._to_ground(f.b, f.ff, self.node(f.b, f.at, f.layer_b))
             return
-        self.coupling_ff[tuple(sorted((self.net_name(f.a), self.net_name(f.b))))] += f.ff
-        self._capacitor(self.node(f.a, f.at, f.layer_a), self.node(f.b, f.at, f.layer_b), f.ff)
+        self._capacitance(f.a, self.node(f.a, f.at, f.layer_a), f.b, self.node(f.b, f.at, f.layer_b), f.ff)
 
     def _to_ground(self, net, ff: float, node: str):
-        name = self.net_name(net)
-        self.ground_ff[name] += ff
-        if name != self.ground:
-            self._capacitor(node, self.ground, ff)
+        self._net_of[node] = self.net_name(net)
+        key = (node, self.ground, True)
+        self._caps[key] = self._caps.get(key, 0.0) + ff
+
+    def _capacitance(self, net_a, node_a: str, net_b, node_b: str, ff: float):
+        """Capacitance between two nets' nodes; what lands on the same pair is added up."""
+        self._net_of[node_a], self._net_of[node_b] = self.net_name(net_a), self.net_name(net_b)
+        key = (node_a, node_b, False) if (node_b, node_a, False) not in self._caps else (node_b, node_a, False)
+        self._caps[key] = self._caps.get(key, 0.0) + ff
 
     def _resistor(self, a, b, ohm):
         self.n_resistors += 1
         self.elements.append(("R", f"rp{self.n_resistors}", [a, b], "", {"value": f"{ohm:.6g}"}))
 
-    def _capacitor(self, a, b, ff):
-        if ff >= MIN_C and a != b:
-            self.elements.append(("C", f"cp{len(self.elements)}", [a, b], "", {"value": f"{ff:.6g}f"}))
+    # ------------------------------------------------------------- the result
+    def _remove_floating_nodes(self):
+        """Each floating net's node, replaced by the capacitance its neighbours have through it."""
+        for name in [f.name for f in self.wiring.floating]:
+            mine = {k: c for k, c in self._caps.items() if name in k[:2]}
+            for k in mine:
+                del self._caps[k]
+            # its neighbours: (node, is the ground) -> fF
+            beside: dict[tuple[str, bool], float] = defaultdict(float)
+            for (a, b, to_ground), c in mine.items():
+                if a != b:
+                    beside[(b if a == name else a, to_ground)] += c
+            total = sum(beside.values())
+            around = list(beside.items())
+            for i, ((a, a_ground), ca) in enumerate(around):
+                for (b, b_ground), cb in around[i + 1:]:
+                    if a == b:
+                        continue
+                    through = ca * cb / total
+                    if a_ground or b_ground:              # the ground's node is always second
+                        key = (b, a, True) if a_ground else (a, b, True)
+                    else:
+                        key = (a, b, False) if (b, a, False) not in self._caps else (b, a, False)
+                    self._caps[key] = self._caps.get(key, 0.0) + through
+            self._net_of.pop(name, None)
+
+    def _summarise(self):
+        """Per net: capacitance to ground and to each other net (fF)."""
+        for (a, b, to_ground), ff in self._caps.items():
+            net_a, net_b = self._net_of[a], self._net_of[b]
+            if to_ground:
+                self.ground_ff[net_a] += ff
+            elif net_a != net_b:
+                self.coupling_ff[tuple(sorted((net_a, net_b)))] += ff
+
+    def _write_capacitors(self):
+        """One capacitor per pair of nodes; the ground net's own capacitance to ground is none."""
+        total: dict[tuple[str, str], float] = {}
+        for (a, b, to_ground), ff in self._caps.items():
+            if a == b or (to_ground and self._net_of[a] == self.ground):
+                continue
+            key = (a, b) if (b, a) not in total else (b, a)
+            total[key] = total.get(key, 0.0) + ff
+        for (a, b), ff in total.items():
+            if ff >= MIN_C:
+                self.elements.append(("C", f"cp{len(self.elements)}", [a, b], "", {"value": f"{ff:.6g}f"}))
 
     def summary(self) -> dict:
         return {"kinds": sorted(self.kinds), "resistors": self.n_resistors,

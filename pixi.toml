@@ -32,6 +32,26 @@ iverilog = "13.*"
 [pypi-dependencies]
 rhythmock = { path = "./rhythmock", editable = true, extras = ["dev", "browser"] }
 
+# Optional: second opinions on the parasitics from extractors Rhythmock did not
+# write. Not part of the normal install; `pixi run -e extract test-extract`
+# installs and runs it. kpex (GPL-3.0) is run as a separate program only.
+# kpex runs its LVS step with the KLayout program (the app from klayout.de,
+# the same one the rule decks use): conda-forge's KLayout has no Ruby, which
+# the kit's LVS deck is written in.
+[feature.extract.pypi-dependencies]
+kpex = "==0.12.0"
+
+# FasterCap, a 3D field solver (LGPL-2.1), is the strongest check: no package
+# exists for it, so `build-fastercap` builds it from source at a fixed version
+# (rhythmock/tools/fastercap: its own small pixi setup with the compiler, so
+# that the environments here stay light). Linux only so far.
+[feature.extract.tasks]
+test-extract = { cmd = "pytest tests/test_second_opinion.py -v", cwd = "rhythmock", description = "compare Rhythmock's parasitics with kpex (and with FasterCap where it has been built)" }
+build-fastercap = { cmd = "python rhythmock/tools/fastercap/build.py", description = "download FasterCap's source (fixed version) and build it (a few minutes, about 1.5 GB of build tools)" }
+
+[environments]
+extract = { features = ["extract"] }
+
 [tasks]
 browser = { cmd = "python -m playwright install chromium", description = "download the browser for the web-UI tests (once per computer)" }
 test = { cmd = "pytest", cwd = "rhythmock", depends-on = ["browser"], description = "run all tests" }

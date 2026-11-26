@@ -176,20 +176,36 @@ entry says so and only the tech-file rules decide.
   and the wiring's parasitics (`parasitics.py`), each kind switchable:
   wire resistance (a resistor network per net, KLayout's extractor), contact
   and via resistance, capacitance to the substrate (where no lower wiring
-  shields it), coupling between nets (one wire over another; side by side on
-  one layer, value / (spacing + offset), shielded by shapes between), and the
-  transistors' junctions. Each kind is checked against hand calculations
-  (`tests/test_parasitics.py`); **no comparison with another extractor**
-  (Magic, Calibre xRC, QRC) has been made.
+  shields it), coupling between nets (one wire over another; each edge's
+  fringe to the wiring beside it, below and above, with Magic's model; side
+  by side on one layer, value / (spacing + offset), shielded by shapes
+  between), and the transistors' junctions. Each kind is checked against hand
+  calculations (`tests/test_parasitics.py`); the capacitance also against two
+  other programs on GF180MCU layouts (`tests/test_second_opinion.py`, in the
+  optional `extract` environment): kpex's 2.5D engine, which follows the same
+  model (every net within 4 %), and FasterCap, a 3D field solver, which
+  follows none (what a wire adds: to ground and beside a close neighbour
+  within 5 %, about 10 % low at 1 um spacing and through floating metal).
+* **Known gap, measured with the field solver:** wires on neighbouring layers
+  that run alongside each other without overlapping couple about three times
+  more than the model says (40 um of Metal2 0.8 um beside a Metal1 wire:
+  0.48 fF here and in kpex's 2.5D engine, 1.45 fF in FasterCap). It is a limit
+  of the rule-based model (Magic's), not of its numbers; the nets' whole
+  capacitance is still within a few percent there, their crosstalk is not.
+  Not compared: Calibre xRC, Quantus/QRC, Magic itself.
+* The wire resistance network comes from KLayout's extractor and has no
+  independent check beyond hand calculations on straight wires (kpex uses the
+  same extractor, and gives the same network).
 * Simplifications: one value per layer (no width or density dependence; real
-  extractors use tables); the edge of a lower wire under an upper one is not
-  counted (only the upper wire's edge over the lower one); side coupling looks
-  only `side_halo_um` (2 um) far; a floating shape shields side coupling but
-  takes no capacitance itself; the diffusion's own resistance and the gate's
-  capacitances are left to the transistor model; contacts on n+ and p+
-  diffusion have one value. A kit gives values only for what its files hold:
-  FreePDK45 has no side-by-side coupling and no poly capacitance to the
-  substrate (`rhythmock doctor` and `pdk_info` say which are missing).
+  extractors use tables); everything within `side_halo_um` (8 um in GF180MCU)
+  of an edge is looked at, nothing beyond; the diffusion's own resistance and
+  the gate's capacitances are left to the transistor model; a well is ground
+  (no capacitance or resistance of its own). A kit gives values only for what
+  its files hold: FreePDK45 has no side-by-side coupling, no fringe to wiring
+  above, and no poly capacitance to the substrate (`rhythmock doctor` and
+  `pdk_info` say which are missing).
+* Wiring on no net (floating metal) takes capacitance from the nets around it;
+  its node is removed exactly, so those nets are coupled through it.
 * A layout gives the same netlist each time, except that in rare cases a few
   internal resistor-network nodes of one net are numbered differently (KLayout's
   extractor places them so; the circuit is the same).

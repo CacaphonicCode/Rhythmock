@@ -6,11 +6,11 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-25, v0.31.0)
+## Status: nothing is half-finished (2026-11-26, v0.32.0)
 
-Validation and clean-up are done; see `HANDOFF.md`. Waiting for the owner: a
-comparison of the parasitics with Magic (needs a download). Write the next
-goal and plan here (template below) and commit before starting.
+The parasitics are checked against kpex and FasterCap; see `HANDOFF.md`.
+What is left on that subject: `docs/BACKLOG.md`, B12. Write the next goal and
+plan here (template below) and commit before starting.
 
 ## Template
 

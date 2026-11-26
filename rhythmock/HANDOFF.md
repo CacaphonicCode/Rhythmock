@@ -16,6 +16,75 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.32.0 (2026-11-26): the parasitics checked against two other programs
+
+The owner asked for a second opinion on the parasitics without Magic: first
+kpex, then FasterCap if it could be made to work. Both now run, each in an
+optional setup that leaves the normal install alone.
+
+**How to run** (Linux; the KLayout application must be installed):
+
+    pixi run -e extract test-extract        # kpex: 7 layouts, half a minute
+    pixi run -e extract build-fastercap     # once: builds FasterCap (about 1.5 GB of tools)
+    pixi run -e extract test-extract        # now with FasterCap too: 3 minutes
+
+* **kpex** (GPL-3.0, PyPI, pinned 0.12.0) is in the pixi environment
+  `extract`. Its 2.5D engine follows Magic's model with open_pdks' numbers,
+  as rhythmock does: agreement shows the shapes are handled the same way, not
+  that the numbers are right. It runs KLayout's application for its LVS step
+  (conda-forge's KLayout has no Ruby, so the installed one is used; kpex asks
+  for 0.30.14 and warns about 0.30.13, which matters for resistance only).
+* **FasterCap** (LGPL-2.1, a 3D field solver) has no package.
+  `tools/fastercap/build.py` builds version 6.4.0 from source at fixed
+  commits, with build tools from their own small pixi setup
+  (`tools/fastercap/pixi.toml`), so the project's environments carry no
+  compiler. conda's compiler does not work from a folder with a space in its
+  path (this project's folder has one on the owner's machine), so the build
+  folder is `.pixi/fastercap` or, when that has a space,
+  `~/.cache/rhythmock/fastercap`; `.pixi/fastercap.path` says where the
+  program is. FasterCap's own 142 tests pass on that build. kpex drives it.
+* A field solver sees the transistors' own capacitance too (the gate beside
+  the drain: the inverter's input to output is 0.60 fF there, 0.10 fF in the
+  wiring-only extraction), which the transistor models already have. So the
+  tests compare what a change to the wiring adds.
+
+**What the first comparison with kpex found, all fixed:**
+* A wire's fringe to the substrate was counted in full with a neighbour close
+  by (+12-20 %). Now Magic's fringe model: `parasitic_capacitance.py`.
+* Wires on two layers beside each other, and drain/source metal beside the
+  gate poly, had almost no coupling. Same fix; `fringe_up` values in pdk.toml.
+* Floating metal held no capacitance (-40 % for two wires with a floating
+  strip between). Found in `parasitic_wiring.py`; its node is removed
+  exactly in `parasitics.py`.
+* Contacts on p+ diffusion: 5.2 ohm (was 6.3 for both types).
+
+**Results** (fF; what the change adds):
+
+| change | what | rhythmock | kpex 2.5D | FasterCap |
+|---|---|---|---|---|
+| 100 um input wire | input, all | 8.91 | 8.91 | 8.57 |
+| 300 um output wire | output, all | 27.00 | 27.00 | 25.75 |
+| output wire beside the input, 0.3 um | between them | 5.14 | 5.14 | 5.05 |
+| the same, 1.0 um | between them | 1.67 | 1.68 | 1.86 |
+| a floating strip between those | between them | +0.35 | +0.35 | +0.38 |
+| Metal2 along (0.8 um beside) and across the input | between them | 0.48 | 0.48 | 1.45 |
+
+The last row is a limit of the rule-based model, shared with kpex's 2.5D
+engine and so with Magic (`docs/LIMITATIONS.md`, `docs/BACKLOG.md` B12); the
+same at 1 % and 5 % solver tolerance. It is a strict expected failure in the
+tests.
+
+**Also checked:** rhythmock's netlists are the same with KLayout 0.30.13 and
+0.30.14 (kpex's warning about lost terminal shapes does not touch these
+layouts). kpex's wire resistors equal rhythmock's to six digits: both use
+KLayout's extractor, so that is no independent check. kpex has 5.9 ohm per
+poly contact; open_pdks, rhythmock's source, says 8.
+
+**Tests changed on purpose** (reasons in the commits): the crossing test (its
+Metal2 ran beside the input, which now couples), the shield test (floating
+metal now couples the wires through it, more than without it), the neighbour
+test (a wire of the output instead of a floating strip).
+
 ## v0.31.0 (2026-11-25): validated against the kit's own tools; code cleaned up
 
 The owner asked for another pass: validate and test as much as possible, then
@@ -34,8 +103,8 @@ clean the code up for modularity, clarity and readability.
   (drawn by the kit's program alone too), listed in the kit's README.
 * Resistance shows in timing: a 200 um poly feed (5.2 kohm) adds 64 ps,
   against about 75 ps by hand.
-* Not done: a comparison with another extractor (Magic). Running it needs a
-  download the session's permission check refused; it waits for the owner.
+* A comparison with other extractors followed in v0.32.0 (kpex and FasterCap,
+  not Magic).
 
 **Bugs found and fixed:** DRC counted faults inside unmodified cells for the
 deck but not for the tech-file rules in a layout of nothing but cells (the
