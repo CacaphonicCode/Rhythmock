@@ -4,11 +4,10 @@ source = "schematic"  library cells expanded to transistors through the PDK's
                       CDL netlists, plus primitive devices of the schematic
 source = "layout"     devices and their connections extracted from the drawn
                       geometry (the same extraction as transistor-level LVS),
-                      plus one capacitor to ground per net for its wiring:
-                      area x area capacitance + perimeter x edge capacitance
-                      of every layer that has such values (LEF or pdk.toml
-                      [parasitics]).  No wire resistance, no coupling between
-                      nets, no via or diffusion capacitance.
+                      plus the wiring's parasitics (parasitics.py): wire and
+                      via resistance, capacitance to the substrate and between
+                      nets, the transistors' junctions; each kind can be
+                      switched off.
 
 The simulator is an external program (ngspice by default) configured in
 pdk.toml:
@@ -104,12 +103,18 @@ def schematic_devices(sch: Schematic) -> list[tuple]:
     return out
 
 
-def layout_devices(layout: Layout, sch: Schematic, parasitics: bool = True
-                   ) -> tuple[list[tuple], list[str], dict[str, float]]:
+def layout_devices(layout: Layout, sch: Schematic, parasitics=True
+                   ) -> tuple[list[tuple], list[str], dict[str, float], dict]:
     """Devices extracted from the layout, with nets renamed to schematic port
-    names where a label identifies them.  Returns (devices, unlabelled ports,
-    wiring capacitance per net in fF)."""
+    names where a label identifies them, and the layout's parasitics (parasitics.py:
+    True = all kinds, False = none, or a list of kinds). Returns (devices,
+    unlabelled ports, wiring capacitance per net in fF, parasitics summary)."""
     from .lvs_devices import DeviceLvsError, extract_devices
+    from .parasitics import Extraction, ParasiticsError, chosen
+    try:
+        kinds = chosen(parasitics)
+    except ParasiticsError as e:
+        raise SpiceError(str(e)) from e
     try:
         holder, _nl, circ = extract_devices(layout, sch)
     except DeviceLvsError as e:
@@ -131,35 +136,44 @@ def layout_devices(layout: Layout, sch: Schematic, parasitics: bool = True
             return wanted[nm]
         return "x" + net.expanded_name().replace("$", "")
 
+    for net in circ.each_net():                         # which ports have a labelled net
+        net_name(net)
+    ground = layout.pdk.stdcell.get("ground_net", "VSS")
+    ex = None
+    if kinds - {"junction_c"}:
+        try:
+            ex = Extraction(layout, holder, circ, net_name, kinds, ground)
+        except ParasiticsError as e:
+            raise SpiceError(str(e)) from e
     out = []
     for k, dev in enumerate(circ.each_device()):
         cls = dev.device_class()
-        t = {td.name: net_name(dev.net_for_terminal(td.name)) for td in cls.terminal_definitions()}
+        t = {}
+        for td in cls.terminal_definitions():
+            net = dev.net_for_terminal(td.name)
+            t[td.name] = ex.terminal(dev, td.name, net) if ex is not None and net is not None \
+                and td.name in ("G", "S", "D") else net_name(net)
         par = {pd.name: dev.parameter(pd.name) for pd in cls.parameter_definitions()}
         params = {"W": f"{par.get('W', 0):.6f}U", "L": f"{par.get('L', 0):.6f}U"}
-        for key, unit in (("AS", "P"), ("AD", "P"), ("PS", "U"), ("PD", "U")):
-            if par.get(key):
-                params[key] = f"{par[key]:.6f}{unit}"
+        if "junction_c" in kinds:
+            for key, unit in (("AS", "P"), ("AD", "P"), ("PS", "U"), ("PD", "U")):
+                if par.get(key):
+                    params[key] = f"{par[key]:.6f}{unit}"
         out.append(("M", f"X{k}", [t.get("D"), t.get("G"), t.get("S"), t.get("B")], cls.name, params))
     caps: dict[str, float] = {}
-    if parasitics:
-        pdk = layout.pdk
-        ground = pdk.stdcell.get("ground_net", "VSS")
-        l2n, H = holder["l2n"], holder["layers"]
-        table = {l: c for l, c in pdk.wire_caps().items() if l in H and (c[0] or c[1])}
-        dbu = pdk.dbu
-        for k, net in enumerate(circ.each_net()):
-            total = 0.0
-            for layer, (c_area, c_edge) in table.items():
-                reg = l2n.shapes_of_net(net, H[layer], True)
-                if not reg.is_empty():
-                    total += reg.area() * dbu * dbu * c_area + reg.perimeter() * dbu * c_edge
-            name = net_name(net)
-            if total > 1e-4 and name != ground:
-                caps[name] = caps.get(name, 0.0) + total
-                out.append(("C", f"wire{k}", [name, ground], "", {"value": f"{total:.5f}f"}))
+    summary = {"kinds": sorted(kinds), "resistors": 0, "ground_ff": {}, "coupling_ff": {}}
+    if ex is not None:
+        out += ex.elements
+        summary = ex.summary()
+        for name, c in ex.ground_ff.items():
+            if name != ground:
+                caps[name] = caps.get(name, 0.0) + c
+        for (a, b), c in ex.coupling_ff.items():
+            for name in (a, b):
+                if name != ground:
+                    caps[name] = caps.get(name, 0.0) + c
     missing = sorted(set(wanted.values()) - found)
-    return out, missing, caps
+    return out, missing, caps, summary
 
 
 def _as_subckt(params: dict, info: dict, size_unit: str) -> dict:
@@ -291,7 +305,7 @@ def _model_lines(pdk: Pdk, kit_link: str | None = None) -> list[str]:
 class Bench:
     """A design wrapped in a test bench."""
 
-    def __init__(self, pdk: Pdk, sch: Schematic, layout: Layout | None, source: str, parasitics: bool = True):
+    def __init__(self, pdk: Pdk, sch: Schematic, layout: Layout | None, source: str, parasitics=True):
         if source not in ("schematic", "layout"):
             raise SpiceError("source must be 'schematic' or 'layout'")
         self.pdk, self.sch, self.source = pdk, sch, source
@@ -299,12 +313,14 @@ class Bench:
         self.vdd = float(self.cfg.get("vdd", 1.0))
         self.unlabelled: list[str] = []
         self.wire_caps_ff: dict[str, float] = {}
+        self.parasitics: dict = {}
         if source == "schematic":
             self.devices = schematic_devices(sch)
         else:
             if layout is None:
                 raise SpiceError("no layout")
-            self.devices, self.unlabelled, self.wire_caps_ff = layout_devices(layout, sch, parasitics)
+            self.devices, self.unlabelled, self.wire_caps_ff, self.parasitics = \
+                layout_devices(layout, sch, parasitics)
         if not self.devices:
             raise SpiceError(f"the {source} contains no devices to simulate")
         self.power = pdk.stdcell.get("power_net", "VDD")

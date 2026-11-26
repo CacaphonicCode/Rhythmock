@@ -316,6 +316,8 @@ class Session:
     def pdk_info(self) -> dict:
         info = self.pdk.info()
         info["devices"] = self.device_recognition()
+        from .parasitics import describe
+        info["parasitics"] = describe(self.pdk)          # which kinds the kit has values for, and from where
         return info
 
     def device_recognition(self) -> dict:
@@ -1192,27 +1194,42 @@ class Session:
                           "tool_time_s": round(sum(r.get("ms", 0) for r in recs) / 1000, 1)}}
 
     # --------------------------------------------------------- simulation
-    def _bench(self, design: str, source: str, parasitics: bool = True):
+    def _bench(self, design: str, source: str, parasitics=True):
         from . import spice
+        from .parasitics import ParasiticsError, chosen
+        try:
+            chosen(parasitics)
+        except ParasiticsError as e:
+            raise ApiError(str(e)) from e
         try:
             return spice.Bench(self.pdk, self.sch(design), self.lay(design) if source == "layout" else None,
                                source, parasitics)
         except spice.SpiceError as e:
             raise ApiError(str(e)) from e
 
-    def spice_netlist(self, design: str, source: str = "schematic", parasitics: bool = True) -> dict:
+    def spice_netlist(self, design: str, source: str = "schematic", parasitics=True) -> dict:
         b = self._bench(design, source, parasitics)
         out = self._dir(design) / f"{design}.{source}.sim.sp"
         out.write_text(b.subckt + "\n")
         return {"path": str(out), "source": source, "n_devices": len(b.devices),
                 "ports": b.port_nets + [b.power, b.ground], "unlabelled_ports": b.unlabelled,
-                "wire_capacitance_ff": self._cap_summary(b),
+                "wire_capacitance_ff": self._cap_summary(b), "parasitics": self._par_summary(b),
                 "node_names": {k: v for k, v in b.names.map.items() if ":" not in k and k != v},
                 "preview": b.subckt[:1200]}
 
     def _outside(self, b) -> list[str]:
         from .devicelimits import simulated_outside
         return simulated_outside(self.pdk, b.devices)[:50]
+
+    @staticmethod
+    def _par_summary(b) -> dict:
+        p = b.parasitics
+        if not p:
+            return {}
+        coup = p.get("coupling_ff", {})
+        return {"kinds": p["kinds"], "resistors": p["resistors"],
+                "coupling_total_ff": round(sum(coup.values()), 4),
+                "largest_coupling_ff": dict(sorted(coup.items(), key=lambda kv: -kv[1])[:5])}
 
     @staticmethod
     def _cap_summary(b) -> dict:
@@ -1236,7 +1253,7 @@ class Session:
     def simulate(self, design: str, inputs: dict, tstop_ns: float, source: str = "schematic",
                  outputs: list[str] | None = None, tstep_ns: float | None = None,
                  measures: dict | None = None, load_ff: float = 1.0, max_points: int = 100,
-                 parasitics: bool = True) -> dict:
+                 parasitics=True) -> dict:
         from . import spice
         b = self._bench(design, source, parasitics)
         sch = self.sch(design)
@@ -1258,15 +1275,14 @@ class Session:
                                  for p, v in r["signals"].items()}},
                 "measures": r["measures"], "avg_supply_power_w": avg_i * b.vdd,
                 "deck": str(self._sim_file(design, f"{source}.deck.cir")),
-                "wire_capacitance_ff": self._cap_summary(b),
+                "wire_capacitance_ff": self._cap_summary(b), "parasitics": self._par_summary(b),
                 "outside_model_range": self._outside(b),
-                "note": ("layout source: each net carries its wiring capacitance to ground (area and edge); "
-                         "no wire resistance or coupling" if source == "layout" and b.wire_caps_ff else
-                         "timing reflects devices and the load capacitors only")}
+                "note": (f"layout source, parasitics: {', '.join(b.parasitics['kinds']) or 'none'}"
+                         if source == "layout" else "timing reflects devices and the load capacitors only")}
 
     def simulate_logic(self, design: str, source: str = "both", vectors: list[dict] | None = None,
                        clock: str | None = None, period_ns: float = 2.0, outputs: list[str] | None = None,
-                       expected: list[dict] | None = None) -> dict:
+                       expected: list[dict] | None = None, parasitics=True) -> dict:
         from . import spice
         sch = self.sch(design)
         if source not in ("schematic", "layout", "both"):
@@ -1288,7 +1304,7 @@ class Session:
             vecs = spice.logic_vectors(sch, ins, vectors, clock)
             runs = {}
             for src in (["schematic", "layout"] if source == "both" else [source]):
-                b = self._bench(design, src)
+                b = self._bench(design, src, parasitics)
                 stim = spice.logic_stimuli(b.vdd, ins, vecs, clock, period_ns)
                 r = b.run(stim, outs, len(vecs) * period_ns, period_ns / 100.0, 1.0, None,
                           keep=self._sim_file(design, f"{src}.logic.cir"))

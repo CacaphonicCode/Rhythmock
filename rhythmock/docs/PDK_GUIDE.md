@@ -127,6 +127,32 @@ for, or when the transistors measured in the drawn shapes are not what the
 parameters say. `rhythmock --pdk <kit> doctor` makes every cell once. Example:
 `tests/data/pcellkit` (invented).
 
+## Parasitics
+
+Simulations of the layout add the wiring's resistance and capacitance
+(`src/rhythmock/parasitics.py` lists the kinds). Values per layer come from,
+first to last: `pdk.toml`, the technology file's `techLayerProperties`
+(`sheetResistance`, `contactResistance`, `areaCap`, `perimeterCap`, read as
+attofarads), the LEF (`RESISTANCE RPERSQ`, `CAPACITANCE CPERSQDIST`,
+`EDGECAPACITANCE`, a cut layer's `RESISTANCE`). In `pdk.toml`, in fF and um:
+
+    [parasitics]
+    side_halo_um = 2.0               # farthest side-by-side neighbour considered
+    [parasitics.Metal1]
+    sheet_res_ohm   = 0.09           # ohm per square
+    area_cap_ff_um2 = 0.0293         # to the substrate
+    edge_cap_ff_um  = 0.0400
+    side_cap_ff     = 0.0339         # side by side: side_cap_ff * length / (spacing + side_offset_um)
+    side_offset_um  = 0.034
+    over = { Poly2 = [0.0514, 0.0467] }   # over a lower layer: [fF/um2, fF/um of edge]
+    [parasitics.Contact]
+    res_ohm    = 6.3                 # per cut
+    res_ohm_on = { Poly2 = 8.0 }     # a cut on that layer below
+
+`rhythmock doctor` says which kinds have values for which layers and where
+they came from. `USER-DATA/ProcessDesignKit/gf180mcu/pdk.toml` is a complete
+example, with its source.
+
 ## Where to get the files
 
 * **From an existing Virtuoso installation.** The technology library holds

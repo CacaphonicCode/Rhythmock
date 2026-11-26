@@ -214,6 +214,20 @@ def check(pdk_path: str | Path, smoke: bool = True) -> dict:
         if gone or not (sp.get("models") or sp.get("model_libs")):
             out.append(_f("WARN", "simulation", f"device model files missing: {gone or 'none configured'}",
                           "simulation needs the kit's SPICE models ([spice] models / model_libs); they stay on your machine"))
+        from .parasitics import describe
+        par = describe(pdk)
+        gaps = {k: par[k].get("missing") or par[k].get("side_missing") for k in ("wire_r", "via_r", "ground_c")}
+        gaps["coupling_c (side by side)"] = par["coupling_c"]["side_missing"]
+        gaps = {k: v for k, v in gaps.items() if v}
+        have = sorted(k for k in ("wire_r", "via_r", "ground_c") if par[k]["layers"])
+        if par["coupling_c"]["over"] or par["coupling_c"]["side"]:
+            have.append("coupling_c")
+        src = ", ".join(f"{k}" for k in par["sources"]) or "nowhere"
+        out.append(_f("OK" if not gaps else "WARN", "parasitics",
+                      f"values for {', '.join(have) or 'nothing'} (from {src})" +
+                      ("" if not gaps else "; none for " + "; ".join(f"{k}: {', '.join(v)}" for k, v in gaps.items())),
+                      "" if not gaps else "missing values leave that layer out of that kind; add them in pdk.toml "
+                      "[parasitics.<layer>] if the kit's documents give them (docs/PDK_GUIDE.md)"))
     else:
         out.append(_f("WARN", "simulation", "no [spice] section: the simulate tools are off", "see USER-DATA/ProcessDesignKit/freepdk45/pdk.toml"))
     decks = pdk.cfg.get("drc", {}).get("decks", [])

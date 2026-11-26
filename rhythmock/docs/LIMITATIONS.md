@@ -172,14 +172,24 @@ entry says so and only the tech-file rules decide.
 
 * `simulate` and `simulate_logic` run ngspice on the schematic (cells expanded
   to transistors) or on the netlist extracted from the layout.
-* The netlist extracted from the layout has the devices, their connections,
-  and one capacitor to ground per net for its wiring (area x area capacitance
-  plus perimeter x edge capacitance for every layer that has such values in
-  the LEF or in `pdk.toml [parasitics]`). There is **no wire resistance, no
-  coupling between nets, no via or junction capacitance**, and the per-layer
-  values are the single numbers a LEF gives, so timing from it is a rough
-  estimate. The capacitance of a hand-checked wire is tested; delays are not
-  compared with any other extractor.
+* The netlist extracted from the layout has the devices, their connections
+  and the wiring's parasitics (`parasitics.py`), each kind switchable:
+  wire resistance (a resistor network per net, KLayout's extractor), contact
+  and via resistance, capacitance to the substrate (where no lower wiring
+  shields it), coupling between nets (one wire over another; side by side on
+  one layer, value / (spacing + offset), shielded by shapes between), and the
+  transistors' junctions. Each kind is checked against hand calculations
+  (`tests/test_parasitics.py`); **no comparison with another extractor**
+  (Magic, Calibre xRC, QRC) has been made.
+* Simplifications: one value per layer (no width or density dependence; real
+  extractors use tables); the edge of a lower wire under an upper one is not
+  counted (only the upper wire's edge over the lower one); side coupling looks
+  only `side_halo_um` (2 um) far; a floating shape shields side coupling but
+  takes no capacitance itself; the diffusion's own resistance and the gate's
+  capacitances are left to the transistor model; contacts on n+ and p+
+  diffusion have one value. A kit gives values only for what its files hold:
+  FreePDK45 has no side-by-side coupling and no poly capacitance to the
+  substrate (`rhythmock doctor` and `pdk_info` say which are missing).
 * `outside_model_range` in the answer names devices whose size the kit's
   model does not cover; the numbers for those mean nothing.
 * Results are only as good as the model files in `[spice]`. The bundled

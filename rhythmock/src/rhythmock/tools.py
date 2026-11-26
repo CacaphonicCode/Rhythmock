@@ -399,18 +399,18 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.layout_import(design, path, top, merge)
 
     @tool
-    def spice_netlist(design: str, source: str = "schematic", parasitics: bool = True) -> dict:
+    def spice_netlist(design: str, source: str = "schematic", parasitics: bool | list[str] = True) -> dict:
         """Write the transistor-level SPICE subcircuit used for simulation.
         source = schematic (library cells expanded to transistors) | layout
         (devices and connections extracted from the drawn geometry, plus the
-        wiring capacitance of each net unless parasitics=false)."""
+        wiring's parasitics: see `simulate`)."""
         return S.spice_netlist(design, source, parasitics)
 
     @tool
     def simulate(design: str, inputs: dict[str, Any], tstop_ns: float, source: str = "schematic",
                  outputs: list[str] | None = None, tstep_ns: float | None = None,
                  measures: dict[str, str] | None = None, load_ff: float = 1.0, max_points: int = 100,
-                 parasitics: bool = True) -> dict:
+                 parasitics: bool | list[str] = True) -> dict:
         """Transient SPICE simulation (ngspice) of the schematic or of the netlist
         extracted from the layout. `inputs` maps each input port to a stimulus:
           0 or 1                                       constant logic level
@@ -424,8 +424,12 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         Returns per signal min/max/final voltage and threshold crossings, sampled
         waveforms, measure results, average supply power and `outside_model_range`:
         devices whose size the kit's model was not made for (do not trust them). With source=layout
-        each net carries the capacitance of its wiring (area and edge terms per
-        layer; no wire resistance, no coupling); parasitics=false leaves it out."""
+        the wiring's parasitics are in the netlist: parasitics = true (all), false
+        (none) or a list of: wire_r (wire resistance), via_r (contact and via
+        resistance), ground_c (capacitance to the substrate), coupling_c
+        (capacitance between nets; left out, it goes to ground), junction_c
+        (source/drain junctions). `parasitics` in the answer counts them;
+        pdk_info says which the kit has values for."""
         return S.simulate(design, inputs, tstop_ns, source, outputs, tstep_ns, measures, load_ff, max_points,
                           parasitics)
 
@@ -449,7 +453,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
     @tool
     def simulate_logic(design: str, source: str = "both", vectors: list[dict[str, int]] | None = None,
                        clock: str | None = None, period_ns: float = 2.0, outputs: list[str] | None = None,
-                       expected: list[dict[str, int]] | None = None) -> dict:
+                       expected: list[dict[str, int]] | None = None,
+                       parasitics: bool | list[str] = True) -> dict:
         """Functional check by SPICE simulation. Applies one input vector per
         step ({port: 0|1}; unlisted inputs keep their value) and reads the
         outputs as 0/1/x at the end of each step. Without `vectors`, all input
@@ -457,8 +462,8 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         port is pulsed once per step after the inputs settle, so each step is
         one clock cycle. source = schematic | layout | both; "both" also lists
         the steps where layout and schematic disagree. `expected` (one
-        {port: 0|1} per step) is compared too."""
-        return S.simulate_logic(design, source, vectors, clock, period_ns, outputs, expected)
+        {port: 0|1} per step) is compared too. `parasitics`: as in `simulate`."""
+        return S.simulate_logic(design, source, vectors, clock, period_ns, outputs, expected, parasitics)
 
     @tool
     def activity(design: str | None = None, limit: int = 30) -> dict:

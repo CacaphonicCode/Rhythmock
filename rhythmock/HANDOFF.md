@@ -16,6 +16,52 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.30.0 (2026-11-25): all relevant parasitics, each switchable
+
+The owner asked for every relevant parasitic in simulations of the layout,
+each one switchable. Until now there was one capacitor to ground per net.
+
+* `parasitics.py`: wire resistance (a resistor network per net from KLayout's
+  `klayout.pex` extractor, between each gate, the contacts on each
+  source/drain diffusion and the port label), contact and via resistance,
+  capacitance to the substrate where no lower wiring shields it, coupling
+  between nets (overlap: area and edge; side by side: value / (spacing +
+  offset), shielded by any shape between), junctions (AS/AD/PS/PD to the
+  model). Switched off, coupling goes to ground. Capacitances attach to the
+  nearest node of the resistor network.
+* Switch `parasitics` = true / false / list of `wire_r, via_r, ground_c,
+  coupling_c, junction_c` in `simulate`, `simulate_logic`, `spice_netlist`
+  (API, MCP tools), `rhythmock sim --parasitics`, five boxes in the web page.
+  Answers carry a `parasitics` summary; `pdk_info` and doctor say which kinds
+  the kit has values for and where they came from.
+* Values: `pdk.toml [parasitics]`, then the technology file's
+  `techLayerProperties` (now read; FreePDK45 has 142 entries, in aF judging by
+  their size), then the LEF (a cut layer's RESISTANCE is now read). GF180MCU
+  has a complete set in its pdk.toml, from open_pdks' extraction table for
+  Magic (Apache 2.0; capacitances from the foundry document PDS_035_03); its
+  sheet resistances agree with the kit's own model file. FreePDK45's files
+  have no side-by-side coupling and no poly capacitance to the substrate:
+  reported, not invented.
+* Checked against hand calculations (`tests/test_parasitics.py`): 50 um of
+  Metal1 = 50/0.34 x 0.09 ohm; 8 ohm per poly contact; two diffusion contacts
+  in parallel; area + edge to ground; Metal2 crossing Metal1 and poly;
+  side by side at 0.3 and 1.0 um; a shield covering 40 of 50 um; coupling
+  switched off = the same capacitance to ground; an inverter with a 300 um
+  output wire is more than twice as slow. Not compared with another
+  extractor. Writing the tests caught three faults in the first draft: each
+  side-by-side pair counted half, a shield cancelled a whole pair instead of
+  the length behind it, and (in the tests themselves) a label placed so that
+  the added wire was a dead end.
+* **QUCS not added (the owner left the choice open, 2026-11-25).** Qucs-S is a
+  schematic program that runs ngspice or Xyce underneath. IHP's own Qucs-S
+  examples (IHP-Open-PDK `ihp-sg13g2/libs.tech/qucs-s/examples`) load the
+  kit's ngspice model library and plot ngspice's results. Its own engine
+  (qucsator) is strong in RF analyses (S-parameters, harmonic balance), but
+  the kits publish their transistor models for ngspice and Xyce (GF180MCU's
+  `models/` has exactly those two folders), not for qucsator, and rhythmock
+  already runs the kits' ngspice files. If a second engine is wanted, Xyce is
+  the useful one: the same kits ship models for it.
+
 ## v0.29.0 (2026-11-25): a real kit with parametric cells (GF180MCU), in the repository
 
 The owner allowed running a real kit's cell program (after its code was read:

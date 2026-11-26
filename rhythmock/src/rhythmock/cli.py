@@ -414,6 +414,8 @@ def main(argv: list[str] | None = None):
     sm.add_argument("--clock", help="clock port: one pulse per vector")
     sm.add_argument("--vectors", help='JSON file: [{"port": 0|1, ...}, ...]; default all input combinations')
     sm.add_argument("--period", type=float, default=2.0, help="step length in ns")
+    sm.add_argument("--parasitics", default="all",
+                    help="layout: all | none | a comma list of wire_r, via_r, ground_c, coupling_c, junction_c")
     f = sub.add_parser("flow", help="synthesize (or import), place, route, verify, export")
     f.add_argument("verilog", help="Verilog RTL; or with --schematic a SPICE/CDL / gate-level Verilog netlist")
     f.add_argument("--top", help="top module / subcircuit (required for Verilog)")
@@ -615,7 +617,7 @@ def main(argv: list[str] | None = None):
             return 0
         elif a.cmd == "sim":
             vec = json.loads(open(a.vectors).read()) if a.vectors else None
-            r = S.simulate_logic(a.design, a.source, vec, a.clock, a.period)
+            r = S.simulate_logic(a.design, a.source, vec, a.clock, a.period, parasitics=a.parasitics)
             outs = r["outputs"]
             for row in r["table"]:
                 cols = "  ".join(f"{src}: " + " ".join(f"{p}={row[src][p]}" for p in outs)
