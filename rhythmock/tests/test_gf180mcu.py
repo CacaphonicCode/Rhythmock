@@ -134,3 +134,54 @@ def test_a_kit_in_a_folder_with_spaces_simulates(tmp_path):
     inverter(S)
     r = S.simulate("inv", {"a": 1}, 2)
     assert r["signals"]["y"]["final_v"] < 0.1
+
+
+# ------------------------------------------------------------------ the kit's own LVS deck
+def _kit_lvs(gds, ref, tmp_path):
+    import subprocess
+    out = tmp_path / "extracted.cir"
+    r = subprocess.run(["klayout", "-b", "-r", str(KIT / "design_rules" / "gf180mcu.lvs"),
+                        "-rd", f"input={gds}", "-rd", f"report={tmp_path / 'lvs.lvsdb'}", "-rd", f"schematic={ref}",
+                        "-rd", f"target_netlist={out}", "-rd", "thr=2", "-rd", "run_mode=flat", "-rd", "lvs_sub=sub",
+                        "-rd", "top_lvl_pins=true", "-rd", "purge=true", "-rd", "purge_nets=true"],
+                       capture_output=True, text=True, timeout=600)
+    log = r.stdout + r.stderr
+    assert "Netlists match" in log or "don't match" in log, log[-2000:]
+    return "Netlists match" in log, out.read_text()
+
+
+@pytest.mark.parametrize("change, match", [({}, True), ({"gates": None}, False)])
+def test_the_kits_own_lvs_deck_agrees(S, tmp_path, change, match):
+    """An independent check of rhythmock's transistor LVS: the kit's LVS deck finds the same
+    transistors, sizes and junctions, and fails where rhythmock fails. No taps are drawn, so
+    for the deck the bodies are the substrate and a floating well (rhythmock assumes them tied)."""
+    from rhythmock.deck import klayout_app
+    if not klayout_app()["works"]:
+        pytest.skip(klayout_app()["reason"])
+    inverter(S, **change)
+    assert S.run_lvs("inv", "transistor")["match"] is match
+    gds = S.export_gds("inv", str(tmp_path / "inv.gds"))["path"]
+    ref = tmp_path / "ref.cir"
+    ref.write_text(".SUBCKT inv a y VDD VSS\nMMN y a VSS sub nmos_3p3 W=1u L=0.28u\n"
+                   "MMP y a VDD nwell pmos_3p3 W=2u L=0.28u\n.ENDS\n")
+    ok, extracted = _kit_lvs(gds, ref, tmp_path)
+    assert ok is match
+    if match:                   # the junction sizes rhythmock gives the model are the deck's
+        from rhythmock import spice
+        mine = {d[3]: d[4] for d in spice.Bench(S.pdk, S.sch("inv"), S.lay("inv"), "layout", ["junction_c"]).devices}
+        for line in extracted.splitlines():
+            if line.startswith("M"):
+                model = line.split()[5]
+                kv = dict(x.split("=") for x in line.split()[6:])
+                for k in ("W", "L", "AS", "AD", "PS", "PD"):
+                    assert float(kv[k].rstrip("UP")) == pytest.approx(float(mine[model][k].rstrip("UP")))
+
+
+def test_faults_inside_the_kits_own_cells_are_set_aside_by_both_checks(S):
+    """The kit's smallest transistor has less Metal1 than its own minimum area (M1.3; drawn by the
+    kit's program alone, its deck finds the same). Both checks list it under library_internal; a
+    layout of nothing but placed cells was once counted by the deck and not by the tech-file rules."""
+    S.layout_place("t", "M1", 0, 0, master="nmos", params={"w": 0.22, "l": 0.28})
+    d = S.run_drc("t", include_library=True)
+    assert d["clean"] and d["n_violations"] == 0
+    assert d["library_internal"]["summary"] == {"GF180MCU:M1.3": 1, "minArea(Metal1)": 1}

@@ -230,3 +230,34 @@ def test_every_entry_point_takes_the_switch(S, tmp_path):
                         "sim", "inv", "--source", "layout", "--parasitics", "wire_r,ground_c"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_a_long_wire_carries_half_its_capacitance_at_each_end(S):
+    """The pi model: a 200 um input wire between its label and the gate side gets half of its
+    capacitance to ground at each end, so its Elmore delay is the distributed wire's."""
+    d = inverter(S, input=long_input(200.0))
+    label_at_far_end(S, d, 200.0)
+    b = bench(S, ["wire_r", "via_r", "ground_c"])
+    caps = {}
+    for k, _n, nodes, _m, p in b.devices:
+        if k == "C" and nodes[1] == "VSS" and nodes[0].split(".")[0] == "a":
+            caps[nodes[0]] = caps.get(nodes[0], 0.0) + float(p["value"].rstrip("f"))
+    wire = 200 * 0.34 * 0.029304 + 2 * 200 * 0.040002          # the wire alone, roughly
+    far, near = caps["a"], max(c for n, c in caps.items() if n != "a")
+    assert far == pytest.approx(wire / 2, rel=0.05) and near >= wire / 2 * 0.95
+
+
+def test_a_resistive_poly_feed_delays_the_input(S):
+    """200 um of 0.28 um poly between the input contact and the gates: 714 squares x 7.3 ohm =
+    5.2 kohm in front of the gates. Only wire resistance changes between the two runs."""
+    feed = {"pad": R("Poly2", -200.0, 2.21, 0.72, 2.59), "contact": R("Contact", -199.93, 2.29, -199.71, 2.51),
+            "input": R("Metal1", -201.0, 2.23, -199.65, 2.57)}
+    d = inverter(S, **feed)
+    lab = next(o for o in S.lay(d).objects.values() if o["type"] == "label" and o["text"] == "a")
+    S.layout_modify(d, lab["id"], {"x": -200.5})
+    m = {"d": "trig v(a) val=1.65 rise=1 targ v(y) val=1.65 fall=1"}
+    stim = {"a": {"bits": "01", "period_ns": 5}}
+    with_r = S.simulate(d, stim, 10, source="layout", measures=m)["measures"]["d"]
+    without = S.simulate(d, stim, 10, source="layout", measures=m,
+                         parasitics=["via_r", "ground_c", "coupling_c", "junction_c"])["measures"]["d"]
+    assert with_r - without > 20e-12, (with_r, without)

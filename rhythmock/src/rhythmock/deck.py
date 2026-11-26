@@ -236,12 +236,14 @@ def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
                     h = hashlib.sha1(json.dumps([name, insts]).encode()).hexdigest()
                     cache = pdk.__dict__.setdefault("_deck_baseline_cache", {})
                     if h not in cache:
-                        if insts and len(layout.objects) > len(insts):
+                        if not insts:                       # no cells: nothing to set aside
+                            cache[h] = set()
+                        elif len(layout.objects) == len(insts):   # only cells: all of it is what they bring
+                            cache[h] = {(r, b) for r, _, b in found}
+                        else:                               # cells and drawn shapes: run the cells alone
                             base = Path(td) / "base.gds"
                             layout.build(only_instances=True)[0].write(str(base))
                             cache[h] = {(r, b) for r, _, b in _run_recorded(pdk, cfg, base, _content(layout, True))[0]}
-                        else:
-                            cache[h] = set()
                         while len(cache) > 8:
                             cache.pop(next(iter(cache)))
                     layout._cache[key] = (found, cache[h], None, replayed)

@@ -17,7 +17,7 @@ owner asked about the qucsator simulation engine, not the Qucs-S program.
 
 1. [x] qucsator: what the engine can run; try the kits' transistor models in
        it if it can be installed; decide (add as an option or say why not).
-2. [ ] Validation against independent tools: the kit's own LVS deck on the
+2. [x] Validation against independent tools: the kit's own LVS deck on the
        GF180MCU inverter; the kit's DRC deck against rhythmock's own rules on
        deliberate violations; many parametric-cell sizes through the kit's
        deck; parasitics against another extractor if one can be installed.

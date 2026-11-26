@@ -304,6 +304,7 @@ class Extraction:
         if not geo:
             return
         tech = pex.RExtractorTech()
+        tech.skip_simplify = True       # keep the nodes where wires meet vias: capacitance is shared out over them
         for l, i in layers.items():
             c = pex.RExtractorTechConductor()
             c.layer, c.resistance = i, (v.sheet.get(l, 0.0) if "wire_r" in kinds else 0.0)
@@ -516,20 +517,35 @@ class Extraction:
                     area_c, edge_c = v.area.get(L, 0.0), v.edge.get(L, 0.0)
                     for p in remaining.each():
                         c = p.area() * dbu * dbu * area_c + (edges & kdb.Region(p).sized(1)).length() * dbu * edge_c
-                        self._ground(net, c, p.bbox().center(), L)
+                        self._ground_spread(net, c, _whole(p, R), L)
             if L in v.side:
                 every = regs.get(L, kdb.Region())          # any shape shields, a floating one too
                 if L == self.poly and not gates.is_empty():
                     every = every - gates
                 self._side(L, nets, union[L], every.merged(), coupled)
 
-    def _ground(self, net, ff, at, layer):
+    def _ground_spread(self, net, ff, poly: kdb.Polygon, layer: str):
+        """A wire's capacitance to ground, shared equally by the network nodes on it:
+        a straight wire between two nodes gets half at each end (the pi model, whose Elmore
+        delay is the distributed wire's). Without nodes on it, the nearest node takes it all."""
+        nodes = self.nodes.get(net.cluster_id) or []
+        box = poly.bbox()
+        dbu = self.dbu
+        on = sorted({n[0] for n in nodes if n[1] == layer and
+                     box.contains(kdb.Point(round(n[2].x / dbu), round(n[2].y / dbu)))})
+        if len(on) < 2:
+            self._ground(net, ff, box.center(), layer)
+            return
+        for name in on:
+            self._ground(net, ff / len(on), None, layer, node=name)
+
+    def _ground(self, net, ff, at, layer, node: str | None = None):
         if ff <= 0:
             return
         name = self.net_name(net)
         self.ground_ff[name] += ff
         if name != self.ground:
-            self._c(self.node(net, at, layer), self.ground, ff)
+            self._c(node or self.node(net, at, layer), self.ground, ff)
 
     def _pair(self, a, b, ff, at, la, lb, coupled):
         """A capacitance between two nets; decoupled (coupling_c off), each side to ground."""
@@ -574,6 +590,12 @@ class Extraction:
         return {"kinds": sorted(self.kinds), "resistors": self.n_resistors,
                 "ground_ff": {k: round(c, 5) for k, c in sorted(self.ground_ff.items())},
                 "coupling_ff": {f"{a} | {b}": round(c, 5) for (a, b), c in sorted(self.coupling_ff.items())}}
+
+
+def _whole(piece: kdb.Polygon, wires: kdb.Region) -> kdb.Polygon:
+    """The wire a piece of it belongs to (pieces are what is left after shielding)."""
+    box = piece.bbox()
+    return next((w for w in wires.each() if w.bbox().contains(box.center())), piece)
 
 
 def _unshielded(ep, every: kdb.Region) -> float:
