@@ -410,7 +410,7 @@ State: v0.32.0 checks the capacitance against kpex and FasterCap
   solver), poly wiring beside poly, layouts with many nets.
 * The resistor network has no independent check (a small finite-difference
   solver for an L, a T and a step in width would be one).
-* FasterCap builds on Linux only so far (`tools/fastercap/pixi.toml`); kpex
+* FasterCap builds on Linux only so far (`tools/fastercap/build.py`); kpex
   needs the KLayout application with Ruby (klayout.de's, not conda-forge's).
 
 ### B7. Smaller items — ANY

@@ -18,7 +18,7 @@ only by a comparison test.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] The build moves into the project: the build tools become an
+1. [x] The build moves into the project: the build tools become an
    environment of the main `pixi.toml` (one lock file), the result is
    `.pixi/fastercap`, no copy in `~/.cache`. A path with a space stops the
    build with a message that says what to do.
@@ -40,6 +40,8 @@ started, whatever files you find; run `git status` and
 ## Log
 
 (newest first; one line per step with the commit that contains it)
+
+* Step 1: "FasterCap is built inside the project; a path with a space stops the build".
 
 ## Template
 

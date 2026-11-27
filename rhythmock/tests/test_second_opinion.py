@@ -15,7 +15,7 @@ layouts: the hand-wired inverter of test_gf180mcu.py with one thing added per ca
 Not part of the normal install. Run with
 
     pixi run -e extract test-extract             (kpex is installed into its own environment)
-    pixi run -e extract build-fastercap          (once, for the FasterCap tests: builds it)
+    pixi run build-fastercap                     (once, for the FasterCap tests: builds it)
 
 Elsewhere these tests are skipped. kpex runs its connection extraction with the KLayout
 application (the one the rule decks use).
@@ -29,11 +29,10 @@ import re
 import shutil
 import subprocess
 from collections import defaultdict
-from pathlib import Path
 
 import pytest
 
-from rhythmock import spice
+from rhythmock import fastercap, spice
 from rhythmock.api import Session
 from rhythmock.deck import klayout_app
 from rhythmock.pdk import Pdk
@@ -130,9 +129,9 @@ def test_capacitance_agrees_with_kpex(drawn, klayout, case):
 @pytest.fixture(scope="module")
 def field_solved(drawn, klayout):
     """case -> FasterCap's capacitances (each case solved once: 10 to 30 seconds)."""
-    program = _fastercap_program()
+    program = fastercap.program()
     if program is None:
-        pytest.skip("FasterCap is not built here: pixi run -e extract build-fastercap")
+        pytest.skip(f"FasterCap is not built here: {fastercap.HOW_TO_GET}")
     solved = {}
 
     def get(case):
@@ -215,13 +214,6 @@ def _solver_matrix(out):
     for i, row in enumerate(rows[1:]):
         for j in range(i + 1, len(nets)):
             yield nets[i], nets[j], -float(row[j]) * 1e15
-
-
-def _fastercap_program() -> str | None:
-    """Where tools/fastercap/build.py put it (or KPEX_FASTERCAP_EXE)."""
-    noted = Path(__file__).resolve().parents[2] / ".pixi" / "fastercap.path"
-    place = os.environ.get("KPEX_FASTERCAP_EXE") or (noted.read_text().strip() if noted.exists() else "")
-    return place if place and Path(place).exists() else None
 
 
 def _kpex_net(name: str) -> str:

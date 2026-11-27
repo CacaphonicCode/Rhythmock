@@ -1,19 +1,19 @@
-"""Build FasterCap, the 3D field solver the second-opinion tests can use.
+"""Build FasterCap, the 3D field solver rhythmock can take capacitance from.
 
-    pixi run -e extract build-fastercap          (in the project's top folder)
+    pixi run build-fastercap          (in the project's top folder)
 
 FasterCap (https://github.com/iic-jku/FasterCap, LGPL-2.1) has no ready-made package.
-This downloads its source at a fixed version and builds it with the tools of
-pixi.toml in this folder; nothing is installed on the computer itself.
+This downloads its source at a fixed version and builds it with the compiler and
+libraries of the pixi environment `fastercap-build` (pixi.toml in the top folder);
+nothing is installed on the computer itself. Everything it makes is in `.pixi/fastercap`
+in the project; the program is `.pixi/fastercap/build/FasterCap`, where
+rhythmock.fastercap.program() finds it.
 
-Where: the build folder is `.pixi/fastercap` in the project, unless that path has a
-space in it (conda's compiler cannot work from such a folder); then it is
-`~/.cache/rhythmock/fastercap`. The program's place is written to
-`.pixi/fastercap.path` in the project, where tests/test_second_opinion.py finds it.
-Deleting the build folder removes everything this made.
+The project folder's path must not have a space in it: the compiler pixi installs cannot
+work from such a folder. The build then stops before it downloads anything.
 
-Two steps, one file: run plainly, it prepares the build folder and calls itself there
-(`--inside`) with the build tools' environment.
+Two steps, one file: run plainly, it checks the folder and calls itself (`--inside`) with
+the build tools' environment.
 """
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[2]
-PATH_FILE = PROJECT / ".pixi" / "fastercap.path"
+FOLDER = PROJECT / ".pixi" / "fastercap"
+ENVIRONMENT = "fastercap-build"
 
 # The version built: FasterCap 6.4.0 and the two libraries it is built with, by commit.
 SOURCES = {
@@ -39,48 +40,55 @@ ORIGIN = "https://github.com/iic-jku/{name}.git"
 
 def main():
     args = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    args.add_argument("--inside", metavar="FOLDER", help="(used by this script) build in FOLDER, with its tools")
-    inside = args.parse_args().inside
-    if inside:
-        build(Path(inside))
+    args.add_argument("--inside", action="store_true", help="(used by this script) build, with the tools at hand")
+    if args.parse_args().inside:
+        build(FOLDER)
     else:
-        prepare_and_build()
+        check_and_build()
 
 
-# ------------------------------------------------------------ outside: the folder
-def prepare_and_build():
-    if not sys.platform.startswith("linux"):
-        sys.exit("Building FasterCap here is set up for Linux only so far. Its README says what a Mac or "
-                 "Windows build needs: https://github.com/iic-jku/FasterCap")
-    folder = build_folder()
-    folder.mkdir(parents=True, exist_ok=True)
-    for name in ("pixi.toml", "pixi.lock", "build.py"):
-        shutil.copyfile(HERE / name, folder / name)
-    print(f"Building FasterCap in {folder}\n(the build tools are downloaded there first: about 1.5 GB)", flush=True)
-    done = subprocess.run([pixi(), "run", "--manifest-path", str(folder / "pixi.toml"), "--locked",
-                           "python", str(folder / "build.py"), "--inside", str(folder)])
+# ------------------------------------------------------------- outside: the check
+def check_and_build():
+    reason = why_not_here(PROJECT, sys.platform)
+    if reason:
+        sys.exit(reason)
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    print(f"Building FasterCap in {FOLDER}\n(the build tools are downloaded first: about 1.5 GB)", flush=True)
+    done = subprocess.run([pixi(), "run", "--manifest-path", str(PROJECT / "pixi.toml"), "--environment", ENVIRONMENT,
+                           "--locked", "python", str(HERE / "build.py"), "--inside"])
     if done.returncode:
         sys.exit(done.returncode)
-    program = folder / "build" / "FasterCap"
-    PATH_FILE.parent.mkdir(exist_ok=True)
-    PATH_FILE.write_text(str(program) + "\n")
-    print(f"\nFasterCap is built: {program}\n(its place is noted in {PATH_FILE})")
+    print(f"\nFasterCap is built: {FOLDER / 'build' / 'FasterCap'}")
 
 
-def build_folder() -> Path:
-    inside_project = PROJECT / ".pixi" / "fastercap"
-    if " " not in str(inside_project):
-        return inside_project
-    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rhythmock" / "fastercap"
-    if " " in str(cache):
-        sys.exit(f"No folder without a space in its path to build in: tried {inside_project} and {cache}.")
-    return cache
+def why_not_here(project: Path, platform: str) -> str | None:
+    """Why FasterCap cannot be built in this project folder on this kind of computer
+    (the text to stop with), or None if it can."""
+    if any(c.isspace() for c in str(project)):
+        line = "=" * 78
+        return (f"\n{line}\n"
+                "STOP: FasterCap cannot be built here.\n\n"
+                "The project folder's path has a space in it:\n\n"
+                f"    {project}\n\n"
+                "The compiler that pixi installs fails from any such folder (its error is\n"
+                "\"cc1: error: too many filenames given\"); a link to the folder does not help.\n\n"
+                "What to do: rename the folder(s) so that the whole path has no space (for\n"
+                "example \"my-projects\" in place of \"my projects\"), then in the renamed project:\n\n"
+                "    pixi clean                (pixi's environments cannot be moved; this removes them)\n"
+                "    pixi run build-fastercap  (installs them again and builds)\n\n"
+                "Nothing was downloaded or changed. Everything else in rhythmock works in a\n"
+                "folder with spaces; only this build does not.\n"
+                f"{line}\n")
+    if not platform.startswith("linux"):
+        return ("Building FasterCap here is set up for Linux only so far. Its README says what a Mac or "
+                "Windows build needs: https://github.com/iic-jku/FasterCap")
+    return None
 
 
 def pixi() -> str:
     found = os.environ.get("PIXI_EXE") or shutil.which("pixi")
     if not found:
-        sys.exit("pixi was not found; run this through `pixi run -e extract build-fastercap`.")
+        sys.exit("pixi was not found; run this through `pixi run build-fastercap`.")
     return found
 
 

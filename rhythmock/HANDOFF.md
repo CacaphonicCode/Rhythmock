@@ -25,7 +25,7 @@ optional setup that leaves the normal install alone.
 **How to run** (Linux; the KLayout application must be installed):
 
     pixi run -e extract test-extract        # kpex: 7 layouts, half a minute
-    pixi run -e extract build-fastercap     # once: builds FasterCap (about 1.5 GB of tools)
+    pixi run build-fastercap                # once: builds FasterCap (about 1.5 GB of tools)
     pixi run -e extract test-extract        # now with FasterCap too: 3 minutes
 
 * **kpex** (GPL-3.0, PyPI, pinned 0.12.0) is in the pixi environment
@@ -36,13 +36,13 @@ optional setup that leaves the normal install alone.
   for 0.30.14 and warns about 0.30.13, which matters for resistance only).
 * **FasterCap** (LGPL-2.1, a 3D field solver) has no package.
   `tools/fastercap/build.py` builds version 6.4.0 from source at fixed
-  commits, with build tools from their own small pixi setup
-  (`tools/fastercap/pixi.toml`), so the project's environments carry no
-  compiler. conda's compiler does not work from a folder with a space in its
-  path (this project's folder has one on the owner's machine), so the build
-  folder is `.pixi/fastercap` or, when that has a space,
-  `~/.cache/rhythmock/fastercap`; `.pixi/fastercap.path` says where the
-  program is. FasterCap's own 142 tests pass on that build. kpex drives it.
+  commits into `.pixi/fastercap`, with the build tools of the pixi
+  environment `fastercap-build` (its own environment, so the normal one
+  carries no compiler). conda's compiler does not work from a folder with a
+  space in its path: the build then stops with a message that says to rename
+  the folder (the owner's project folder was renamed for this on 2026-11-26).
+  `rhythmock.fastercap.program()` finds the program. FasterCap's own 142
+  tests pass on that build. kpex drives it.
 * A field solver sees the transistors' own capacitance too (the gate beside
   the drain: the inverter's input to output is 0.60 fF there, 0.10 fF in the
   wiring-only extraction), which the transistor models already have. So the

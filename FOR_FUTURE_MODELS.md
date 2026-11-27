@@ -435,7 +435,7 @@ Useful commands (in `rhythmock/`; `pixi run` finds `../pixi.toml` by itself):
     pixi run rhythmock tools --url http://127.0.0.1:8765/mcp        # what an agent sees
     pixi run rhythmock task list                                    # the graded tasks
     pixi run -e extract test-extract                                # parasitics against kpex (and FasterCap)
-    pixi run -e extract build-fastercap                             # once: build FasterCap for those tests
+    pixi run build-fastercap                                        # once: build FasterCap (into .pixi/fastercap)
 
 (`pixi shell` opens a shell with the environment active, so the `pixi run`
 prefix can be left out there.)
