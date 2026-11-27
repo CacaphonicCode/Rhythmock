@@ -35,6 +35,18 @@ libraries, LGPL-2.1) is downloaded as source at a fixed commit and built by
 separate program. Its build tools come from conda-forge (the environment
 `fastercap-build` of the top folder's `pixi.toml`).
 
+Magic 8.3.709 (https://github.com/RTimothyEdwards/magic, its own permissive
+licence: "LICENSE" in its source, copyright Regents of the University of
+California) is likewise downloaded as source at a fixed commit and
+built by `tools/magic/build.py` when the owner asks for it, with build tools
+from conda-forge (the environment `magic-build`); the comparison tests run it
+as a separate program. Its technology file for GF180MCU is made at build time
+from five files of open_pdks (https://github.com/fossi-foundation/open-pdks,
+`gf180mcu/magic/`, Apache 2.0) at commit 2fdf40d5, downloaded then and checked
+against checksums; they are not in this repository. The lines of one kit
+variant are picked out by rhythmock's own code, written from the description
+in the header of open_pdks' `common/preproc.py`.
+
 ## GF180MCU
 
 Under `USER-DATA/ProcessDesignKit/gf180mcu/`, these are unmodified copies from

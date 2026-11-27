@@ -6,12 +6,14 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-26, v0.33.0)
+## Status: nothing is half-finished (2026-11-27, v0.34.0)
 
-FasterCap is built inside the project and stays the referee for the
-parasitics; it was tried as the extractor and not built in (`HANDOFF.md`,
-v0.33.0). What is left on that subject: `docs/BACKLOG.md`, B12. Write the
-next goal and plan here (template below) and commit before starting.
+Magic itself is built inside the project and compared with: it agrees with
+rhythmock and has the same two gaps against the field solver (`HANDOFF.md`,
+v0.34.0). What is left on the parasitics: `docs/BACKLOG.md`, B12 (correct the
+rule model for the two arrangements; the owner has not yet said whether to).
+Write the next goal and plan here (template below) and commit before
+starting.
 
 ## Template
 

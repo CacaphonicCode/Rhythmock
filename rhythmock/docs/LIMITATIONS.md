@@ -180,21 +180,29 @@ entry says so and only the tech-file rules decide.
   fringe to the wiring beside it, below and above, with Magic's model; side
   by side on one layer, value / (spacing + offset), shielded by shapes
   between), and the transistors' junctions. Each kind is checked against hand
-  calculations (`tests/test_parasitics.py`); the capacitance also against two
-  other programs on GF180MCU layouts (`tests/test_second_opinion.py`, in the
-  optional `extract` environment): kpex's 2.5D engine, which follows the same
-  model (every net within 4 %), and FasterCap, a 3D field solver, which
-  follows none (what a wire adds: to ground and beside a close neighbour
-  within 5 %, about 10 % low at 1 um spacing and through floating metal).
+  calculations (`tests/test_parasitics.py`); the capacitance also against
+  three other programs on GF180MCU layouts (`tests/test_second_opinion.py`;
+  each is optional and built or installed on request): Magic itself, whose
+  model this is, and kpex's 2.5D engine, which follows the same model (every
+  net within 4 % of each), and FasterCap, a 3D field solver, which follows
+  none (what a wire adds: to ground and beside a close neighbour within 5 %,
+  about 10 % low at 1 um spacing and through floating metal).
 * **Known gap, measured with the field solver:** wires on neighbouring layers
   that run alongside each other without overlapping couple about three times
   more than the model says (40 um of Metal2 0.8 um beside a Metal1 wire:
-  0.48 fF here and in kpex's 2.5D engine, 1.45 fF in FasterCap). It is a limit
-  of the rule-based model (Magic's), not of its numbers; the nets' whole
-  capacitance is still within a few percent there, their crosstalk is not.
+  0.48 fF here and in kpex's 2.5D engine, 0.45 fF in Magic itself, 1.45 fF in
+  FasterCap). It is a limit of the rule-based model (Magic's, confirmed by
+  running Magic), not of its numbers; the nets' whole capacitance is still
+  within a few percent there, their crosstalk is not.
   A second 3D model of the same layouts, built for this check and not kept,
   gave 1.49 fF, and 1.91 fF for the neighbour at 1 um (rule model 1.67).
-  Not compared: Calibre xRC, Quantus/QRC, Magic itself.
+  Not compared: Calibre xRC, Quantus/QRC (no open extractor was found that
+  has a published comparison with them).
+* **Where Magic itself differs a little from rhythmock** (and from kpex's
+  2.5D engine, which agrees with rhythmock): between nets at the transistors
+  Magic has 0.01 to 0.02 fF less (the inverter's input to output: 0.086
+  against 0.104 fF), and 7 % less for the Metal2 wire alongside a Metal1
+  one. The cause was not looked for.
 * **The field solver is a referee for wiring, not the extractor** (decided in
   v0.33.0 after trying it as one). It is right in the limit, and it sees what
   no rule has, but: (1) its tolerance is the change between two mesh
