@@ -36,6 +36,7 @@ def test_run_from_a_folder_with_a_space_it_stops_before_doing_anything(tmp_path)
     place = project / "rhythmock" / "tools" / "fastercap"
     place.mkdir(parents=True)
     shutil.copyfile(SCRIPT, place / "build.py")
+    shutil.copyfile(SCRIPT.parents[1] / "build_from_source.py", place.parent / "build_from_source.py")
     run = subprocess.run([sys.executable, str(place / "build.py")], capture_output=True, text=True, timeout=60)
     assert run.returncode != 0
     assert "STOP: FasterCap cannot be built here" in run.stderr and str(project) in run.stderr

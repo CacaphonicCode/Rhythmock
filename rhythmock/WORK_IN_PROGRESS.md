@@ -19,11 +19,11 @@ each other on neighbouring layers; side by side at 1 um).
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] Trial outside the repository: build the current Magic (the packaged
+1. [x] Trial outside the repository: build the current Magic (the packaged
    one, 8.3.465 on the conda channel litex-hub, is too old for the kit's
    current technology file, which asks for 8.3.693), run it on the seven
    layouts of `tests/test_second_opinion.py`, compare. No commit.
-2. [ ] `pixi run build-magic`: Magic from source at a fixed version into
+2. [x] `pixi run build-magic`: Magic from source at a fixed version into
    `.pixi/magic`, with its technology file for GF180MCU made from open_pdks'
    sources at the commit the kit's numbers came from (2fdf40d5). Same
    pattern as `tools/fastercap/build.py`; the folder-with-a-space stop
