@@ -91,13 +91,18 @@ def capacitances(gds: Path | str, cell: str, technology_file: Path | str, *, fol
         return _capacitors(netlist.read_text())
 
 
+_IN_FF = {"": 1e15, "p": 1e3, "f": 1.0, "a": 1e-3}       # a value's unit letter (none: farad)
+
+
 def _capacitors(netlist: str) -> list[tuple[str, str, float]]:
-    """The `C<n> node node <value>f` lines of Magic's netlist."""
+    """The `C<n> node node <value>` lines of Magic's netlist (it writes "0.0859f", and
+    a plain "0" for one that rounds to nothing)."""
     found = []
     for line in netlist.splitlines():
         t = line.split()
         if len(t) >= 4 and re.fullmatch(r"C\d+", t[0]):
-            if not t[3].endswith("f"):
-                raise MagicError(f"a capacitor not in fF: {line}")
-            found.append((t[1], t[2], float(t[3][:-1])))
+            value = re.fullmatch(r"([-+0-9.eE]+?)([pfa]?)", t[3])
+            if not value:
+                raise MagicError(f"a capacitor's value not understood: {line}")
+            found.append((t[1], t[2], float(value.group(1)) * _IN_FF[value.group(2)]))
     return found

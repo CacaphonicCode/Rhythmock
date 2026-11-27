@@ -1,5 +1,9 @@
-"""Rhythmock's parasitic capacitance against two programs it did not write, on GF180MCU
+"""Rhythmock's parasitic capacitance against three programs it did not write, on GF180MCU
 layouts: the hand-wired inverter of test_gf180mcu.py with one thing added per case.
+
+* Magic itself (http://opencircuitdesign.com/magic, run as a separate program), whose
+  extraction model and numbers (open_pdks' technology file) rhythmock follows. Agreement
+  says rhythmock applies that model as Magic does; it says nothing about the model.
 
 * kpex's 2.5D engine (https://github.com/iic-jku/kpex, GPL-3.0, run as a separate
   program). It takes its numbers from open_pdks' Magic extraction file and follows Magic's
@@ -16,14 +20,17 @@ layouts: the hand-wired inverter of test_gf180mcu.py with one thing added per ca
 
 Not part of the normal install. Run with
 
+    pixi run build-magic                         (once, for the Magic tests: builds it)
     pixi run -e extract test-extract             (kpex is installed into its own environment)
     pixi run build-fastercap                     (once, for the FasterCap tests: builds it)
 
-Elsewhere these tests are skipped. kpex runs its connection extraction with the KLayout
-application (the one the rule decks use).
+Each test is skipped where its program is missing; the Magic comparison also runs in the
+normal `pixi run test` once Magic is built. kpex runs its connection extraction with the
+KLayout application (the one the rule decks use).
 
-What differs on purpose: kpex makes the n-well a conductor of its own (this inverter has no
-well contact); rhythmock counts the well as ground, so here wells and substrate are ground.
+What differs on purpose: kpex and Magic make the n-well a conductor of its own (this
+inverter has no well contact); rhythmock counts the well as ground, so here wells and
+substrate are ground.
 """
 import csv
 import os
@@ -34,14 +41,14 @@ from collections import defaultdict
 
 import pytest
 
-from rhythmock import fastercap, spice
+from rhythmock import fastercap, magic, spice
 from rhythmock.api import Session
 from rhythmock.deck import klayout_app
 from rhythmock.pdk import Pdk
 
 from test_gf180mcu import KIT, R, inverter
 
-pytestmark = pytest.mark.skipif(shutil.which("kpex") is None,
+needs_kpex = pytest.mark.skipif(shutil.which("kpex") is None,
                                 reason="kpex is not installed here: pixi run -e extract test-extract")
 
 NET_TOLERANCE = 0.04            # a net's whole capacitance
@@ -81,6 +88,16 @@ STEPS = {
 ALONGSIDE_ON_TWO_LAYERS = ("a 100 um input wire", "output in Metal2 along and across the input", ("a", "y"), 0.15)
 FASTERCAP_TOLERANCE = "0.05"    # the solver refines its mesh until the result moves less than this
 
+# Magic: its technology file for this kit (five metals, the top one 0.9 um), and where it
+# is known to differ from rhythmock and kpex's 2.5D engine, which agree with each other.
+MAGIC_TECHNOLOGY = "gf180mcuC"
+MAGIC_PAIR_SMALL_FF = 0.02      # at the transistors Magic has up to 0.018 fF less between two nets
+MAGIC_KNOWN = {
+    # the Metal2 wire alongside the Metal1 one: Magic 0.447 fF, rhythmock and kpex 0.480 fF
+    # (the field solver: 1.45 fF, the gap of the model itself, below)
+    ("output in Metal2 along and across the input", ("a", "y")): 0.10,
+}
+
 
 @pytest.fixture(scope="module")
 def kit():
@@ -116,6 +133,36 @@ def klayout():
     return app["path"]
 
 
+@pytest.fixture(scope="module")
+def magic_extracted(drawn):
+    """case -> Magic's capacitances (each case extracted once: about a second)."""
+    technology = magic.technology(MAGIC_TECHNOLOGY)
+    if magic.program() is None or technology is None:
+        pytest.skip(f"Magic is not built here: {magic.HOW_TO_GET}")
+    extracted = {}
+
+    def get(case):
+        if case not in extracted:
+            _ours, gds, folder = drawn(case)
+            extracted[case] = _in_rhythmocks_terms(magic.capacitances(gds, "inv", technology, folder=folder / "magic"),
+                                                   _magic_net)
+        return extracted[case]
+    return get
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_capacitance_agrees_with_magic(drawn, magic_extracted, case):
+    ours, theirs = drawn(case)[0], magic_extracted(case)
+    for net in ("a", "y", "VDD", "VSS"):
+        assert _total(ours, net) == pytest.approx(_total(theirs, net), rel=NET_TOLERANCE), f"net {net}"
+    for pair in sorted(set(ours) | set(theirs)):
+        if GROUND not in pair:
+            a, b = ours.get(pair, 0.0), theirs.get(pair, 0.0)
+            tolerance = MAGIC_KNOWN.get((case, pair), PAIR_TOLERANCE)
+            assert a == pytest.approx(b, rel=tolerance, abs=MAGIC_PAIR_SMALL_FF), f"between {' and '.join(pair)}"
+
+
+@needs_kpex
 @pytest.mark.parametrize("case", CASES)
 def test_capacitance_agrees_with_kpex(drawn, klayout, case):
     ours, gds, folder = drawn(case)
@@ -145,21 +192,42 @@ def field_solved(drawn, klayout):
     return get
 
 
+UNDERCOUNTS = ("the rule-based model undercounts coupling between wires that run alongside each other on "
+               "neighbouring layers (docs/LIMITATIONS.md)")
+
+
+@needs_kpex
 @pytest.mark.parametrize("step", STEPS)
 def test_what_a_change_adds_agrees_with_the_field_solver(drawn, field_solved, step):
-    _added_agrees(drawn, field_solved, *STEPS[step])
+    _added_agrees(lambda case: drawn(case)[0], field_solved, *STEPS[step])
 
 
-@pytest.mark.xfail(strict=True, reason="the rule-based model undercounts coupling between wires that run "
-                                       "alongside each other on neighbouring layers (docs/LIMITATIONS.md)")
+@needs_kpex
+@pytest.mark.xfail(strict=True, reason=UNDERCOUNTS)
 def test_wires_alongside_on_two_layers_agree_with_the_field_solver(drawn, field_solved):
-    _added_agrees(drawn, field_solved, *ALONGSIDE_ON_TWO_LAYERS)
+    _added_agrees(lambda case: drawn(case)[0], field_solved, *ALONGSIDE_ON_TWO_LAYERS)
 
 
-def _added_agrees(drawn, field_solved, before, after, what, tolerance):
-    ours = _of(drawn(after)[0], what) - _of(drawn(before)[0], what)
+# The same two questions asked of Magic itself: where its model is right, Magic is right;
+# its gap is Magic's own, not something rhythmock added.
+@needs_kpex
+@pytest.mark.parametrize("step", STEPS)
+def test_what_a_change_adds_in_magic_agrees_with_the_field_solver(magic_extracted, field_solved, step):
+    _added_agrees(magic_extracted, field_solved, *STEPS[step])
+
+
+@needs_kpex
+@pytest.mark.xfail(strict=True, reason=UNDERCOUNTS)
+def test_wires_alongside_on_two_layers_in_magic_agree_with_the_field_solver(magic_extracted, field_solved):
+    _added_agrees(magic_extracted, field_solved, *ALONGSIDE_ON_TWO_LAYERS)
+
+
+def _added_agrees(extracted, field_solved, before, after, what, tolerance):
+    """What the change from one layout to another adds, by an extractor (case -> its
+    capacitances) and by the field solver."""
+    rules = _of(extracted(after), what) - _of(extracted(before), what)
     solver = _of(field_solved(after), what) - _of(field_solved(before), what)
-    assert ours == pytest.approx(solver, rel=tolerance)
+    assert rules == pytest.approx(solver, rel=tolerance)
 
 
 def _of(caps: dict, what) -> float:
@@ -190,9 +258,16 @@ def _kpex(gds, out, klayout: str, engine: list[str], fastercap: str | None = Non
         env["KPEX_FASTERCAP_EXE"] = fastercap
     run = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=1800)
     assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-1000:]
+    return _in_rhythmocks_terms(_solver_matrix(out) if fastercap else _netlist_capacitors(out), _kpex_net)
+
+
+def _in_rhythmocks_terms(capacitors, net_of) -> dict[tuple[str, str], float]:
+    """(node, node, fF) of another program as {(net, net) sorted: fF}: `net_of` gives a
+    node rhythmock's name for it, `GROUND` for wells and substrate, a name starting with
+    "$" for a conductor connected to nothing, whose node is then removed."""
     caps: dict[tuple[str, str], float] = defaultdict(float)
-    for a, b, ff in (_solver_matrix(out) if fastercap else _netlist_capacitors(out)):
-        a, b = _kpex_net(a), _kpex_net(b)
+    for a, b, ff in capacitors:
+        a, b = net_of(a), net_of(b)
         if a != b:
             caps[tuple(sorted((a, b)))] += ff
     for floating in sorted({n for pair in caps for n in pair if n.startswith("$")}):
@@ -221,6 +296,13 @@ def _solver_matrix(out):
 def _kpex_net(name: str) -> str:
     name = name.lstrip("\\")
     return GROUND if name in ("SUB", "VSUBS") or re.fullmatch(r"\$I\d+", name) else name     # $I<n>: a well
+
+
+def _magic_net(name: str) -> str:
+    """Magic names what has no label "<layer>_<x>_<y>#"; "w_..." is a well."""
+    if name in ("SUB", "VSUBS") or re.fullmatch(r"w_\w+#", name):
+        return GROUND
+    return "$" + name if name.endswith("#") else name
 
 
 def _in_series(caps: dict, node: str):

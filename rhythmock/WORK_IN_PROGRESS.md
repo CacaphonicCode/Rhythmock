@@ -28,7 +28,7 @@ each other on neighbouring layers; side by side at 1 um).
    sources at the commit the kit's numbers came from (2fdf40d5). Same
    pattern as `tools/fastercap/build.py`; the folder-with-a-space stop
    applies here too.
-3. [ ] Tests: Magic against Rhythmock on the seven layouts, and Magic against
+3. [x] Tests: Magic against Rhythmock on the seven layouts, and Magic against
    the field solver on what a change adds (skipped where Magic is not built).
 4. [ ] Docs (HANDOFF, LIMITATIONS, BACKLOG B12, THIRD_PARTY,
    FOR_FUTURE_MODELS, README), version 0.34.0, full tests, PR.

@@ -112,5 +112,9 @@ def test_run_from_a_folder_with_a_space_it_stops_before_doing_anything(tmp_path)
 def test_the_capacitors_of_magics_netlist_are_read():
     netlist = ("* NGSPICE file created from inv.ext - technology: gf180mcuC\n.subckt inv a y VSS VDD\n"
                "X0 y a VSS SUB nfet_03v3 ad=4.4n pd=0.288m as=4.4n ps=0.288m w=100 l=28\n"
-               "C0 w_n43_357# a 0.0824f\nC5 a y 0.0859f\nC14 w_n43_357# SUB 0.69326f ; **FLOATING\n.ends\n")
-    assert magic._capacitors(netlist) == [("w_n43_357#", "a", 0.0824), ("a", "y", 0.0859), ("w_n43_357#", "SUB", 0.69326)]
+               "C0 w_n43_357# a 0.0824f\nC3 w_n43_357# VSS 0\nC5 a y 0.0859f\nC14 w_n43_357# SUB 0.69326f ; **FLOATING\n"
+               "C15 a SUB 1.5e-15\n.ends\n")
+    assert magic._capacitors(netlist) == [("w_n43_357#", "a", 0.0824), ("w_n43_357#", "VSS", 0.0), ("a", "y", 0.0859),
+                                          ("w_n43_357#", "SUB", 0.69326), ("a", "SUB", pytest.approx(1.5))]
+    with pytest.raises(magic.MagicError, match="not understood"):
+        magic._capacitors("C1 a b 3k\n")
