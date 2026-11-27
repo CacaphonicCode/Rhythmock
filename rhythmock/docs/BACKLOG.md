@@ -398,7 +398,9 @@ entry or reader if a check fails, add a hand-written test and the format to
 State: v0.32.0 checks the capacitance against kpex and FasterCap
 (`tests/test_second_opinion.py`; how to run: `HANDOFF.md`). v0.33.0 builds
 FasterCap inside the project and has a tested way to run it on any panels
-(`rhythmock.fastercap.solve`).
+(`rhythmock.fastercap.solve`). v0.34.0 builds Magic itself and compares with
+it (`rhythmock.magic`): Magic agrees with rhythmock and has the same two
+gaps, so swapping to another open rule-based extractor would gain nothing.
 
 * Coupling between wires alongside each other on neighbouring layers is three
   times too low, and side by side at 1 um about 12 % too low
@@ -435,9 +437,17 @@ FasterCap inside the project and has a tested way to run it on any panels
   solver), poly wiring beside poly, layouts with many nets.
 * The resistor network has no independent check (a small finite-difference
   solver for an L, a T and a step in width would be one).
-* FasterCap builds on Linux only so far (`tools/fastercap/build.py`), and only
-  from a folder without a space in its path; kpex
-  needs the KLayout application with Ruby (klayout.de's, not conda-forge's).
+* FasterCap and Magic build on Linux only so far (`tools/fastercap/build.py`,
+  `tools/magic/build.py`), and only from a folder without a space in its
+  path; kpex needs the KLayout application with Ruby (klayout.de's, not
+  conda-forge's).
+* Magic gives 0.01 to 0.02 fF less than rhythmock and kpex between nets at
+  the transistors, and 7 % less for Metal2 alongside Metal1
+  (`docs/LIMITATIONS.md`). Finding the cause would mean taking the test
+  layouts apart shape by shape in Magic; small against the model's own gap.
+* Magic's technology file is made for GF180MCU only. Another open kit that
+  open_pdks covers (sky130) would need its sources and options added to
+  `tools/magic/build.py`.
 
 ### B7. Smaller items — ANY
 

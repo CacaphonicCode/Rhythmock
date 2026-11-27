@@ -23,9 +23,9 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.33.0, 340
-tests, and 12 more that compare the wiring's capacitance with two other
-programs), and on the open GF180MCU kit with its own parametric cells, models and
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.34.0, 355
+tests, and 17 more that compare the wiring's capacitance with other
+programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI

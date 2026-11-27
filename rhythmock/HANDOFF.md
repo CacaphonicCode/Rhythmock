@@ -16,6 +16,67 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.34.0 (2026-11-27): Magic itself runs here; it agrees with rhythmock and has the same gaps
+
+The owner asked what "not reliable enough" meant for FasterCap and whether
+another open extractor is more reliable, and said plainly that Magic may be
+downloaded (earlier refusals came from the automatic permission check, not
+from them). Magic is the long-established open extractor and the one whose
+model rhythmock follows; until now "agrees with Magic" rested on kpex's
+reimplementation of it.
+
+* **`pixi run build-magic`** builds Magic 8.3.709 from source into
+  `.pixi/magic` (pixi environment `magic-build`, about 1 GB; Linux; not from
+  a folder with a space in its path, same stop as FasterCap's). The packaged
+  Magic (8.3.465 on the conda channel litex-hub, 2024) is too old: the kit's
+  current technology file asks for 8.3.693. The technology file
+  (`.pixi/magic/tech/gf180mcuC.tech`) is made from open_pdks' sources at the
+  commit pdk.toml's values came from (2fdf40d5), checked by checksums; one
+  variant is picked out by `select_variant()` in `tools/magic/build.py`, our
+  own small version of open_pdks' preprocessor (no downloaded script runs).
+  Variants C and D (0.9 and 1.1 um top metal) have the same capacitance rules.
+* **`rhythmock.magic`**: `program()`, `technology(name)`, and
+  `capacitances(gds, cell, technology_file)`, which has Magic read a GDS
+  file, extract it flat and returns its capacitors. The commands are those
+  kpex gives Magic. Nothing in rhythmock's own extraction runs Magic.
+* **Result 1: rhythmock applies Magic's model as Magic does.** On the seven
+  layouts every net's whole capacitance is within 3.8 % of Magic's
+  (`test_capacitance_agrees_with_magic`, 4 % allowed), and what a wire adds
+  is the same to three digits (table). Two small differences, both where
+  rhythmock and kpex agree with each other and Magic gives less: 0.01 to
+  0.02 fF between nets at the transistors (input to output 0.086 against
+  0.104 fF), and 7 % in the Metal2-alongside arrangement. Not looked into
+  further: both are far smaller than the model's own gap there.
+* **Result 2: Magic has the same two gaps against the field solver**, so
+  they are the model's, not rhythmock's: wires alongside on neighbouring
+  layers 0.45 fF against 1.45 fF (a strict expected failure for Magic too),
+  side by side at 1 um 1.68 against 1.86 fF.
+* **So no open extractor found is more reliable than what rhythmock has.**
+  The rule-based ones (Magic, kpex's 2.5D engine, and by its design OpenRCX
+  in OpenROAD, which is for routed digital blocks) share the model; the field
+  solvers (FasterCap, FastCap, Caplet on top of FastCap) share the mesh
+  question of `docs/LIMITATIONS.md`. No published comparison of any of them
+  with Calibre or StarRC was found (web search, 2026-11-27). The next step
+  is unchanged: correct the rule model for the two arrangements (B12).
+
+| change | what | rhythmock | Magic | kpex 2.5D | FasterCap |
+|---|---|---|---|---|---|
+| 100 um input wire | input, all | 8.91 | 8.91 | 8.91 | 8.57 |
+| output wire beside the input, 0.3 um | between them | 5.14 | 5.14 | 5.14 | 5.05 |
+| the same, 1.0 um | between them | 1.67 | 1.68 | 1.68 | 1.86 |
+| a floating strip between those | between them | +0.35 | +0.36 | +0.35 | +0.38 |
+| Metal2 along (0.8 um beside) and across the input | between them | 0.48 | 0.45 | 0.48 | 1.45 |
+
+**How to run:** `pixi run build-magic` once; then the seven Magic comparisons
+are part of `pixi run test`, and `pixi run -e extract test-extract` also
+compares Magic with the field solver. The steps the two builds share are in
+`tools/build_from_source.py`.
+
+Tests: 355 in the normal environment (7 of them run Magic and 6 FasterCap,
+each skipped where its program is not built; 8 check the Magic build's parts
+and both builds' stop), 24 in the `extract` environment (2 of them the
+expected failure, once for rhythmock and once for Magic).
+
 ## v0.33.0 (2026-11-26): FasterCap inside the project; tried as the extractor, kept as the referee
 
 The owner asked for FasterCap to be part of the project through pixi, a hard
