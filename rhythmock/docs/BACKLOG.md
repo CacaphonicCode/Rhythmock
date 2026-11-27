@@ -396,21 +396,47 @@ entry or reader if a check fails, add a hand-written test and the format to
 ### B12. Parasitics: beyond the rule-based model — ANY
 
 State: v0.32.0 checks the capacitance against kpex and FasterCap
-(`tests/test_second_opinion.py`; how to run: `HANDOFF.md`).
+(`tests/test_second_opinion.py`; how to run: `HANDOFF.md`). v0.33.0 builds
+FasterCap inside the project and has a tested way to run it on any panels
+(`rhythmock.fastercap.solve`).
 
 * Coupling between wires alongside each other on neighbouring layers is three
-  times too low (`docs/LIMITATIONS.md`; a strict expected failure in the
-  tests). Ways on: a field solver as an optional engine for `simulate` (kpex
-  can drive FasterCap and writes a netlist; the transistors' own capacitance
-  must then be kept out, which kpex's `--check-device-caps` is about), or a
-  correction fitted to field solves (kpex has a `calibrate` command).
+  times too low, and side by side at 1 um about 12 % too low
+  (`docs/LIMITATIONS.md`; the first is a strict expected failure in the
+  tests). The recommended way on: correct the rule model for these two
+  arrangements, with field solves of plain wires as the reference (a fine
+  mesh; see below). kpex has a `calibrate` command; Magic's author has a tool
+  for exactly this (https://github.com/RTimothyEdwards/capiche), which has a
+  GF180MCU stack and left FasterCap for its 2D runs because it "can stop on
+  an unconverged result for two closely spaced wires".
+* The field solver as the extractor itself was tried in v0.33.0 and not
+  built in (`docs/LIMITATIONS.md` says why). What the trial did, for whoever
+  takes it up: a 3D model made from `parasitic_wiring.Wiring`, all in one
+  insulator of 4.0 (GF180MCU's oxides; its thin nitride layers left out),
+  heights in um (bottom, thickness): Poly2 0.32, 0.2; Metal1 1.23, 0.55;
+  Metal2 2.38; Metal3 3.53; Metal4 4.68 (0.55 each); top metal from 6.13.
+  The substrate is a flat sheet at 0, 20 um larger than the layout. Per net,
+  four conductors so that what the transistor models already have can be left
+  out pair by pair: wiring, gates (poly over active, cut free of the rest of
+  the poly by a 0.05 um gap), diffusion (sheets at 0, in holes of the
+  substrate sheet), contacts on diffusion (ending 0.05 um short at both
+  ends). Left out: gate or diffusion to substrate, gate to diffusion,
+  diffusion to diffusion, gate to diffusion contact. Faces under a via or a
+  contact are not panels (two panels in one place break the solve). On wires
+  it agreed with kpex's FasterCap model within 3 %. What stopped it: the
+  mesh. FasterCap's automatic mode cannot be trusted on a layout with large
+  and small shapes together, and a fixed `-m` is relative to the whole
+  layout. It needs panels cut to size beforehand, finer near small shapes
+  (kpex does this with a Delaunay mesh), and a decision per kit on the
+  transistor conventions.
 * The comparison layouts are one hand-wired inverter with wires added. Not
   compared: the upper metals (kpex's GF180MCU variant has the 1.1 um top
   metal, ours 0.9 um: same numbers in open_pdks, other heights for a field
   solver), poly wiring beside poly, layouts with many nets.
 * The resistor network has no independent check (a small finite-difference
   solver for an L, a T and a step in width would be one).
-* FasterCap builds on Linux only so far (`tools/fastercap/pixi.toml`); kpex
+* FasterCap builds on Linux only so far (`tools/fastercap/build.py`), and only
+  from a folder without a space in its path; kpex
   needs the KLayout application with Ruby (klayout.de's, not conda-forge's).
 
 ### B7. Smaller items — ANY

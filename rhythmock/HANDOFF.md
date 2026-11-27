@@ -16,6 +16,44 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.33.0 (2026-11-26): FasterCap inside the project; tried as the extractor, kept as the referee
+
+The owner asked for FasterCap to be part of the project through pixi, a hard
+stop when its build is tried from a folder with a space in the path, and, if
+it truly is the more reliable way to get capacitance, to be used by
+rhythmock's own extraction.
+
+* **Inside the project.** `pixi run build-fastercap` builds it into
+  `.pixi/fastercap` with the pixi environment `fastercap-build` of the main
+  `pixi.toml` (its own environment: the normal one carries no compiler; the
+  program runs with that environment's libraries, so it stays).
+  `rhythmock.fastercap.program()` finds it; `rhythmock.fastercap.solve()`
+  runs it on conductors given as panels. The owner's project folder was
+  renamed (`mock-environment-files`) so that the compiler works there.
+* **A path with a space** stops the build before anything is downloaded, with
+  a boxed message that says to rename the folder
+  (`tests/test_fastercap_build.py`). Everything else in rhythmock works in
+  such a folder.
+* **Is it the more reliable one? For wiring, as a referee: yes. As the
+  extractor: not as it stands**, so the rule model stays the only extractor.
+  The evidence is in `docs/LIMITATIONS.md` (the field-solver entry) and
+  `tests/test_fastercap.py` (a cube and a plate, whose answers are known);
+  what an extractor built on it would need is in `docs/BACKLOG.md`, B12.
+  In short: its result depends on a mesh setting that its automatic mode
+  does not get right on real layouts (12 to 30 % off in trials), at the
+  transistors it depends on conventions no solver can decide, and it is
+  thousands of times slower.
+* **What the trial confirmed about the rule model:** on a plain wire the
+  rule model is as good as the solver (the solver's 4 % below it in the
+  table further down is mostly the solver's own shortfall at kpex's setting). The
+  two real gaps stand, now seen by two separate 3D models: wires alongside
+  on neighbouring layers (three times too low) and side by side at 1 um
+  (about 12 % too low). Correcting the rule model there is the next step
+  (B12).
+
+Tests: 340 in the normal environment (6 of them run FasterCap and are skipped
+where it is not built; 3 check the stop), 12 in the `extract` environment.
+
 ## v0.32.0 (2026-11-26): the parasitics checked against two other programs
 
 The owner asked for a second opinion on the parasitics without Magic: first
@@ -25,7 +63,7 @@ optional setup that leaves the normal install alone.
 **How to run** (Linux; the KLayout application must be installed):
 
     pixi run -e extract test-extract        # kpex: 7 layouts, half a minute
-    pixi run -e extract build-fastercap     # once: builds FasterCap (about 1.5 GB of tools)
+    pixi run build-fastercap                # once: builds FasterCap (about 1.5 GB of tools)
     pixi run -e extract test-extract        # now with FasterCap too: 3 minutes
 
 * **kpex** (GPL-3.0, PyPI, pinned 0.12.0) is in the pixi environment
@@ -36,13 +74,13 @@ optional setup that leaves the normal install alone.
   for 0.30.14 and warns about 0.30.13, which matters for resistance only).
 * **FasterCap** (LGPL-2.1, a 3D field solver) has no package.
   `tools/fastercap/build.py` builds version 6.4.0 from source at fixed
-  commits, with build tools from their own small pixi setup
-  (`tools/fastercap/pixi.toml`), so the project's environments carry no
-  compiler. conda's compiler does not work from a folder with a space in its
-  path (this project's folder has one on the owner's machine), so the build
-  folder is `.pixi/fastercap` or, when that has a space,
-  `~/.cache/rhythmock/fastercap`; `.pixi/fastercap.path` says where the
-  program is. FasterCap's own 142 tests pass on that build. kpex drives it.
+  commits into `.pixi/fastercap`, with the build tools of the pixi
+  environment `fastercap-build` (its own environment, so the normal one
+  carries no compiler). conda's compiler does not work from a folder with a
+  space in its path: the build then stops with a message that says to rename
+  the folder (the owner's project folder was renamed for this on 2026-11-26).
+  `rhythmock.fastercap.program()` finds the program. FasterCap's own 142
+  tests pass on that build. kpex drives it.
 * A field solver sees the transistors' own capacitance too (the gate beside
   the drain: the inverter's input to output is 0.60 fF there, 0.10 fF in the
   wiring-only extraction), which the transistor models already have. So the

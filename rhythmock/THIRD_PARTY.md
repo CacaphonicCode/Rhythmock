@@ -32,7 +32,8 @@ with the numbers taken from open_pdks (Apache 2.0). FasterCap 6.4.0
 (https://github.com/iic-jku/FasterCap with its LinAlgebra and Geometry
 libraries, LGPL-2.1) is downloaded as source at a fixed commit and built by
 `tools/fastercap/build.py` when the owner asks for it; kpex runs it as a
-separate program. Its build tools come from conda-forge (`tools/fastercap/pixi.toml`).
+separate program. Its build tools come from conda-forge (the environment
+`fastercap-build` of the top folder's `pixi.toml`).
 
 ## GF180MCU
 

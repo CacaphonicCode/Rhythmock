@@ -41,19 +41,35 @@ rhythmock = { path = "./rhythmock", editable = true, extras = ["dev", "browser"]
 [feature.extract.pypi-dependencies]
 kpex = "==0.12.0"
 
-# FasterCap, a 3D field solver (LGPL-2.1), is the strongest check: no package
-# exists for it, so `build-fastercap` builds it from source at a fixed version
-# (rhythmock/tools/fastercap: its own small pixi setup with the compiler, so
-# that the environments here stay light). Linux only so far.
 [feature.extract.tasks]
 test-extract = { cmd = "pytest tests/test_second_opinion.py -v", cwd = "rhythmock", description = "compare Rhythmock's parasitics with kpex (and with FasterCap where it has been built)" }
-build-fastercap = { cmd = "python rhythmock/tools/fastercap/build.py", description = "download FasterCap's source (fixed version) and build it (a few minutes, about 1.5 GB of build tools)" }
+
+# Optional: FasterCap, a 3D field solver (LGPL-2.1). No package exists for it,
+# so `pixi run build-fastercap` builds it from source at a fixed version into
+# .pixi/fastercap, with the compiler and libraries of the environment below
+# (about 1.5 GB, installed only when the build is asked for; the program then
+# runs with that environment's libraries, so it has to stay). Linux only so far.
+# The project folder's path must not have a space in it: this compiler cannot
+# work from such a folder, and the build stops with a message if it does.
+[feature.fastercap-build]
+platforms = ["linux-64"]
+
+[feature.fastercap-build.dependencies]
+python = "3.12.*"
+git = "2.*"
+cmake = "4.*"
+ninja = "1.*"
+cxx-compiler = "*"
+wxwidgets = "3.3.*"      # FasterCap needs its base library even without a window
+openblas = "0.3.*"
 
 [environments]
 extract = { features = ["extract"] }
+fastercap-build = { features = ["fastercap-build"], no-default-feature = true }
 
 [tasks]
 browser = { cmd = "python -m playwright install chromium", description = "download the browser for the web-UI tests (once per computer)" }
 test = { cmd = "pytest", cwd = "rhythmock", depends-on = ["browser"], description = "run all tests" }
 ui = { cmd = "rhythmock mcp --transport streamable-http --port 8765", description = "starts rhythmock for people and agents: the web UI and the MCP server agents connect to (http://127.0.0.1:8765/mcp). Wait until it prints 'web UI ready' before opening http://127.0.0.1:8800 (the first start after an update or a restart can take a minute)" }
+build-fastercap = { cmd = "python rhythmock/tools/fastercap/build.py", description = "optional: download FasterCap's source (fixed version) and build it into .pixi/fastercap (a few minutes, about 1.5 GB of build tools)" }
 mcp = { cmd = "rhythmock mcp", description = "the same, for agent programs that can only start a server themselves (over its input/output); also serves the web UI" }

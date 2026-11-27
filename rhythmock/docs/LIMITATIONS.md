@@ -192,7 +192,24 @@ entry says so and only the tech-file rules decide.
   0.48 fF here and in kpex's 2.5D engine, 1.45 fF in FasterCap). It is a limit
   of the rule-based model (Magic's), not of its numbers; the nets' whole
   capacitance is still within a few percent there, their crosstalk is not.
+  A second 3D model of the same layouts, built for this check and not kept,
+  gave 1.49 fF, and 1.91 fF for the neighbour at 1 um (rule model 1.67).
   Not compared: Calibre xRC, Quantus/QRC, Magic itself.
+* **The field solver is a referee for wiring, not the extractor** (decided in
+  v0.33.0 after trying it as one). It is right in the limit, and it sees what
+  no rule has, but: (1) its tolerance is the change between two mesh
+  refinements, not the error. The result comes from below: on a cube and a
+  square plate it is 3 to 6 % low at 0.05, 1 to 3 % at 0.01
+  (`tests/test_fastercap.py`); the 4 % it sits under the rule model on a plain
+  wire is mostly that: a finer mesh moved it up to 1 % under the rule model.
+  (2) Its automatic mode judges the whole layout at once: with a 100 um wire
+  in the layout it stopped while the small shapes at the transistors were
+  still 12 % off; at 0.02 and 0.05 it stopped more than 25 % off there. Trustworthy
+  numbers need a mesh that is controlled shape by shape, which is work of
+  its own. (3) At the transistors the answer depends on what is taken to be
+  inside the transistor model (gate to contact, contact to contact), which no
+  solver can decide. (4) One inverter takes 2 to 130 s where the rule model
+  takes milliseconds.
 * The wire resistance network comes from KLayout's extractor and has no
   independent check beyond hand calculations on straight wires (kpex uses the
   same extractor, and gives the same network).
