@@ -10,7 +10,9 @@ layouts: the hand-wired inverter of test_gf180mcu.py with one thing added per ca
   insulators, with no rules or tables. This checks the model and its numbers. A field
   solver also sees what belongs to the transistors (the gate beside the drain), which
   their models already have, so only what a change to the wiring adds is compared: the
-  transistors are the same before and after.
+  transistors are the same before and after. kpex runs it at tolerance 0.05, where
+  it is a few per cent low by itself (tests/test_fastercap.py); the tolerances of the
+  comparisons below allow for that.
 
 Not part of the normal install. Run with
 

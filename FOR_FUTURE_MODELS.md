@@ -420,7 +420,7 @@ module. `rhythmock/` layout:
 | import and export (GDS, OASIS, SKILL, netlists) | `interop.py`, `netlist_import.py`, `synth.py` | `tests/test_import_ui.py`, `test_flow.py` |
 | simulation | `spice.py` | `tests/test_spice.py` |
 | parasitics in simulation | `parasitics.py` and `parasitic_*.py` (values, wiring, resistance, capacitance) | `tests/test_parasitics.py` |
-| parasitics against other programs (kpex, FasterCap) | `tools/fastercap/` (build), the `extract` environment in `pixi.toml` | `tests/test_second_opinion.py` (skipped in the normal environment) |
+| parasitics against other programs (kpex, FasterCap) | `tools/fastercap/build.py` (build, into `.pixi/fastercap`), `fastercap.py` (find and run it), the `extract` and `fastercap-build` environments in `pixi.toml` | `tests/test_second_opinion.py` (skipped in the normal environment), `tests/test_fastercap.py` (the solver on shapes with known answers), `tests/test_fastercap_build.py` |
 | a real kit with parametric cells | `USER-DATA/ProcessDesignKit/gf180mcu/`, `pcells.py` | `tests/test_gf180mcu.py`, `test_crosscheck_gf180.py`, `test_pcells.py` |
 | tasks and scoring for agent experiments | `tasks.py`, `tasks/*.json` | `tests/test_tasks.py` |
 | kit bring-up helpers | `doctor.py`, `compare.py` | `tests/test_doctor_compare.py` |

@@ -16,6 +16,44 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.33.0 (2026-11-26): FasterCap inside the project; tried as the extractor, kept as the referee
+
+The owner asked for FasterCap to be part of the project through pixi, a hard
+stop when its build is tried from a folder with a space in the path, and, if
+it truly is the more reliable way to get capacitance, to be used by
+rhythmock's own extraction.
+
+* **Inside the project.** `pixi run build-fastercap` builds it into
+  `.pixi/fastercap` with the pixi environment `fastercap-build` of the main
+  `pixi.toml` (its own environment: the normal one carries no compiler; the
+  program runs with that environment's libraries, so it stays).
+  `rhythmock.fastercap.program()` finds it; `rhythmock.fastercap.solve()`
+  runs it on conductors given as panels. The owner's project folder was
+  renamed (`mock-environment-files`) so that the compiler works there.
+* **A path with a space** stops the build before anything is downloaded, with
+  a boxed message that says to rename the folder
+  (`tests/test_fastercap_build.py`). Everything else in rhythmock works in
+  such a folder.
+* **Is it the more reliable one? For wiring, as a referee: yes. As the
+  extractor: not as it stands**, so the rule model stays the only extractor.
+  The evidence is in `docs/LIMITATIONS.md` (the field-solver entry) and
+  `tests/test_fastercap.py` (a cube and a plate, whose answers are known);
+  what an extractor built on it would need is in `docs/BACKLOG.md`, B12.
+  In short: its result depends on a mesh setting that its automatic mode
+  does not get right on real layouts (12 to 30 % off in trials), at the
+  transistors it depends on conventions no solver can decide, and it is
+  thousands of times slower.
+* **What the trial confirmed about the rule model:** on a plain wire the
+  rule model is as good as the solver (the solver's 4 % below it in the
+  table further down is mostly the solver's own shortfall at kpex's setting). The
+  two real gaps stand, now seen by two separate 3D models: wires alongside
+  on neighbouring layers (three times too low) and side by side at 1 um
+  (about 12 % too low). Correcting the rule model there is the next step
+  (B12).
+
+Tests: 340 in the normal environment (6 of them run FasterCap and are skipped
+where it is not built; 3 check the stop), 12 in the `extract` environment.
+
 ## v0.32.0 (2026-11-26): the parasitics checked against two other programs
 
 The owner asked for a second opinion on the parasitics without Magic: first
