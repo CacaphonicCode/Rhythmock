@@ -16,6 +16,40 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.36.0 (2026-11-30): the open design's Verilog on the Design tab, editable
+
+The owner opened counter4, saw the empty "New design" box and took it for the
+design's missing Verilog: the page showed a design's Verilog nowhere. Asked
+whether it should be shown read-only, they asked why anyone would want that.
+
+* **Design tab, first section: "Verilog of this design"** (`#dvcard`, the
+  `dv...` functions in `ui.py`). The text, the top module and the parameters
+  come with the state (`state.verilog`). **Apply** calls `synthesize` after a
+  question that says what happens to the layout (it starts over unless "keep
+  the layout" is ticked) and that Undo brings schematic and layout back.
+* **Typing is never overwritten:** the boxes are refilled from the workspace
+  only while they hold no edits. If the kept text changes underneath (an
+  agent, another window), the note says so; Discard shows the kept text.
+* **`verilog_get(design)`** (API and MCP tool, so agents have the same):
+  `kept`, `source`, `top`, `parameters`, `schematic_built_from_it`.
+  `synthesize` now writes `verilog_sha256` into the schematic's `source`; it
+  travels with the schematic through undo, so the page can say when the kept
+  text is no longer what the schematic was built from. The Verilog file
+  itself (`source.v`) is not part of the undo history: an Undo takes the
+  schematic back and leaves the text, with that note.
+* Designs synthesized before this version have no checksum:
+  `schematic_built_from_it` is null and the page says only "Kept with the
+  design". Designs from before 2026-11-21 have no `source.v` at all.
+* **The owner's own counter4** (default workspace, made 2026-11-20) had none;
+  it was given `rhythmock/examples/counter4.v`, after checking that the
+  example synthesizes to the same schematic. That is in `USER-DATA/`, not in
+  git.
+* Tests: `tests/test_design_verilog.py` (7) and
+  `test_the_open_designs_verilog_is_shown_and_can_be_changed` in
+  `tests/test_ui_browser.py`.
+
+Tests: 370 in the normal environment, 24 in the `extract` environment.
+
 ## v0.35.0 (2026-11-30): the Layers list shows which layers the design uses
 
 The owner asked for an indicator in the layer-visibility list: how many
