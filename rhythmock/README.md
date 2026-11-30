@@ -426,6 +426,7 @@ Tools (all coordinates in microns):
 | history and saving | `undo`, `redo` (shared with the web UI; an agent undoes only its own changes), `design_history`, `design_save`, `design_revert`, `design_save_as` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |
 | checks | `run_drc`, `run_lvs` (level `cell` or `transistor`), `design_status`, `design_summary` (one line per stage, from Verilog sim to saving; also `rhythmock summary` and the Summary button) |
+| checking against Verilog | `verify_against_verilog` (a Yosys proof, LVS and SPICE: does the layout do what the Verilog says) |
 | simulation | `spice_netlist`, `simulate`, `simulate_logic` (SPICE, on the synthesized gates); `verilog_simulate` (the Verilog itself with a testbench, Icarus Verilog) |
 | monitoring | `activity`, `score` |
 | obstacles | `constraint_list`, `constraint_add`, `constraint_remove` |

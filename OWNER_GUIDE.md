@@ -314,6 +314,20 @@ from is kept, numbered (1 is the original). Under the Verilog box, choose one
 in "earlier versions" and press **Put this version in the box**, then
 **Apply**. The list shows only once there are two or more versions.
 
+**How do I check that a layout really does what its Verilog says?** In the
+**Check** tab, "Layout against Verilog": leave the fields empty to use the
+design's own Verilog, or give a Verilog file, then press **Check**. The answer
+says "matches the Verilog: proven", "does not match" (with the inputs that show
+it), or why it cannot decide. It is a real proof, not a sample, except for two
+cases named in `rhythmock/docs/BATTERY.md`. Agents have the same check
+(`verify_against_verilog`).
+
+**How do I measure how well AI agents do across many designs?** With the
+battery: `pixi run battery --cases 1 --models sonnet --dry-run` lists what
+would run; drop `--dry-run` to run it. Every run uses your AI allowance. The
+results page is in `USER-DATA/battery/`. Everything about it, in plain words:
+`rhythmock/docs/BATTERY.md`.
+
 **How do I move around the picture?** The mouse wheel zooms at the pointer.
 Drag with the right (or middle) mouse button, or hold Space and drag, to move
 the view; a sideways scroll on a touchpad moves it sideways. **Fit** shows the
