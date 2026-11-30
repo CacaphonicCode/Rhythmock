@@ -65,7 +65,8 @@ nothing was changed: do not send it again unchanged.
 `undo` takes back your last change (`redo` restores it; you can only undo
 your own changes, not the owner's); `layout_move` shifts objects as one step;
 `layout_query` lists objects by region,
-layer, type or net tag. The `net` field on shapes is only a note for you:
+layer, type or net tag, and says how many shapes the design has on each
+layer (`shapes_per_layer`; a layer not listed there is unused). The `net` field on shapes is only a note for you:
 connectivity always comes from the geometry.
 
 If the helper tools `auto_place`, `add_power_straps`, `auto_route` are
