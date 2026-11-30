@@ -1,0 +1,3 @@
+top = "priority4"
+title = "4-input priority encoder"
+kind = "combinational"

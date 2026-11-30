@@ -1,0 +1,5 @@
+top = "counter4"
+title = "4-bit counter"
+kind = "sequential"
+clock = "clk"
+reset = "rst"     # synchronous, active when 1

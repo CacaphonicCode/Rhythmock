@@ -1,0 +1,4 @@
+top = "rotate8"
+title = "8-bit rotator"
+kind = "combinational"
+note = "a barrel shifter"

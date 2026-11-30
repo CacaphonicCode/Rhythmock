@@ -1,0 +1,6 @@
+top = "detect101"
+title = "sequence detector for 1-0-1"
+kind = "sequential"
+clock = "clk"
+reset = "rst"     # synchronous, active when 1
+note = "a small state machine"

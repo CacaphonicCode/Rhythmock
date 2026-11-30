@@ -1,0 +1,3 @@
+top = "mult4"
+title = "4-bit multiplier"
+kind = "combinational"

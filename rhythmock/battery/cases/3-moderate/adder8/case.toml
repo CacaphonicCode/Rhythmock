@@ -1,0 +1,3 @@
+top = "adder8"
+title = "8-bit adder"
+kind = "combinational"

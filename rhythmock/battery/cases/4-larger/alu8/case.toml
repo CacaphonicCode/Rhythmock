@@ -1,0 +1,5 @@
+top = "alu8"
+title = "8-bit ALU with registered result"
+kind = "sequential"
+clock = "clk"
+reset = "rst"     # synchronous, active when 1

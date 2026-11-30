@@ -1,0 +1,4 @@
+top = "nand2"
+title = "2-input NAND"
+kind = "combinational"
+note = "the basic gate of CMOS logic"

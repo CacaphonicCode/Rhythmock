@@ -25,7 +25,7 @@ changes beyond B's proof.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] A: `rhythmock/battery/cases/<category>/<name>/` with `design.v`,
+1. [x] A: `rhythmock/battery/cases/<category>/<name>/` with `design.v`,
    `tb.v` (self-checking: prints PASS or FAIL) and `case.toml` (top, clock,
    reset, what to ask). Categories: 1-trivial, 2-simple, 3-moderate,
    4-larger. Tests: every testbench passes on its design, every design

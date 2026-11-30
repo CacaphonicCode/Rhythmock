@@ -1,0 +1,6 @@
+top = "dff_rst"
+title = "D flip-flop with reset"
+kind = "sequential"
+clock = "clk"
+reset = "rst"     # synchronous, active when 1
+note = "one memory element"
