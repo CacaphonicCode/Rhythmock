@@ -39,7 +39,7 @@ changes beyond B's proof.
 3. [x] C1: `agent prompt` gets an effort level (`effort_args` in
    assistants.toml), limits on tokens and design-tool calls, and a switch
    that withholds the automatic place-and-route helpers.
-4. [ ] C2: `pixi run battery`: runs chosen cases x models x effort levels x
+4. [x] C2: `pixi run battery`: runs chosen cases x models x effort levels x
    helpers on/off; per run a summary next to its full log, and one results
    page with a table and an explanation; can resume.
 5. [ ] A short pilot with a real agent on two trivial cases.
