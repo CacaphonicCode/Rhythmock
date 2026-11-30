@@ -1,0 +1,4 @@
+top = "xor2"
+title = "2-input XOR"
+kind = "combinational"
+note = "exclusive or"

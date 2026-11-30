@@ -23,16 +23,20 @@ class SynthError(Exception):
     pass
 
 
-def _run_yosys(script: Path, cwd: Path) -> str:
-    # The pip package is the supported Yosys; a native `yosys` is only the fallback
-    # when it is not installed (a distribution's yosys can be years older).
+def yosys_command(script_name: str, quiet: bool = True) -> list[str]:
+    """The command that runs a Yosys script (in its folder). The pip package is the
+    supported Yosys; a native `yosys` is only the fallback when it is not installed (a
+    distribution's yosys can be years older)."""
+    flags = (["-q"] if quiet else []) + ["-s", script_name]
     if importlib.util.find_spec("yowasp_yosys") is not None:
-        cmd = [sys.executable, "-c", "import sys,yowasp_yosys; sys.exit(yowasp_yosys.run_yosys(sys.argv[1:]))",
-               "-q", "-s", script.name]
-    elif shutil.which("yosys"):
-        cmd = [shutil.which("yosys"), "-q", "-s", script.name]
-    else:
-        raise SynthError("no Yosys found: pip install yowasp-yosys (or put a native yosys on PATH)")
+        return [sys.executable, "-c", "import sys,yowasp_yosys; sys.exit(yowasp_yosys.run_yosys(sys.argv[1:]))", *flags]
+    if shutil.which("yosys"):
+        return [shutil.which("yosys"), *flags]
+    raise SynthError("no Yosys found: pip install yowasp-yosys (or put a native yosys on PATH)")
+
+
+def _run_yosys(script: Path, cwd: Path) -> str:
+    cmd = yosys_command(script.name)
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     log = (p.stdout + p.stderr).strip()
     if p.returncode != 0:

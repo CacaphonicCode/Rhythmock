@@ -16,6 +16,55 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.38.0 (2026-11-30): the Verilog battery, a layout-vs-Verilog proof, and a runner for agents
+
+The owner asked for (A) Verilog modules from trivial to a decent ALU, with
+testbenches, in categories that can be run alone; (B) a reliable, ideally
+definitive check that a layout does what a Verilog file says, its settings in
+the page, the command line and the MCP tools; (C) a way to run an agent on the
+cases with chosen models, effort levels and limits, with a log and summary per
+run and a table over all. Everything is explained for the owner in
+`rhythmock/docs/BATTERY.md`.
+
+* **A.** `rhythmock/battery/cases/<category>/<name>/` (design.v, tb.v,
+  case.toml): 28 cases, 1-trivial to 4-larger (inverter to an 8-bit ALU and a
+  6-bit multiplier, 1 to 168 cells). Each testbench passes on its design and
+  catches a deliberately broken copy; each design synthesizes
+  (`tests/test_battery_cases.py`). `rhythmock.battery.cases(select)`.
+* **B.** `verify_against_verilog` (API, MCP tool, Check tab, `rhythmock tool`):
+  Yosys proves the schematic equal to the Verilog (`miter` + `sat`; with memory
+  by induction from one reset cycle, `sat -tempinduct`), LVS ties the layout to
+  the schematic, and the layout in SPICE on vectors whose expected values come
+  from the Verilog (Icarus) is a second opinion. `equivalence.py` only writes
+  Yosys's script and reads its verdict (the owner: no proof code of our own).
+  26 of 28 cases are proven in under a second each; accum8 and counter8 end
+  "bounded" (no difference within 20 cycles; 60 tried): the induction does not
+  close although their flip-flops match one to one. Not chased further. Needs a
+  schematic of library cells (so FreePDK45, not GF180MCU yet), one clock and a
+  synchronous reset. The design summary shows the last verdict.
+* **C1.** `agent prompt -e LEVEL --max-tokens N --max-calls N --no-helpers`
+  (`effort_args` in assistants.toml; Claude Code: `--effort`; the owner's own
+  assistants.toml got that line). summary.json records the effort, limits,
+  whether a limit stopped the run, the token count, and the exact command.
+* **C2.** `pixi run battery` (`tools/battery.py`, logic in `battery.py`): each
+  combination is a subprocess `agent prompt` in its own workspace under
+  `USER-DATA/battery/<time>-<name>/runs/<key>/`, graded by `grade()` against the
+  case's original design.v; `SUMMARY.md` per run, `RESULTS.md` + `results.json`
+  over all, with column definitions and the helpers on/off explanation.
+  `--resume`, `--dry-run`. One run at a time.
+* **Pilot (real agent, 2026-11-30):** Claude Code, sonnet, effort low, nand2 and
+  dff_rst, helpers on and off: 4 of 4 correct. With helpers about 0.5 min and
+  220-230k tokens each; dff_rst without helpers 1.3 min, 557k tokens, 25 tool
+  calls. Results in the owner's `USER-DATA/battery/20261130-1558-pilot/`.
+  Claude Code's own records confirm the model but do not name the effort level;
+  hence the exact command is now kept with each run.
+* `test_parity.py`: the note on agents starting agents no longer calls it a
+  rule; the owner said it may be wanted for large designs.
+
+Tests: three new files (`test_battery_cases.py`, `test_battery_run.py`,
+`test_verify_against_verilog.py`), and more in `test_agent_run.py` and
+`test_ui_browser.py`; the total is in README.md.
+
 ## v0.37.0 (2026-11-30): earlier versions of a design's Verilog can be put back
 
 The owner: if the Verilog is edited, there must be a way back to how it was

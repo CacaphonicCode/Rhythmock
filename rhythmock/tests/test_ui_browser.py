@@ -402,6 +402,40 @@ def test_the_open_designs_verilog_is_shown_and_can_be_changed(ui, pdk, tmp_path)
         browser.close()
 
 
+def test_the_layout_is_checked_against_a_verilog_file_from_the_check_tab(ui, tmp_path):
+    """The owner's request: the settings of the layout-against-Verilog check are on the
+    page too (as for agents and on the command line)."""
+    _agent, url = ui                                    # "m": one MUX2_X1, placed and labelled
+    good = tmp_path / "m.v"
+    good.write_text("module m(input a, input b, input s, output y);\n  assign y = s ? b : a;\nendmodule\n")
+    bad = tmp_path / "m_bad.v"
+    bad.write_text("module m(input a, input b, input s, output y);\n  assign y = s ? a : b;\nendmodule\n")
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page(viewport={"width": 1500, "height": 1000})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        page.click("#tabs [data-tab=check]")
+        for field in ("#vvpath", "#vvver", "#vvtop", "#vvclk", "#vvrst", "#vvact", "#vvcyc", "#vvspice", "#vvseed"):
+            assert page.is_visible(field), field
+        page.fill("#vvpath", str(good))
+        page.fill("#vvspice", "8")
+        page.click("#bverify")
+        page.wait_for_function("document.getElementById('vvout').textContent.includes('matches the Verilog')", timeout=120000)
+        text = page.inner_text("#vvout")
+        assert "the layout matches the Verilog: proven" in text and "SPICE against the Verilog's values: matches" in text
+        assert "okbox" in page.get_attribute("#vvout", "class")
+        page.fill("#vvpath", str(bad))
+        page.fill("#vvspice", "0")
+        page.click("#bverify")
+        page.wait_for_function("document.getElementById('vvout').textContent.includes('does not match')", timeout=120000)
+        assert "Inputs that show the difference" in page.inner_text("#vvout")
+        assert "badbox" in page.get_attribute("#vvout", "class")
+        assert errors == [], errors
+        browser.close()
+
+
 def test_moving_the_view_right_drag_and_sideways_scroll(ui, tmp_path):
     """Right-drag moves the view; a sideways scroll moves it sideways (it used to zoom in);
     the page never scrolls sideways, even in a narrow window."""

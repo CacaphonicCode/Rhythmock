@@ -1,0 +1,5 @@
+top = "gray4"
+title = "4-bit Gray-code counter"
+kind = "sequential"
+clock = "clk"
+reset = "rst"     # synchronous, active when 1

@@ -110,7 +110,8 @@ def _stand_in(tmp_path, monkeypatch, output=None, verified="Python {v} (the stan
     agent.write_text(STAND_IN)
     conf = tmp_path / "assistants.toml"
     conf.write_text(f'[[assistant]]\nname = "Stand-in"\ncommand = {json.dumps([sys.executable, str(agent)])}\n'
-                    'model_args = ["--model", "{model}"]\n' + (f'output = "{output}"\n' if output else "")
+                    'model_args = ["--model", "{model}"]\neffort_args = ["--effort", "{effort}"]\n'
+                    + (f'output = "{output}"\n' if output else "")
                     + (f'verified = "{verified.format(v=platform.python_version())}"\n' if verified else ""))
     monkeypatch.setenv("ADDER_SRC", ADDER)
     if output == "claude-stream-json":
@@ -373,3 +374,72 @@ def test_no_assistants_is_explained_not_a_crash(tmp_path):
     empty.write_text("")
     with pytest.raises(autorun.RunError, match="no assistants in .*assistants.toml: copy assistants.example.toml"):
         autorun.pick_assistant([], None, tmp_path, empty)
+
+
+# ---------------------------------------------- effort, limits, no helpers (for the battery)
+def test_an_effort_level_is_added_from_effort_args(tmp_path):
+    conf = tmp_path / "a.toml"
+    conf.write_text('[[assistant]]\nname = "Claude Code"\ncommand = ["claude-x", "{prompt}"]\n'
+                    'effort_args = ["--effort", "{effort}"]\n'
+                    '[[assistant]]\nname = "Other"\ncommand = ["other-x", "{prompt}"]\n')
+    claude, other = A.load(conf)
+    assert autorun.with_effort(claude, "high", conf)["command"][-2:] == ["--effort", "high"]
+    assert autorun.with_effort(other, None, conf) is other
+    with pytest.raises(autorun.RunError, match='"Other" has no effort_args'):
+        autorun.with_effort(other, "high", conf)
+
+
+def test_tokens_used_is_one_number():
+    assert autorun.used_tokens({"reported": True, "input": 1000, "output": 50, "total": None}) == 1050
+    assert autorun.used_tokens({"reported": True, "input": 10, "output": 5, "total": 99}) == 99
+    assert autorun.used_tokens({"reported": False, "how": "text output"}) is None
+
+
+@needs_sims
+def test_a_run_stops_at_its_limit_of_calls(tmp_path, monkeypatch):
+    import json
+    conf = _stand_in(tmp_path, monkeypatch)
+    ref = tmp_path / "Adder.v"
+    ref.write_text(ADDER)
+    printed = []
+    code = autorun.prompt("Implement the provided adder.", assistant="stand", files=[str(ref)], workspace=tmp_path / "ws",
+                          assistants_path=str(conf), ui_port=0, mcp_port=18765, timeout_s=300, out=printed.append,
+                          max_calls=2, effort="low")
+    out = "\n".join(printed)
+    assert code == 1 and "limit reached: " in out and "(limit 2)" in out
+    [summary] = (tmp_path / "ws" / "runs").glob("*/summary.json")
+    s = json.loads(summary.read_text())
+    assert s["stopped_by_limit"].startswith("limit reached") and not s["success"]
+    assert s["limits"] == {"tokens": None, "calls": 2, "minutes": 5.0} and s["helpers"] is True
+    assert s["calls"]["n"] < 8                                   # the stand-in makes more than that when let finish
+    assert s["command"][-2:] == ["--effort", "low"] and s["effort"] == "low"
+    assert "--effort low" in (summary.parent / "report.txt").read_text()
+
+
+@needs_sims
+def test_a_run_stops_at_its_limit_of_tokens(tmp_path, monkeypatch):
+    import json
+    conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json")
+    ref = tmp_path / "Adder.v"
+    ref.write_text(ADDER)
+    code = autorun.prompt("Implement the provided adder.", assistant="stand", files=[str(ref)], workspace=tmp_path / "ws",
+                          assistants_path=str(conf), ui_port=0, mcp_port=18765, timeout_s=300, out=lambda *_: None,
+                          max_tokens=1)
+    [summary] = (tmp_path / "ws" / "runs").glob("*/summary.json")
+    s = json.loads(summary.read_text())
+    assert code == 1 and "tokens (limit 1)" in s["stopped_by_limit"] and s["tokens_used"] >= 1
+
+
+@needs_sims
+def test_without_helpers_the_automatic_tools_are_not_offered(tmp_path, monkeypatch):
+    import json
+    conf = _stand_in(tmp_path, monkeypatch)                      # the stand-in uses auto_place
+    ref = tmp_path / "Adder.v"
+    ref.write_text(ADDER)
+    code = autorun.prompt("Implement the provided adder.", assistant="stand", files=[str(ref)], workspace=tmp_path / "ws",
+                          assistants_path=str(conf), ui_port=0, mcp_port=18765, timeout_s=300, out=lambda *_: None,
+                          no_helpers=True)
+    [run] = (tmp_path / "ws" / "runs").glob("*")
+    s = json.loads((run / "summary.json").read_text())
+    assert code == 1 and s["helpers"] is False and not s["success"]
+    assert "auto_place" in (run / "report.txt").read_text()

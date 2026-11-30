@@ -1,0 +1,4 @@
+top = "mux2"
+title = "2-to-1 multiplexer"
+kind = "combinational"
+note = "selects one of two inputs"

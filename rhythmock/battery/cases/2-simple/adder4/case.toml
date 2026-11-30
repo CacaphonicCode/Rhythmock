@@ -1,0 +1,3 @@
+top = "adder4"
+title = "4-bit adder"
+kind = "combinational"

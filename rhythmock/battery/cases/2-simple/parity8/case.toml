@@ -1,0 +1,4 @@
+top = "parity8"
+title = "8-bit parity"
+kind = "combinational"
+note = "a tree of XOR gates"

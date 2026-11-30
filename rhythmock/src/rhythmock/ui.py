@@ -486,6 +486,7 @@ table{border-collapse:collapse;width:100%} td{padding:3px 4px;border-bottom:1px 
 ol.steps{margin:4px 0 8px;padding-left:20px} ol.steps li{margin:2px 0} #aother code{user-select:all} .lnk{color:var(--accent);cursor:pointer}
 code{background:#eef0f3;padding:0 3px;border-radius:3px}
 .muted{color:var(--muted)} .out{white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:6px;max-height:300px;overflow:auto;margin:4px 0;border-radius:6px}
+.out.okbox{background:var(--okbg);color:var(--ok)} .out.badbox{background:var(--badbg);color:var(--bad)}
 textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:6px;padding:5px}
 #hl{position:absolute;border:2px solid #e8590c;box-shadow:0 0 0 1px #fff;display:none;pointer-events:none}
 #hl .hd{position:absolute;width:10px;height:10px;background:#fff;border:2px solid #e8590c;pointer-events:auto}
@@ -631,6 +632,19 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <span class="muted">where every design stands: Verilog sim, schematic sim, DRC, LVS, layout sim, saving</span></div>
  <div id="chkout" class="out" style="display:none"></div>
  <div id="sumout"></div>
+ <h3>Layout against Verilog</h3>
+ <div class="muted">Does the layout do what the Verilog says? A proof that the schematic does what the Verilog does (Yosys), LVS for the layout, and the layout simulated in SPICE against the Verilog's values as a second opinion.</div>
+ <div class="row"><span class="opt" title="blank: the design's own Verilog (its latest version)">Verilog file <input id="vvpath" size="26" placeholder="(the design's own)"></span>
+  <span class="opt" title="a version of the design's own Verilog (1 = the original); blank: the latest">version <input id="vvver" size="3"></span>
+  <span class="opt" title="blank: the first module in the file">top <input id="vvtop" size="8"></span></div>
+ <div class="row"><span class="opt" title="blank: an input called clk or clock">clock <input id="vvclk" size="6"></span>
+  <span class="opt" title="a synchronous reset that sets every flip-flop; blank: rst / reset (active 1) or rst_n / reset_n (active 0)">reset <input id="vvrst" size="6"></span>
+  <span class="opt" title="the reset's value that resets">active <select id="vvact"><option>1</option><option>0</option></select></span></div>
+ <div class="row"><span class="opt" title="with memory: how many clock cycles the proof may use; if it does not close, only that many cycles after reset are checked">cycles <input id="vvcyc" size="3" value="20"></span>
+  <span class="opt" title="steps of the SPICE second opinion (0: skip it; it takes about a minute per few dozen steps on a mid-sized layout)">SPICE steps <input id="vvspice" size="3" value="24"></span>
+  <span class="opt" title="the random test steps are chosen from this seed, so a check can be repeated exactly">seed <input id="vvseed" size="3" value="1"></span>
+  <button id="bverify" class="primary" onclick="runVerify()">Check</button></div>
+ <div id="vvout" class="out" style="display:none"></div>
  <h3>DRC findings</h3><div class="muted">"show" zooms the picture to the finding.</div><div id="drcl"></div>
  <h3>LVS findings</h3><div id="lvsl"></div>
  </div>
@@ -1182,6 +1196,16 @@ async function dvApply(){if(!D||!dv)return;const src=$('dvtext').value;if(!src.t
   if(!r){dv=before;dvNote();return}             // refused (an error in the Verilog): the text stays to be corrected
   cur=null;await draw();
   say(`rebuilt "${D}" from its Verilog`+(r.cell_counts?': '+Object.entries(r.cell_counts).map(([c,k])=>k+' '+c).join(', '):''),1)}
+async function runVerify(){if(!D)return;const v=id=>$(id).value.trim(),a={};
+  if(v('vvpath'))a.verilog_path=v('vvpath');if(v('vvver'))a.verilog_version=+v('vvver');if(v('vvtop'))a.top=v('vvtop');
+  if(v('vvclk'))a.clock=v('vvclk');if(v('vvrst')){a.reset=v('vvrst');a.reset_active=+$('vvact').value}
+  a.max_cycles=+(v('vvcyc')||20);a.spice_vectors=+(v('vvspice')||0);a.seed=+(v('vvseed')||1);
+  const o=$('vvout');o.style.display='';o.textContent='checking... (the SPICE part can take a minute or more)';$('bverify').disabled=true;
+  const r=await call('verify_against_verilog',a);$('bverify').disabled=false;
+  if(!r){o.textContent='(refused: see the message above the picture)';return}
+  o.textContent=r.text+(r.proof&&r.proof.counterexample&&r.proof.counterexample.length?'\n\nInputs that show the difference:\n'+r.proof.counterexample.join('\n'):'')
+    +(r.spice&&r.spice.mismatches&&r.spice.mismatches.length?'\n\nSPICE values that differ (first ones):\n'+r.spice.mismatches.map(m=>`step ${m.step} ${m.port}: expected ${m.expected}, got ${m.got}`).join('\n'):'');
+  o.className='out '+(r.matches===true?'okbox':r.matches===false?'badbox':'')}
 function openTool(name,preset){tab('tools');$('tname').value=name;pickTool();
   for(const [k,val] of Object.entries(preset||{})){const el=$('targs').querySelector(`[data-arg="${k}"]`);if(el)el.value=typeof val=='string'?val:JSON.stringify(val)}
   $('tname').scrollIntoView({behavior:'smooth',block:'center'})}

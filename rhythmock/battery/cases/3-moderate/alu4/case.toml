@@ -1,0 +1,3 @@
+top = "alu4"
+title = "4-bit ALU"
+kind = "combinational"

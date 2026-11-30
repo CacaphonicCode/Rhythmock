@@ -480,6 +480,26 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.simulate_logic(design, source, vectors, clock, period_ns, outputs, expected, parasitics)
 
     @tool
+    def verify_against_verilog(design: str, verilog_path: str | None = None, verilog_version: int | None = None,
+                               top: str | None = None, clock: str | None = None, reset: str | None = None,
+                               reset_active: int = 1, max_cycles: int = 20, spice_vectors: int = 24, seed: int = 1,
+                               timeout_s: float = 300) -> dict:
+        """Does the layout do what a Verilog file says? Three checks, one `verdict`:
+        (1) a proof with Yosys that the schematic does what the Verilog does: without
+        memory for every input combination; with memory from one reset cycle on, for
+        every input sequence (if the induction does not close within `max_cycles`, it is
+        checked for that many cycles only, and the verdict says so); (2) LVS: the layout
+        is the schematic; (3) a second opinion: the layout simulated in SPICE on
+        `spice_vectors` test steps (every combination when that few suffice; 0 = skip),
+        compared with what the Verilog gives (Icarus Verilog). The reference is
+        `verilog_path`, else version `verilog_version` of the design's kept Verilog,
+        else its latest. `clock` and `reset` default to inputs named clk/clock and
+        rst/reset (active 1) or rst_n/reset_n (active 0). `matches`: true (proven), false,
+        or null (bounded or not decided). Needs a schematic of library cells."""
+        return S.verify_against_verilog(design, verilog_path, verilog_version, top, clock, reset, reset_active,
+                                        max_cycles, spice_vectors, seed, timeout_s)
+
+    @tool
     def activity(design: str | None = None, limit: int = 30) -> dict:
         """Log of tool calls made in this workspace (through the MCP server and
         the web UI): totals per tool, errors, and the most recent calls."""

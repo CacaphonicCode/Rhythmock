@@ -20,6 +20,9 @@
 #   install   (optional) where to get the program, shown when it is missing
 #   model_args (optional) appended to the command when a model is chosen
 #             (`rhythmock agent -m MODEL ...`); "{model}" is replaced by it
+#   effort_args (optional) appended when an effort level is chosen (`rhythmock
+#             agent prompt -e LEVEL`, the battery); "{effort}" is replaced by it.
+#             Programs name their levels differently, or have none.
 #   cwd       (optional) folder to run in; default: where rhythmock runs
 #   timeout_s (optional) stop it after this many seconds; default 1800
 #   context   (optional) false = send only your words, without the note saying
@@ -69,6 +72,7 @@ command = ["claude", "-p", "{prompt}",
 output = "claude-stream-json"                # reasoning (as summaries), every step and token use in the run logs
 verified = "2.1.330 (Claude Code), 2026-11-21"   # tested with rhythmock (rhythmock agent verify)
 model_args = ["--model", "{model}"]          # e.g. -m opus, -m sonnet, or a full model name
+effort_args = ["--effort", "{effort}"]       # -e low | medium | high | xhigh | max (rhythmock agent prompt, the battery)
 install = "https://code.claude.com/docs"
 
 # Codex CLI (OpenAI). Untested. Non-interactive mode is `codex exec`. A report from

@@ -1,0 +1,3 @@
+top = "decoder2to4"
+title = "2-to-4 decoder with enable"
+kind = "combinational"

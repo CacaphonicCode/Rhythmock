@@ -1,0 +1,4 @@
+top = "comparator4"
+title = "4-bit comparator"
+kind = "combinational"
+note = "three outputs"

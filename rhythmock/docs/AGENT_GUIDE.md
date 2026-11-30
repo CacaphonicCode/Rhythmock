@@ -47,6 +47,12 @@ with Icarus Verilog: the testbench is compiled together with the design's
 Verilog; print results with `$display` (FAIL / ERROR / MISMATCH in capitals
 are picked out) and end with `$finish`.
 
+`verify_against_verilog(design)` decides whether your layout does what the
+Verilog says: a proof that the schematic equals the Verilog (Yosys), LVS, and a
+SPICE run of the layout against the Verilog's values. It names the inputs that
+show a difference. Give `verilog_path` to check against another file; designs
+with memory need a synchronous reset input (rst / reset are found by name).
+
 `simulate_logic(design)` checks function with SPICE: it applies input vectors
 to the schematic and to the netlist extracted from your layout and lists the
 steps where they differ (`clock="clk"` for one clock cycle per vector).

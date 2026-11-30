@@ -1,0 +1,4 @@
+top = "half_adder"
+title = "half adder"
+kind = "combinational"
+note = "two outputs"

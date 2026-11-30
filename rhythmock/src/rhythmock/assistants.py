@@ -91,13 +91,17 @@ def load(path: Path) -> list[dict]:
         if margs is not None and not (isinstance(margs, list) and all(isinstance(c, str) for c in margs)):
             raise AssistantError(f'{path}: assistant "{name}": model_args must be a list of strings, '
                                  'e.g. ["--model", "{model}"]')
+        eargs = a.get("effort_args")
+        if eargs is not None and not (isinstance(eargs, list) and all(isinstance(c, str) for c in eargs)):
+            raise AssistantError(f'{path}: assistant "{name}": effort_args must be a list of strings, '
+                                 'e.g. ["--effort", "{effort}"]')
         verified = a.get("verified")
         if verified is not None and not isinstance(verified, str):
             raise AssistantError(f'{path}: assistant "{name}": verified must be a string, e.g. '
                                  '"2.1.330 (Claude Code), 2026-11-21"')
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
                     "output": fmt, "verified": verified,
-                    "context": bool(a.get("context", True)), "check": check, "model_args": margs,
+                    "context": bool(a.get("context", True)), "check": check, "model_args": margs, "effort_args": eargs,
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
     return out

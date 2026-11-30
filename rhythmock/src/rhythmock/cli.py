@@ -357,6 +357,13 @@ def _parser() -> argparse.ArgumentParser:
     ag.add_argument("text", nargs="?", help="init: which entry of assistants.toml (a part of its name is enough, "
                                             "e.g. claude); prompt: the request, in quotes")
     ag.add_argument("-m", "--model", help="model for the agent program, e.g. opus (needs model_args in the entry)")
+    ag.add_argument("-e", "--effort", help="prompt: effort level, e.g. low, high (needs effort_args in the entry; "
+                                           "Claude Code: low, medium, high, xhigh, max)")
+    ag.add_argument("--max-tokens", type=int, help="prompt: stop the agent once it has used this many tokens "
+                                                   "(as its program reports them)")
+    ag.add_argument("--max-calls", type=int, help="prompt: stop the agent after this many design-tool calls")
+    ag.add_argument("--no-helpers", action="store_true",
+                    help="prompt: do not offer the automatic helpers (auto_place, auto_route, add_power_straps)")
     ag.add_argument("-a", "--assistant", help="prompt: use this assistant instead of the workspace's own")
     ag.add_argument("-f", "--file", action="append", default=[],
                     help="prompt: copy a file into the workspace's inputs/ first (repeatable)")
@@ -481,6 +488,7 @@ def _agent(a, W, chosen: bool) -> int:
     return R.prompt(text or "", workspace=ws.path if chosen else None, assistant=a.assistant,
                     model=a.model, files=a.file, pdk=a.pdk, assistants_path=a.assistants,
                     ui_port=a.ui_port, mcp_port=a.mcp_port, timeout_s=a.timeout, verbose=a.verbose,
+                    effort=a.effort, max_tokens=a.max_tokens, max_calls=a.max_calls, no_helpers=a.no_helpers,
                     keep_open=a.keep_open, snapshot=not a.no_snapshot)
 
 

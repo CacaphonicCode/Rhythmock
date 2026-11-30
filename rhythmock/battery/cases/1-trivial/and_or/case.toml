@@ -1,0 +1,4 @@
+top = "and_or"
+title = "AND-OR (a AND b) OR c"
+kind = "combinational"
+note = "two gates in a row"

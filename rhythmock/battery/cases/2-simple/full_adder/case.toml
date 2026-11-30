@@ -1,0 +1,4 @@
+top = "full_adder"
+title = "full adder"
+kind = "combinational"
+note = "the building block of adders"

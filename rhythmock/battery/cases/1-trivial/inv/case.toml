@@ -1,0 +1,4 @@
+top = "inv"
+title = "inverter"
+kind = "combinational"
+note = "one input, one output"

@@ -27,8 +27,10 @@ UI_ENDPOINTS = {
     "/schematic.svg": "schematic_export",
     "/img": "render",
     # The Assistant tab starts an AI agent program listed in assistants.toml. That is not a
-    # design operation (the assistant then works through the MCP tools like any agent), so
-    # agents get no "start another agent" tool: the one deliberate difference.
+    # design operation (the assistant then works through the MCP tools like any agent), and
+    # agents have no "start another agent" tool so far. Not a rule of the owner's: they
+    # said (2026-11-30) that for complicated designs agents starting agents may be wanted;
+    # nothing done so far is large enough to need it.
     "/api/assistants": None,
     "/api/assistant/run": None,
     "/api/assistant/ask": None,
