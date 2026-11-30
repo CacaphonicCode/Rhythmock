@@ -17,7 +17,7 @@ it and how many of those are in the part of the chip now on screen.
 
 1. [x] `Layout.shape_counts(bbox)`: shapes drawn per layer, cells opened up,
    labels not counted; the whole design (cached) or what reaches into a box.
-2. [ ] The page: the picture's answer carries the counts for exactly the
+2. [x] The page: the picture's answer carries the counts for exactly the
    area it shows; each row of the Layers list shows "in view / whole chip",
    rows of unused layers are greyed. Agents get the same numbers from
    `layout_query` (the owner's rule: page and MCP tools offer the same).

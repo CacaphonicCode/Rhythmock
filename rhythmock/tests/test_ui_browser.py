@@ -208,7 +208,8 @@ def test_layers_are_chosen_with_checkboxes_on_the_left(ui, tmp_path):
         assert n > 10 and all(boxes.nth(i).is_checked() for i in range(n))  # everything shown at first
         box = page.locator("#layerpanel").bounding_box()
         assert box["x"] < 5 and box["width"] < 220                          # a column on the far left
-        names = [x for x in page.inner_text("#lplist").split("\n") if x.strip()]
+        # the list's headings and layer names, top to bottom (each row also has its numbers: next test)
+        names = [x.strip() for x in page.locator("#lplist .lpsec, #lplist .lname").all_inner_texts()]
         assert names[0].startswith("↑ top of the chip") and names[1] == "metal10"   # as on the chip, top first
         assert names.index("via1") < names.index("metal1") < names.index("contact") < names.index("poly")
         assert names.index("pwell") < names.index("↓ silicon") < names.index("markers (not on the chip)")
@@ -239,6 +240,63 @@ def test_layers_are_chosen_with_checkboxes_on_the_left(ui, tmp_path):
         assert page.locator("#layerpanel").bounding_box()["width"] < 40 and not page.is_visible("#lplist")
         page.click("#lpfold")
         assert page.is_visible("#lplist")
+        assert errors == [], errors
+        browser.close()
+
+
+def test_the_layer_list_says_which_layers_the_design_uses(ui, tmp_path):
+    """The owner's request: per layer, how many shapes are in the picture now and how many
+    the whole chip has, so that the layers that matter stand out from the empty ones."""
+    agent, url = ui
+    agent.layout_add_shapes("m", [{"type": "rect", "layer": "metal4", "bbox": [x, 5.0, x + 0.2, 5.2]} for x in (0.0, 1.0)])
+    whole = agent.lay("m").shape_counts()
+    assert whole["metal4"] == 2 and whole["metal1"] > 2 and "metal7" not in whole
+    shot = Path(os.environ.get("RHYTHMOCK_SHOTS", tmp_path)) / "layer_use.png"
+
+    def row(page, layer):
+        return page.eval_on_selector(f"#lplist label[data-row={layer}]",
+                                     "r=>({unused:r.classList.contains('unused'),inview:+r.dataset.inview,chip:+r.dataset.chip,"
+                                     "text:r.querySelector('.luse').innerText,title:r.title})")
+
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page(viewport={"width": 1500, "height": 1000})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(url)
+        page.wait_for_function("document.querySelector('#lplist label[data-row=metal1]')?.dataset.chip>0")
+        # everything is in the picture at first: in view = whole chip
+        m1 = row(page, "metal1")
+        assert m1["chip"] == whole["metal1"] == m1["inview"] and not m1["unused"]
+        assert m1["text"] == f"{whole['metal1']} / {whole['metal1']}"
+        assert row(page, "metal4")["text"] == "2 / 2"
+        m7 = row(page, "metal7")
+        assert m7["unused"] and m7["chip"] == 0 and m7["text"] == "–" and "not used in this design" in m7["title"]
+        used = page.eval_on_selector_all("#lplist label[data-row]:not(.unused)", "rs=>rs.map(r=>r.dataset.row)")
+        assert sorted(used) == sorted(whole)
+        grey = page.eval_on_selector("#lplist label[data-row=metal7] .lname", "e=>getComputedStyle(e).color")
+        dark = page.eval_on_selector("#lplist label[data-row=metal1] .lname", "e=>getComputedStyle(e).color")
+        assert grey != dark
+        assert page.locator("#layerpanel").bounding_box()["width"] < 220
+        assert "in view" in page.inner_text("#lpuse") and "whole chip" in page.get_attribute("#lpuse", "title")
+        page.screenshot(path=str(shot))
+        # look at one of the two metal4 squares only: 1 of 2 in view; the cell is out of the picture
+        page.evaluate("cur=[-0.2,4.8,0.4,5.4];draw()")
+        page.wait_for_function("document.querySelector('#lplist label[data-row=metal4]').dataset.inview==1")
+        assert row(page, "metal4")["text"] == "1 / 2" and "1 of its 2 shapes" in row(page, "metal4")["title"]
+        m1 = row(page, "metal1")
+        assert m1["inview"] == 0 and m1["chip"] == whole["metal1"] and not m1["unused"]
+        assert m1["text"] == f"0 / {whole['metal1']}"
+        # hiding a layer does not change what the design has on it
+        page.uncheck("#lplist input[data-layer=metal4]")
+        page.wait_for_timeout(400)
+        assert row(page, "metal4")["text"] == "1 / 2"
+        # a change by an agent shows up
+        agent.layout_add_shapes("m", [{"type": "rect", "layer": "metal7", "bbox": [0.0, 5.0, 0.3, 5.3]}])
+        page.wait_for_function("document.querySelector('#lplist label[data-row=metal7]').dataset.chip==1", timeout=15000)
+        m7 = row(page, "metal7")
+        assert not m7["unused"] and m7["text"] == "1 / 1" and m7["title"].endswith("1 of its 1 shape is in the picture now")
+        assert page.evaluate("[shortN(999),shortN(1234),shortN(12345),shortN(2500000)]") == ["999", "1.2k", "12k", "2.5M"]
         assert errors == [], errors
         browser.close()
 

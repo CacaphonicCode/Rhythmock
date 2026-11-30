@@ -258,7 +258,10 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                             p = S.render(q["design"], bbox, layers, w,
                                          q.get("drc") == "1", str(Path(td) / "v.png"))
                             data = Path(p).read_bytes()
-                        return self._send(200, data, "image/png", {"X-View": json.dumps(S.last_view)})
+                        # the layer list's numbers, for exactly the area this picture shows
+                        use = S.layer_use(q["design"], S.last_view.get("view"))
+                        return self._send(200, data, "image/png", {"X-View": json.dumps(S.last_view),
+                                                                   "X-Layers": json.dumps(use, separators=(",", ":"))})
                 self._json({"error": "not found"}, 404)
             except (ApiError, KeyError, ValueError) as e:
                 self._json({"error": str(e)}, 400)
@@ -435,12 +438,16 @@ header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:
 .sep{width:1px;height:22px;background:#3c475a;margin:0 2px}
 #savebar{display:flex;gap:6px;align-items:center}
 #wrap{display:flex;flex:1;min-height:0}
-#layerpanel{width:168px;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#fff;min-height:0}
-#layerpanel.folded{width:30px} #layerpanel.folded #lplist,#layerpanel.folded .lpbtns,#layerpanel.folded #lptitle{display:none}
+#layerpanel{width:196px;display:flex;flex-direction:column;border-right:1px solid var(--line);background:#fff;min-height:0}
+#layerpanel.folded{width:30px} #layerpanel.folded #lplist,#layerpanel.folded .lpbtns,#layerpanel.folded #lpuse,#layerpanel.folded #lptitle{display:none}
 #lphead{display:flex;align-items:center;gap:4px;padding:8px 6px 4px 8px} #lptitle{font-weight:600;flex:1}
 #lphead button{padding:0 6px} .lpbtns{display:flex;gap:4px;padding:0 8px 6px} .lpbtns button{flex:1;padding:1px 4px;font-size:12px}
 #lplist{overflow:auto;flex:1;padding:0 6px 10px 8px;font-size:12.5px}
 #lplist label{display:flex;align-items:center;gap:6px;padding:2px 0;cursor:pointer;white-space:nowrap}
+#lplist .lname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+#lplist .luse{flex:none;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums} .luse b{color:var(--ink)}
+#lplist label.unused .lname{color:#a9b1bd} #lplist label.unused .lsw{opacity:.3} #lplist label.unused .luse{color:#c3c9d2}
+.lpuse{text-align:right;color:var(--muted);font-size:11px;padding:0 8px 3px;cursor:help}
 .lpsec{color:var(--muted);font-size:11px;margin:4px 0 2px} .lpmark{margin-top:10px;border-top:1px solid var(--line);padding-top:6px}
 .lsw{display:inline-block;width:14px;height:10px;border:1.5px solid;flex:none}
 #left{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 8px 8px 10px;gap:6px}
@@ -503,6 +510,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 <div id="wrap"><div id="layerpanel" title="which layers the picture shows">
  <div id="lphead"><span id="lptitle">Layers</span><button id="lpfold" onclick="foldLayers()" title="fold the layer list away / back">&#x25C0;</button></div>
  <div class="lpbtns"><button onclick="allLayers(true)" title="show every layer">All</button><button onclick="allLayers(false)" title="hide every layer">None</button></div>
+ <div id="lpuse" class="lpuse" title="Shapes on each layer (rectangles and other outlines, those inside placed cells included; labels are not counted): how many are in the part of the chip the picture shows now / how many the whole chip has. A greyed layer has none.">in view / chip</div>
  <div id="lplist" class="muted">(open a design)</div></div>
 <div id="left">
  <div id="tools" class="bar">
@@ -730,9 +738,17 @@ function swatch(l){return `border-color:${l.color};background:${l.look=='solid'?
 // in the order of the chip: its top first, down to the silicon; then the marker layers
 function fillLayers(legend){const chip=legend.filter(l=>l.on_chip!==false).reverse(),marks=legend.filter(l=>l.on_chip===false);
   layerList=legend.map(l=>l.layer);$('lplist').classList.remove('muted');
-  const row=l=>`<label title="${esc(l.layer)} (${esc(l.look)})"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span>${esc(l.layer)}</label>`;
+  const row=l=>`<label data-row="${esc(l.layer)}" data-look="${esc(l.look)}"><input type="checkbox" data-layer="${esc(l.layer)}"${hiddenLayers.has(l.layer)?'':' checked'} onchange="layerToggled(this)"><span class="lsw" style="${swatch(l)}"></span><span class="lname">${esc(l.layer)}</span><span class="luse"></span></label>`;
   $('lplist').innerHTML=`<div class="lpsec">&#x2191; top of the chip</div>${chip.map(row).join('')}<div class="lpsec">&#x2193; silicon</div>`+
-    (marks.length?`<div class="lpsec lpmark" title="drawing aids: not made on the chip">markers (not on the chip)</div>${marks.map(row).join('')}`:'')}
+    (marks.length?`<div class="lpsec lpmark" title="drawing aids: not made on the chip">markers (not on the chip)</div>${marks.map(row).join('')}`:'');showUse()}
+// How much of the design is on each layer: {layer: [shapes in the picture now, shapes on the
+// whole chip]}, sent with every picture (layers with none are left out).
+let layerUse={};
+function shortN(n){return n<1000?String(n):n<9950?(n/1000).toFixed(1)+'k':n<999500?Math.round(n/1000)+'k':(n/1e6).toFixed(1)+'M'}
+function showUse(){for(const row of $('lplist').querySelectorAll('label[data-row]')){const l=row.dataset.row,u=layerUse[l],n=row.querySelector('.luse');
+  row.classList.toggle('unused',!u);row.dataset.inview=u?u[0]:0;row.dataset.chip=u?u[1]:0;
+  n.innerHTML=u?`${u[0]?`<b>${shortN(u[0])}</b>`:'0'} / ${shortN(u[1])}`:'&ndash;';
+  row.title=`${l} (${row.dataset.look}): `+(u?`${u[0]} of its ${u[1]} shape${u[1]==1?'':'s'} ${u[0]==1&&u[1]==1?'is':'are'} in the picture now`:'not used in this design')}}
 function keepHidden(){try{localStorage.setItem('rhythmock.hiddenLayers',JSON.stringify([...hiddenLayers]))}catch(e){}}
 function layerToggled(cb){const l=cb.dataset.layer;if(cb.checked)hiddenLayers.delete(l);else hiddenLayers.add(l);keepHidden();draw()}
 function allLayers(on){for(const cb of $('lplist').querySelectorAll('input[data-layer]')){cb.checked=on;if(on)hiddenLayers.delete(cb.dataset.layer);else hiddenLayers.add(cb.dataset.layer)}keepHidden();draw()}
@@ -845,12 +861,12 @@ $('design').onchange=()=>{D=$('design').value;cur=null;sel=null;selObj=null;refr
 $('img').onload=()=>{$('canvas').style.transform='';showSel();showObj()};
 async function refresh(){if(!D||busy)return;busy=true;try{st=await get('/api/state?design='+encodeURIComponent(D));rev=st.rev;panels();await draw()}catch(e){say(e.message)}busy=false}
 async function draw(){if(!D||!st){$('img').removeAttribute('src');return}
-  if(!st.bbox){view=null;$('sel').style.display='none';           // no layout yet: show the schematic instead
+  if(!st.bbox){view=null;layerUse={};showUse();$('sel').style.display='none';           // no layout yet: show the schematic instead
     if(st.schematic)$('img').src='/schematic.svg?design='+encodeURIComponent(D)+'&r='+encodeURIComponent(st.rev);else $('img').removeAttribute('src');return}
   let u=`/img?design=${encodeURIComponent(D)}&w=${Math.max(400,$('stage').clientWidth-6)}&maxh=${Math.max(300,$('stage').clientHeight-6)}&drc=${$('drc').checked?1:0}&layers=${encodeURIComponent(shownLayers())}`;
   if(cur)u+='&bbox='+cur.join(',');
   const r=await fetch(u);if(!r.ok){say((await r.json()).error);return}
-  view=JSON.parse(r.headers.get('X-View'));$('img').src=URL.createObjectURL(await r.blob());showSel();showObj()}
+  view=JSON.parse(r.headers.get('X-View'));layerUse=JSON.parse(r.headers.get('X-Layers')||'{}');showUse();$('img').src=URL.createObjectURL(await r.blob());showSel();showObj()}
 function fit(){cur=null;draw()} function zoomSel(){if(sel){cur=sel.slice();sel=null;draw()}}
 function um(e){const b=$('img').getBoundingClientRect(),v=view.view;return [v[0]+(e.clientX-b.left)/b.width*(v[2]-v[0]), v[3]-(e.clientY-b.top)/b.height*(v[3]-v[1])]}
 function snap(x){const g=st.grid;return Math.round(Math.round(x/g)*g*1e6)/1e6}
