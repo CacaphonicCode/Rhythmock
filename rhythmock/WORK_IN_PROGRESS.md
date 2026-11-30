@@ -15,7 +15,7 @@ schematic but not the text.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `synthesize` keeps every text it is given, numbered, in
+1. [x] `synthesize` keeps every text it is given, numbered, in
    `<design>/verilog_versions/` (who, when, top, parameters); a text equal
    to the latest version is not stored again. A design whose Verilog was
    kept before versions existed shows that text as version 1.

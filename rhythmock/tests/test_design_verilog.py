@@ -17,9 +17,11 @@ def test_a_synthesized_design_keeps_its_verilog(pdk, tmp_path):
     S = Session(pdk, tmp_path)
     S.synthesize("d", "inv", verilog_source=INV)
     v = S.verilog_get("d")
+    versions = v.pop("versions")
     assert v == {"design": "d", "kept": True, "source": INV, "top": "inv", "parameters": {},
-                 "schematic_built_from_it": True}
-    assert Session(pdk, tmp_path).verilog_get("d") == v                 # from the files alone
+                 "schematic_built_from_it": True, "version": 1}
+    assert [(x["n"], x["by"], x["top"]) for x in versions] == [(1, "owner", "inv")]
+    assert Session(pdk, tmp_path).verilog_get("d") == {**v, "versions": versions}     # from the files alone
 
 
 def test_parameters_are_reported(pdk, tmp_path):
@@ -88,3 +90,57 @@ def test_the_page_gets_it_with_the_state(pdk, tmp_path):
         assert state["verilog"] == S.verilog_get("d")
     finally:
         httpd.shutdown()
+
+
+def test_every_applied_version_is_kept_and_can_be_had_back(pdk, tmp_path):
+    """The owner's request: an edited Verilog can always go back to how it was when the
+    design was made."""
+    S = Session(pdk, tmp_path)
+    S.synthesize("d", "inv", verilog_source=INV)
+    S.synthesize("d", "inv", verilog_source=INV)                         # the same again: not a new version
+    S.synthesize("d", "inv", verilog_source=BUF)
+    v = S.verilog_get("d")
+    assert [x["n"] for x in v["versions"]] == [1, 2] and v["version"] == 2 and v["source"] == BUF
+    first = S.verilog_get("d", version=1)
+    assert first["source"] == INV and first["top"] == "inv" and first["schematic_built_from_it"] is False
+    assert "synthesize" in first["next"]
+    S.synthesize("d", first["top"], verilog_source=first["source"])     # going back is a new version, equal to 1
+    v = S.verilog_get("d")
+    assert [x["n"] for x in v["versions"]] == [1, 2, 3] and v["source"] == INV and v["schematic_built_from_it"]
+    assert v["version"] == 3
+    assert Session(pdk, tmp_path).verilog_get("d", version=2)["source"] == BUF        # from the files alone
+    with pytest.raises(ApiError, match="has no Verilog version 9; it has 1 to 3"):
+        S.verilog_get("d", version=9)
+
+
+def test_versions_keep_their_parameters_and_who_gave_them(pdk, tmp_path):
+    S = Session(pdk, tmp_path)
+    S.synthesize("d", "w", verilog_source=WIDE, parameters={"N": 3})
+    Session(pdk, tmp_path, role="agent").synthesize("d", "w", verilog_source=WIDE, parameters={"N": 4})
+    v = S.verilog_get("d")
+    assert [(x["n"], x["by"], x["parameters"]) for x in v["versions"]] == [(1, "owner", {"N": 3}), (2, "agent", {"N": 4})]
+    assert S.verilog_get("d", version=1)["parameters"] == {"N": 3}
+
+
+def test_verilog_kept_before_versions_existed_becomes_the_original(pdk, tmp_path):
+    """Designs whose Verilog was kept before v0.37.0 (or copied in by hand, as the owner's
+    counter4 was): that text is version 1, and stays when the design is rebuilt."""
+    S = Session(pdk, tmp_path)
+    S.synthesize("d", "inv", verilog_source=INV)
+    import shutil
+    shutil.rmtree(tmp_path / "d" / "verilog_versions")
+    v = S.verilog_get("d")
+    assert [(x["n"], x["note"]) for x in v["versions"]] == [(1, "kept before versions were recorded")]
+    assert not (tmp_path / "d" / "verilog_versions").exists()             # reading writes nothing
+    S.synthesize("d", "inv", verilog_source=BUF)
+    v = S.verilog_get("d")
+    assert [x["n"] for x in v["versions"]] == [1, 2]
+    assert S.verilog_get("d", version=1)["source"] == INV and v["source"] == BUF
+
+
+def test_a_design_without_verilog_has_no_versions(pdk, tmp_path):
+    S = Session(pdk, tmp_path)
+    S.schematic_new("hand")
+    assert S.verilog_get("hand")["versions"] == []
+    with pytest.raises(ApiError, match="has no Verilog version 1; it has none"):
+        S.verilog_get("hand", version=1)
