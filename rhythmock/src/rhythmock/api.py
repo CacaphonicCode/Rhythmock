@@ -515,6 +515,7 @@ class Session:
         if not verilog_path and not verilog_source:
             raise ApiError("give verilog_path or verilog_source")
         from .synth import SynthError
+        earlier = self._verilog_versions(design) if design in self.list_designs()["designs"] else []
         try:
             text = verilog_source if verilog_source else Path(verilog_path).read_text(encoding="utf-8", errors="replace")
         except OSError as e:
@@ -529,7 +530,9 @@ class Session:
         # undo or an import, verilog_get can say that the kept Verilog is not its source
         sch.source["verilog_sha256"] = _text_hash(text)
         self._adopt_schematic(design, sch, reset_layout)
-        # the Verilog, kept with the design: verilog_simulate can compile it with a testbench
+        # the Verilog, kept with the design: verilog_simulate can compile it with a testbench;
+        # every version given is kept too, so an edit can always be taken back
+        self._keep_verilog_version(design, text, top, parameters, earlier)
         (self._dir(design) / "source.v").write_text(text, encoding="utf-8")
         out = {"design": design, **sch.summary(), "transistors": sch.transistor_count(),
                "next": "inspect with schematic_get, then place cells (layout_place / auto_place)"}
@@ -539,10 +542,81 @@ class Session:
                                                  "verilog": str(verilog_path) if verilog_path else None})
         return out
 
-    def verilog_get(self, design: str) -> dict:
-        """The Verilog kept with a design (what `synthesize` was last given for it)."""
+    def _verilog_versions(self, design: str) -> list[dict]:
+        """Every Verilog text `synthesize` was given for a design, oldest first: {n, time,
+        by, top, parameters, sha256, file}. A design whose Verilog was kept before versions
+        were recorded shows that text as version 1 (`file` None: it is source.v itself)."""
+        folder = self.ws / design / "verilog_versions"
+        try:
+            return json.loads((folder / "index.json").read_text())["versions"]
+        except (OSError, ValueError, KeyError):
+            pass
+        src = self.ws / design / "source.v"
+        if not src.exists():
+            return []
+        made_from = dict(self.sch(design).source or {}) if self.has_schematic(design) else {}
+        recorded = self._checks(design).get("synthesis") or {}
+        top = next((m.group(1) for line in made_from.get("script", []) if (m := re.search(r"-top (\S+)", line))),
+                   recorded.get("top"))
+        return [{"n": 1, "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(src.stat().st_mtime)), "by": None,
+                 "top": top, "parameters": dict(made_from.get("parameters") or recorded.get("parameters") or {}),
+                 "sha256": _text_hash(src.read_text(encoding="utf-8", errors="replace")), "file": None,
+                 "note": "kept before versions were recorded"}]
+
+    def _keep_verilog_version(self, design: str, text: str, top: str, parameters: dict | None, earlier: list[dict]):
+        folder = self._dir(design) / "verilog_versions"
+        versions = [dict(v) for v in earlier]
+        src = self.ws / design / "source.v"
+        try:
+            for v in versions:
+                if v["file"] is None:                       # the text kept before versions: give it its file
+                    v["file"] = f"{v['n']:03d}.v"
+                    folder.mkdir(exist_ok=True)
+                    (folder / v["file"]).write_text(src.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+            last = versions[-1] if versions else None
+            if last and last["sha256"] == _text_hash(text) and last["top"] == top \
+                    and last["parameters"] == dict(parameters or {}):
+                if not (folder / "index.json").exists() and versions:
+                    (folder / "index.json").write_text(json.dumps({"versions": versions}, indent=1))
+                return
+            n = (last["n"] if last else 0) + 1
+            folder.mkdir(exist_ok=True)
+            (folder / f"{n:03d}.v").write_text(text, encoding="utf-8")
+            versions.append({"n": n, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "by": self.role, "top": top,
+                             "parameters": dict(parameters or {}), "sha256": _text_hash(text), "file": f"{n:03d}.v"})
+            (folder / "index.json").write_text(json.dumps({"versions": versions}, indent=1))
+        except OSError as e:
+            raise ApiError(f"cannot keep the Verilog's version: {e}") from e
+
+    def verilog_get(self, design: str, version: int | None = None) -> dict:
+        """The Verilog kept with a design (what `synthesize` was last given for it), or
+        an earlier version of it, with the list of versions."""
         if design not in self.list_designs()["designs"]:
             raise ApiError(f"no design '{design}'")
+        versions = self._verilog_versions(design)
+        listed = [{k: v[k] for k in ("n", "time", "by", "top", "parameters")} | ({"note": v["note"]} if "note" in v else {})
+                  for v in versions]
+        if version is not None:
+            chosen = next((v for v in versions if v["n"] == int(version)), None)
+            if chosen is None:
+                raise ApiError(f"design '{design}' has no Verilog version {version}; it has "
+                               + (f"1 to {versions[-1]['n']}" if versions else "none"))
+            f = self.ws / design / (f"verilog_versions/{chosen['file']}" if chosen["file"] else "source.v")
+            text = f.read_text(encoding="utf-8", errors="replace")
+            made_from = dict(self.sch(design).source or {}) if self.has_schematic(design) else {}
+            built = (made_from["verilog_sha256"] == _text_hash(text)) if "verilog_sha256" in made_from else None
+            return {"design": design, "version": chosen["n"], "time": chosen["time"], "by": chosen["by"],
+                    "source": text, "top": chosen["top"], "parameters": dict(chosen["parameters"]),
+                    "schematic_built_from_it": built, "versions": listed,
+                    "next": "to use it, call synthesize with this text as verilog_source (and its top and parameters)"}
+        out = self._verilog_now(design)
+        out["versions"] = listed
+        if listed:
+            current = _text_hash(out["source"] or "")
+            out["version"] = next((v["n"] for v in reversed(versions) if v["sha256"] == current), None)
+        return out
+
+    def _verilog_now(self, design: str) -> dict:
         made_from = dict(self.sch(design).source or {}) if self.has_schematic(design) else {}
         recorded = self._checks(design).get("synthesis") or {}
         top = next((m.group(1) for line in made_from.get("script", []) if (m := re.search(r"-top (\S+)", line))),

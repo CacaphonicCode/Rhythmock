@@ -122,13 +122,15 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.synthesize(design, top, verilog_path, verilog_source, reset_layout, parameters)
 
     @tool
-    def verilog_get(design: str) -> dict:
+    def verilog_get(design: str, version: int | None = None) -> dict:
         """The Verilog kept with a design: `source` (the text `synthesize` was last given),
         its `top` module and `parameters`, and `schematic_built_from_it` (false after an
         undo past that synthesis or when the schematic was imported since; null when not
-        recorded). `kept` is false for a design that has none. To change a design's
-        Verilog, call `synthesize` with the new text as `verilog_source`."""
-        return S.verilog_get(design)
+        recorded). `kept` is false for a design that has none. `versions` lists every text
+        synthesize was given for the design, oldest first (1 = the original); `version`
+        returns that one instead. To change a design's Verilog, or to go back to an earlier
+        version, call `synthesize` with the text as `verilog_source`."""
+        return S.verilog_get(design, version)
 
     @tool
     def schematic_import(design: str, path: str, fmt: str = "auto", top: str | None = None,

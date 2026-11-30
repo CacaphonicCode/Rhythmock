@@ -377,6 +377,27 @@ def test_the_open_designs_verilog_is_shown_and_can_be_changed(ui, pdk, tmp_path)
         page.click("#bundo")
         page.wait_for_function("document.getElementById('dvnote').textContent.includes('not the one built from this text')")
         assert page.input_value("#dvtext") == inv
+
+        # earlier versions: the original can be put back in the box, then applied
+        assert page.is_visible("#dvverrow")
+        menu = page.eval_on_selector_all("#dvver option", "os=>os.map(o=>o.textContent)")
+        assert menu[-1].startswith("1 – original") and "(kept now)" in " ".join(menu)
+        assert len(menu) == 3 and all("by owner" in m for m in menu)
+        page.select_option("#dvver", "2")                                  # the agent's buffer
+        page.click("#dvverrow button")
+        page.wait_for_function("document.getElementById('dvcard').dataset.state=='edited'")
+        assert page.input_value("#dvtext") == buf and "version 2 is in the box" in page.inner_text("#msg")
+        page.select_option("#dvver", "1")                                  # the original: the same as now
+        page.click("#dvverrow button")
+        page.wait_for_function(f"{state}=='kept'")
+        assert page.input_value("#dvtext") == inv
+        page.select_option("#dvver", "2")
+        page.click("#dvverrow button")
+        page.wait_for_function("document.getElementById('dvtext').value.includes('assign y = a;')")
+        page.uncheck("#dvkeep")
+        page.click("#dvapply")
+        page.wait_for_function(f"{state}=='kept' && document.getElementById('dvtext').value.includes('assign y = a;')")
+        assert Session(pdk, tmp_path).verilog_get("m")["source"] == buf
         assert errors == [], errors
         browser.close()
 

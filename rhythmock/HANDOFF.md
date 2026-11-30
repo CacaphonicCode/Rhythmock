@@ -16,6 +16,28 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.37.0 (2026-11-30): earlier versions of a design's Verilog can be put back
+
+The owner: if the Verilog is edited, there must be a way back to how it was
+when the design was made.
+
+* `synthesize` keeps every text it is given in `<design>/verilog_versions/`
+  (`001.v`, ... and `index.json`: who, when, top, parameters, checksum). The
+  same text with the same top and parameters as the latest version is not
+  stored again. Versions are never undone or removed; going back to an old
+  text is a new version.
+* Verilog kept before this version (`source.v` alone, like the owner's
+  counter4) is listed as version 1 with a note, and written into the
+  versions folder at the next synthesis. Reading never writes.
+* `verilog_get(design, version=N)` returns version N; without it the answer
+  lists the versions and says which one is kept now (`version`).
+* The page: "earlier versions" under the Verilog box (shown from two
+  versions on), **Put this version in the box**, then Apply.
+* Tests: 4 more in `tests/test_design_verilog.py`, and the browser test of
+  the box goes through the versions.
+
+Tests: 374 in the normal environment, 24 in the `extract` environment.
+
 ## v0.36.0 (2026-11-30): the open design's Verilog on the Design tab, editable
 
 The owner opened counter4, saw the empty "New design" box and took it for the

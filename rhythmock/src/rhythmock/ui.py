@@ -557,6 +557,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row"><button id="dvapply" class="primary" onclick="dvApply()" title="Synthesize this Verilog into the design's schematic and keep the text with the design. Undo brings the old schematic and layout back.">Apply: rebuild the schematic</button>
   <button id="dvdiscard" onclick="dvFill();dvNote()" title="Put back the Verilog that is kept with the design">Discard my edits</button></div>
  <div id="dvnote" class="muted"></div>
+ <div class="row" id="dvverrow" style="display:none"><span class="opt" title="every Verilog this design was rebuilt from, oldest first; 1 is the original">earlier versions <select id="dvver"></select></span>
+  <button onclick="dvLoadVersion()" title="Put the chosen version in the box above (nothing changes until you press Apply)">Put this version in the box</button></div>
  </div>
  <h3>New design</h3>
  <div class="card">
@@ -1156,13 +1158,21 @@ function dvParamText(p){return Object.entries(p||{}).map(([k,v])=>k+'='+v).join(
 function dvDirty(){return !!dv&&($('dvtext').value!==(dv.source||'')||$('dvtop').value.trim()!==(dv.top||'')||$('dvparams').value.trim()!==dvParamText(dv.parameters))}
 function dvFill(){if(!dv)return;$('dvtext').value=dv.source||'';$('dvtop').value=dv.top||'';$('dvparams').value=dvParamText(dv.parameters);dvMoved=false}
 function dvShow(v){const mine=dvFor===D&&dvDirty();if(mine&&dv.source!==v.source)dvMoved=true;
-  dv=v;dvFor=D;$('dvtext').placeholder='module '+D+'(...);\n  ...\nendmodule';if(!mine)dvFill();dvNote()}
+  dv=v;dvFor=D;dvVersions(v.versions||[],v.version);$('dvtext').placeholder='module '+D+'(...);\n  ...\nendmodule';if(!mine)dvFill();dvNote()}
 function dvNote(){if(!dv){$('dvnote').textContent='';return}
   const dirty=dvDirty();$('dvdiscard').disabled=!dirty;$('dvcard').dataset.state=dirty?'edited':dv.kept?'kept':'none';
   $('dvnote').textContent=dirty?'Edited, not applied yet.'+(dvMoved?' The Verilog kept with the design was changed meanwhile (by an agent, or in another window): Apply replaces it with yours, Discard shows it.':'')
     :!dv.kept?'No Verilog is kept with this design (it was made from a netlist or a layout, drawn by hand, or before designs kept their Verilog). Type or paste it here and press Apply to rebuild the schematic from it.'
     :dv.schematic_built_from_it===false?'Kept with the design, but the schematic is not the one built from this text (an Undo went back past it, or the schematic was imported since). Apply rebuilds it.'
     :dv.schematic_built_from_it?'Kept with the design; the schematic was built from this text.':'Kept with the design.'}
+// The versions list: the newest first in the menu, the original marked; the one kept now too.
+function dvVersions(vs,now){const keep=$('dvver').value;$('dvverrow').style.display=vs.length>1?'':'none';
+  $('dvver').innerHTML=vs.slice().reverse().map(x=>`<option value="${x.n}">${x.n}${x.n==1?' – original':''} · ${esc(x.time)}${x.by?' · by '+esc(x.by):''}${x.n==now?' (kept now)':''}</option>`).join('');
+  if(keep&&vs.some(x=>String(x.n)==keep))$('dvver').value=keep;else if(vs.length)$('dvver').value=String(vs[0].n)}
+async function dvLoadVersion(){if(!D)return;const n=+$('dvver').value;
+  const r=await call('verilog_get',{version:n});if(!r)return;
+  $('dvtext').value=r.source;$('dvtop').value=r.top||'';$('dvparams').value=dvParamText(r.parameters);dvNote();
+  say(`version ${n} is in the box; press Apply to rebuild the schematic from it, or Discard my edits`,1)}
 async function dvApply(){if(!D||!dv)return;const src=$('dvtext').value;if(!src.trim()){say('Type or paste the Verilog first.');return}
   let params=null;try{params=parseParams($('dvparams').value)}catch(e){say(e.message);return}
   const m=/\bmodule\s+(\w+)/.exec(src),top=$('dvtop').value.trim()||(m&&m[1])||D,keep=$('dvkeep').checked;
