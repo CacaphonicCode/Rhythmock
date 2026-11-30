@@ -13,13 +13,13 @@ and for the other agent programs where their models can be known.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] assistants.toml entries may give `models` (a fixed list) and/or
+1. [x] assistants.toml entries may give `models` (a fixed list) and/or
    `models_command` (a command whose output lists them, one per line, e.g.
    `opencode models`); `assistants.models(entry)` returns the choices.
    `rhythmock agent models -a NAME` prints them; the page asks
    `/api/assistant/models`. Claude Code: fable, opus, sonnet, haiku (checked
    with a tiny run each); OpenCode: its own list.
-2. [ ] The page: the model box becomes a dropdown: (its default), the listed
+2. [x] The page: the model box becomes a dropdown: (its default), the listed
    models, "other..." with a box for any other name.
 3. [ ] Docs, version 0.39.0, full tests, PR.
 

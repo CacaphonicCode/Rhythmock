@@ -350,10 +350,10 @@ def _parser() -> argparse.ArgumentParser:
     sn.add_argument("new_workspace", nargs="?", help="diverge: name of the new workspace")
     sn.add_argument("--force", action="store_true", help="restore even while an agent server is attached")
     sn.add_argument("--json", action="store_true")
-    ag = sub.add_parser("agent", help='the AI agent of a workspace: init ASSISTANT [-m MODEL] | show | '
+    ag = sub.add_parser("agent", help='the AI agent of a workspace: init ASSISTANT [-m MODEL] | show | models | '
                                       'prompt "REQUEST" (waits until it finishes; prints a summary) | '
                                       'verify -a ASSISTANT (test a program with rhythmock: docs/TESTING_AGENTS.md)')
-    ag.add_argument("action", choices=["init", "show", "prompt", "verify"])
+    ag.add_argument("action", choices=["init", "show", "prompt", "verify", "models"])
     ag.add_argument("text", nargs="?", help="init: which entry of assistants.toml (a part of its name is enough, "
                                             "e.g. claude); prompt: the request, in quotes")
     ag.add_argument("-m", "--model", help="model for the agent program, e.g. opus (needs model_args in the entry)")
@@ -478,6 +478,8 @@ def _agent(a, W, chosen: bool) -> int:
         return R.init(ws, a.text, a.model, a.assistants)
     if a.action == "show":
         return R.show(ws)
+    if a.action == "models":
+        return R.list_models(a.assistant or a.text, a.assistants, ws)
     if a.action == "verify":
         return R.verify(a.assistant or a.text, a.model, a.assistants, record=a.record,
                         timeout_s=a.timeout, ui_port=a.ui_port if a.ui_port else 0, mcp_port=a.mcp_port)

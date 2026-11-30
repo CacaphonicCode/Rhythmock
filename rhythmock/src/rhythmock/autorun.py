@@ -175,6 +175,22 @@ def init(ws: W.Workspace, assistant: str, model: str | None = None, assistants_p
     return 0
 
 
+def list_models(assistant: str | None, assistants_path: str | None = None, ws: W.Workspace | None = None,
+                out=print) -> int:
+    """`rhythmock agent models [-a NAME]`: the models each agent program offers (the
+    same list as the page's model menu)."""
+    apath = _assistants_path(assistants_path, ws)
+    found = A.load(apath)
+    chosen = [pick_assistant(found, assistant, Path.home(), apath)] if assistant else found
+    for a in chosen:
+        m = A.models(a, Path.home())
+        out(f"{a['name']}: " + (", ".join(m["models"]) if m["models"] else "(none listed)")
+            + (f"  [{m['note']}]" if m["note"] else ""))
+    out("Choose one with -m NAME (agent init / agent prompt), or in the page's model menu; any other name the "
+        "program accepts works too.")
+    return 0
+
+
 def show(ws: W.Workspace, out=print) -> int:
     ag = ws.meta().get("agent")
     if not ag:
