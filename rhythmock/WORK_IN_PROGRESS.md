@@ -15,7 +15,7 @@ design nowhere. They want to see it and to be able to change it there
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `Session.verilog_get(design)` and the tool `verilog_get`: the Verilog
+1. [x] `Session.verilog_get(design)` and the tool `verilog_get`: the Verilog
    kept with a design, its top module and parameters, and whether the
    schematic was built from exactly this text (`synthesize` now records a
    checksum of the text in the schematic, so an undo is noticed).
