@@ -1198,6 +1198,10 @@ class Session:
                 items.append(("Layout sim (SPICE)", "info", f"ran on {lay['n_steps']} steps{stale(lay)}"))
             else:
                 items.append(("Layout sim (SPICE)", "none", "not run"))
+        vc = ck.get("verilog_check")
+        if vc:
+            items.append(("Layout vs Verilog", "pass" if vc["matches"] else "fail" if vc["matches"] is False else "info",
+                          vc["verdict"] + stale(vc)))
         h = self._history_brief(History(self.ws / d))
         last = h.get("last_saved")
         items.append(("Saved", "info" if last and not h["unsaved_changes"] else "none",
@@ -1465,6 +1469,143 @@ class Session:
             "n_mismatches": len(res.get("mismatches", [])), "matches_expected": res.get("matches_expected"),
             "n_expected_mismatches": len(res.get("expected_mismatches", []))})
         return res
+
+    # -------------------------------------------- layout against a Verilog file
+    def verify_against_verilog(self, design: str, verilog_path: str | None = None, verilog_version: int | None = None,
+                               top: str | None = None, clock: str | None = None, reset: str | None = None,
+                               reset_active: int = 1, max_cycles: int = 20, spice_vectors: int = 24, seed: int = 1,
+                               timeout_s: float = 300) -> dict:
+        """Does the layout do what the Verilog says? See tools.verify_against_verilog."""
+        import random
+        from . import equivalence
+        from .synth import SynthError
+        if design not in self.list_designs()["designs"]:
+            raise ApiError(f"no design '{design}'")
+        # the reference
+        if verilog_path:
+            try:
+                gold = Path(verilog_path).expanduser().read_text(encoding="utf-8", errors="replace")
+            except OSError as e:
+                raise ApiError(f"cannot read {verilog_path}: {e}") from e
+            ref = {"from": "file", "path": str(verilog_path)}
+            kept = {}
+        else:
+            kept = self.verilog_get(design, verilog_version) if verilog_version else self.verilog_get(design)
+            if not kept.get("source"):
+                raise ApiError(f"design '{design}' has no Verilog kept with it: give verilog_path")
+            gold = kept["source"]
+            ref = {"from": "the design's Verilog", "version": kept.get("version")}
+        m = re.search(r"\bmodule\s+([A-Za-z_]\w*)", gold)
+        top = top or kept.get("top") or (m.group(1) if m else None)
+        if not top:
+            raise ApiError("no module found in the Verilog")
+        ref["top"] = top
+        if not self.has_schematic(design):
+            raise ApiError(f"design '{design}' has no schematic yet")
+        sch = self.sch(design)
+        work = self._dir(design) / "verify"
+        work.mkdir(exist_ok=True)
+        try:
+            ports = equivalence.gold_ports(gold, top, work / "ports", timeout_s)
+        except SynthError as e:
+            raise ApiError(str(e)) from e
+        # clock and reset: as given, else the usual names
+        assumed = []
+        if clock is None:
+            clock = next((c for c in ("clk", "clock") if ports.get(c) == "input"), None)
+            if clock:
+                assumed.append(f"clock {clock}")
+        if reset is None:
+            for name, active in (("rst", 1), ("reset", 1), ("rst_n", 0), ("reset_n", 0), ("rstn", 0)):
+                if ports.get(name) == "input":
+                    reset, reset_active = name, active
+                    assumed.append(f"reset {name} (active when {active})")
+                    break
+        for name, what in ((clock, "clock"), (reset, "reset")):
+            if name and ports.get(name) != "input":
+                raise ApiError(f"{what} {name!r} is not an input of {top}; inputs: "
+                               + ", ".join(p for p, d in ports.items() if d == "input"))
+        settings = {"clock": clock, "reset": reset, "reset_active": int(reset_active) if reset else None,
+                    "max_cycles": int(max_cycles), "spice_vectors": int(spice_vectors), "seed": int(seed),
+                    "assumed": assumed}
+        out = {"design": design, "reference": ref, "settings": settings}
+        # 1. the ports
+        theirs = {p: d["direction"] for p, d in sch.ports.items()}
+        port_problems = sorted(f"{p}: {ports.get(p, 'missing')} in the Verilog, {theirs.get(p, 'missing')} in the schematic"
+                               for p in set(ports) | set(theirs) if ports.get(p) != theirs.get(p))
+        out["ports"] = {"match": not port_problems, "problems": port_problems[:40]}
+        # 2. the proof (Yosys): schematic against the Verilog
+        cells_only = sch.summary().get("n_primitive_devices", 0) == 0
+        if port_problems:
+            out["proof"] = {"verdict": "not proven", "how": "the ports differ"}
+        elif self.pdk.liberty is None or not cells_only:
+            out["proof"] = {"verdict": "not proven", "how": "a proof needs a schematic of library cells only and the "
+                            "kit's Liberty file (their logic); this one has " +
+                            ("hand-placed devices" if not cells_only else "no Liberty file")}
+        else:
+            try:
+                out["proof"] = equivalence.prove(gold, sch.to_verilog(), self.pdk.liberty, top, clock=clock,
+                                                 reset=reset, reset_active=int(reset_active), max_steps=int(max_cycles),
+                                                 timeout_s=timeout_s, work=work / "proof")
+            except SynthError as e:
+                out["proof"] = {"verdict": "not proven", "how": str(e)[:500]}
+            out["proof"]["files"] = str(work / "proof")
+        # 3. LVS: layout against the schematic
+        lay = self.lay(design)
+        lvs = self.lvs_summary(design) if lay.objects else None
+        out["lvs"] = {"match": bool(lvs and lvs.get("match")), "level": (lvs or {}).get("level"),
+                      "note": None if lvs else "no layout yet"}
+        # 4. second opinion: the layout in SPICE on test vectors, expected values from the Verilog
+        out["spice"] = {"run": False}
+        if int(spice_vectors) > 0 and lay.objects and not port_problems:
+            ins = [p for p, d in ports.items() if d == "input" and p != clock]
+            outs = [p for p, d in ports.items() if d == "output"]
+            rng = random.Random(int(seed))
+            exhaustive = not clock and 2 ** len(ins) <= int(spice_vectors)
+            if exhaustive:
+                vectors = [{p: (k >> i) & 1 for i, p in enumerate(ins)} for k in range(2 ** len(ins))]
+            else:
+                vectors = [{p: rng.randint(0, 1) for p in ins} for _ in range(int(spice_vectors))]
+            if reset:
+                for k, v in enumerate(vectors):
+                    v[reset] = int(reset_active) if k == 0 else 1 - int(reset_active)
+            try:
+                expected = equivalence.expected_outputs(gold, top, vectors, outs, clock, work / "spice", timeout_s)
+                r = self.simulate_logic(design, "layout", vectors, clock=clock, outputs=outs, expected=expected)
+                out["spice"] = {"run": True, "steps": len(vectors), "how": "every input combination" if exhaustive else
+                                f"{len(vectors)} random steps (seed {seed})" + (" after a reset step" if reset else ""),
+                                "matches": bool(r.get("matches_expected")),
+                                "mismatches": r.get("expected_mismatches", [])[:10]}
+            except (ApiError, SynthError) as e:
+                out["spice"] = {"run": False, "error": str(e)[:500]}
+        elif int(spice_vectors) > 0:
+            out["spice"]["note"] = "no layout yet" if not lay.objects else "the ports differ"
+        # the verdict
+        proof, spice = out["proof"]["verdict"], out["spice"]
+        if proof == "different" or port_problems or (lvs and not out["lvs"]["match"]) or \
+                (spice.get("run") and not spice["matches"]):
+            matches, verdict = False, "does not match the Verilog"
+        elif proof in ("proven", "bounded") and out["lvs"]["match"]:
+            matches = True if proof == "proven" else None
+            verdict = ("matches the Verilog: proven" if proof == "proven" else
+                       f"matches the Verilog for {max_cycles} clock cycles after reset; not proven beyond")
+        else:
+            matches, verdict = None, "not decided"
+        out.update(matches=matches, verdict=verdict)
+        why = []
+        why.append(f"ports: {'the same' if not port_problems else 'differ: ' + '; '.join(port_problems[:3])}")
+        why.append(f"schematic against the Verilog (Yosys proof): {proof}: {out['proof']['how']}")
+        why.append("layout against the schematic (LVS): " + ("no layout yet" if not lvs else
+                                                           "match" if out["lvs"]["match"] else "does not match"))
+        why.append("layout in SPICE against the Verilog's values: " + (
+            ("matches" if spice["matches"] else f"differs ({len(spice['mismatches'])}+ values)") + f" on {spice['how']}"
+            if spice.get("run") else spice.get("error") or spice.get("note") or "not run"))
+        out["text"] = f"{design}: the layout {verdict}\n" + "\n".join("  " + w for w in why) + \
+            (f"\n  (assumed: {', '.join(assumed)})" if assumed else "")
+        self._record_check(design, "verilog_check", {"verdict": verdict, "matches": matches, "proof": proof,
+                                                     "lvs": out["lvs"]["match"], "spice": spice.get("matches"),
+                                                     "reference": ref})
+        return out
 
     # -------------------------------------------------------- constraints
     def constraint_add(self, design: str, kind: str, bbox: list[float] | None = None, layers="all",

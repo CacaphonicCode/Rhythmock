@@ -30,7 +30,7 @@ changes beyond B's proof.
    reset, what to ask). Categories: 1-trivial, 2-simple, 3-moderate,
    4-larger. Tests: every testbench passes on its design, every design
    synthesizes on FreePDK45.
-2. [ ] B: the tool `verify_against_verilog`: a proof with Yosys that the
+2. [x] B: the tool `verify_against_verilog`: a proof with Yosys that the
    design's schematic does what the Verilog does (combinational: for every
    input; with memory: from reset, by induction, else up to a stated number
    of cycles), LVS for the layout, and a SPICE run of the layout on test
