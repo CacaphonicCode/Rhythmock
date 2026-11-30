@@ -301,6 +301,86 @@ def test_the_layer_list_says_which_layers_the_design_uses(ui, tmp_path):
         browser.close()
 
 
+def test_the_open_designs_verilog_is_shown_and_can_be_changed(ui, pdk, tmp_path):
+    """The owner's request: the Design tab shows the Verilog of the design that is open, and
+    it can be edited there; Apply rebuilds the schematic from it."""
+    _agent, url = ui                      # design "m": drawn by hand, so it has no Verilog yet
+    inv = "module m(input a, output y);\n  assign y = ~a;\nendmodule\n"
+    buf = inv.replace("~a", "a")
+    shot = Path(os.environ.get("RHYTHMOCK_SHOTS", tmp_path)) / "design_verilog.png"
+    state = "document.getElementById('dvcard').dataset.state"
+    with pw.sync_playwright() as p:
+        browser = _browser(p)
+        page = browser.new_page(viewport={"width": 1500, "height": 1000})
+        errors, asked = [], []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+        page.goto(url)
+        page.click("#tabs [data-tab=design]")
+        page.wait_for_function(f"{state}=='none'")
+        assert page.locator("#pane-design h3").first.inner_text().lower() == "verilog of this design"
+        assert page.input_value("#dvtext") == "" and "No Verilog is kept with this design" in page.inner_text("#dvnote")
+        assert page.is_disabled("#dvdiscard")
+
+        # typing: marked as not applied; a refresh (here: an agent's change) does not take it away
+        page.fill("#dvtext", inv)
+        assert page.evaluate(state) == "edited" and "Edited, not applied yet" in page.inner_text("#dvnote")
+        assert page.is_enabled("#dvdiscard")
+        Session(pdk, tmp_path).layout_add_shapes("m", [{"type": "rect", "layer": "metal4", "bbox": [0, 5, 1, 5.2]}])
+        page.wait_for_function("document.querySelector('#lplist label[data-row=metal4]').dataset.chip==1", timeout=15000)
+        assert page.input_value("#dvtext") == inv and page.evaluate(state) == "edited"
+
+        # Apply: asks, rebuilds the schematic, keeps the text with the design; the layout starts over
+        page.click("#dvapply")
+        page.wait_for_function(f"{state}=='kept'")
+        assert len(asked) == 1 and 'Rebuild the schematic of "m"' in asked[0] and "layout starts over" in asked[0]
+        assert "Undo brings" in asked[0]
+        assert "the schematic was built from this text" in page.inner_text("#dvnote")
+        assert page.input_value("#dvtext") == inv and page.input_value("#dvtop") == "m"
+        assert 'rebuilt "m" from its Verilog' in page.inner_text("#msg") and "INV_X1" in page.inner_text("#msg")
+        assert (tmp_path / "m" / "source.v").read_text() == inv
+        kept = Session(pdk, tmp_path)
+        assert kept.verilog_get("m")["schematic_built_from_it"] is True
+        assert kept.sch("m").summary()["cell_counts"] == {"INV_X1": 1} and kept.lay("m").bbox() is None
+        page.screenshot(path=str(shot))
+
+        # a mistake in the Verilog: refused with the reason, the text stays to be corrected
+        page.fill("#dvtext", inv.replace("endmodule", "endmodul"))
+        page.click("#dvapply")
+        page.wait_for_function("document.getElementById('msg').textContent.length>0")
+        assert page.evaluate(state) == "edited" and "endmodul" in page.input_value("#dvtext")
+        assert (tmp_path / "m" / "source.v").read_text() == inv
+        page.click("#dvdiscard")                                         # back to what is kept
+        assert page.input_value("#dvtext") == inv and page.evaluate(state) == "kept"
+
+        # an agent changes the design's Verilog while the owner is typing
+        page.fill("#dvtext", inv + "// mine\n")
+        Session(pdk, tmp_path).synthesize("m", "m", verilog_source=buf)
+        page.wait_for_function("document.getElementById('dvnote').textContent.includes('changed meanwhile')", timeout=15000)
+        assert page.input_value("#dvtext") == inv + "// mine\n"
+        page.click("#dvdiscard")
+        assert page.input_value("#dvtext") == buf and "built from this text" in page.inner_text("#dvnote")
+
+        # keep the layout: said in the question, and the layout is still there afterwards
+        page.click("#tabs [data-tab=layout]")
+        Session(pdk, tmp_path).layout_add_shapes("m", [{"type": "rect", "layer": "metal4", "bbox": [0, 5, 1, 5.2]}])
+        page.wait_for_function("document.querySelector('#lplist label[data-row=metal4]').dataset.chip==1", timeout=15000)
+        page.click("#tabs [data-tab=design]")
+        page.fill("#dvtext", inv)
+        page.check("#dvkeep")
+        page.click("#dvapply")
+        page.wait_for_function(f"{state}=='kept' && document.getElementById('dvtext').value.includes('~a')")
+        assert "The layout is kept as it is" in asked[-1]
+        assert Session(pdk, tmp_path).lay("m").shape_counts() == {"metal4": 1}
+
+        # Undo takes the schematic back; the page says that the text is no longer its source
+        page.click("#bundo")
+        page.wait_for_function("document.getElementById('dvnote').textContent.includes('not the one built from this text')")
+        assert page.input_value("#dvtext") == inv
+        assert errors == [], errors
+        browser.close()
+
+
 def test_moving_the_view_right_drag_and_sideways_scroll(ui, tmp_path):
     """Right-drag moves the view; a sideways scroll moves it sideways (it used to zoom in);
     the page never scrolls sideways, even in a narrow window."""

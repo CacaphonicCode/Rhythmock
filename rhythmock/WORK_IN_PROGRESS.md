@@ -19,7 +19,7 @@ design nowhere. They want to see it and to be able to change it there
    kept with a design, its top module and parameters, and whether the
    schematic was built from exactly this text (`synthesize` now records a
    checksum of the text in the schematic, so an undo is noticed).
-2. [ ] The page: a "Verilog of this design" box at the top of the Design
+2. [x] The page: a "Verilog of this design" box at the top of the Design
    tab, filled from the state, editable; **Apply** rebuilds the schematic
    with `synthesize` (asks first; the layout starts over unless "keep the
    layout" is ticked; Undo brings both back). Edits not yet applied are

@@ -59,7 +59,8 @@ def _state(S: Session, design: str) -> dict:
            "drc": {k: d[k] for k in ("clean", "n_violations", "summary", "violations", "constraint_violations",
                                      "n_constraint_violations", "unsupported_rules", "decks")},
            "library_internal": d["library_internal"]["count"], "lvs": None, "schematic": None, "unplaced": [],
-           "history": S.design_history(design, limit=15), "legend": _legend(S)}
+           "history": S.design_history(design, limit=15), "legend": _legend(S),
+           "verilog": S.verilog_get(design)}
     if S.has_schematic(design):
         s = S.sch(design)
         out["schematic"] = s.summary()
@@ -546,6 +547,17 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <button data-tab="sim">Simulate</button><button data-tab="history">History</button><button data-tab="agent" title="every tool call, by agents and from this page">Activity</button><button data-tab="assist" title="give an AI agent a task; which agents are available">AI agents</button><button data-tab="tools">All tools</button></div>
 
  <div class="pane" id="pane-design">
+ <h3>Verilog of this design</h3>
+ <div class="card" id="dvcard">
+ <textarea id="dvtext" rows="9" spellcheck="false" oninput="dvNote()" placeholder="(open a design)"></textarea>
+ <div class="row"><span class="opt" title="the module the schematic is built from (blank: the first module in the text)">top module <input id="dvtop" size="10" oninput="dvNote()"></span>
+  <span class="opt" title="overrides of the top module's parameters, e.g. WIDTH=8">parameters <input id="dvparams" size="16" placeholder="(optional)" oninput="dvNote()"></span></div>
+ <div class="row">
+  <label title="Ticked: the layout stays as it is when the schematic is rebuilt (cells the new schematic no longer has stay until you remove them). Not ticked: the layout starts over."><input type="checkbox" id="dvkeep"> keep the layout</label></div>
+ <div class="row"><button id="dvapply" class="primary" onclick="dvApply()" title="Synthesize this Verilog into the design's schematic and keep the text with the design. Undo brings the old schematic and layout back.">Apply: rebuild the schematic</button>
+  <button id="dvdiscard" onclick="dvFill();dvNote()" title="Put back the Verilog that is kept with the design">Discard my edits</button></div>
+ <div id="dvnote" class="muted"></div>
+ </div>
  <h3>New design</h3>
  <div class="card">
  <div class="row"><input id="ndname" size="12" placeholder="design name">
@@ -1114,7 +1126,8 @@ function ndSrc(){const v=$('ndsrc').value;$('ndtext').style.display=v=='vtext'?'
   $('ndfilerow').style.display=(v=='vtext'||v=='empty')?'none':'';$('ndtoprow').style.display=v=='empty'?'none':'';
   $('ndparamrow').style.display=(v=='vtext'||v=='vfile')?'':'none'}
 // "A=4, NAME=fast" -> {A:4, NAME:"fast"}; null when the box is empty
-function ndParams(){const s=$('ndparams').value.trim();if(!s)return null;const o={};
+function ndParams(){return parseParams($('ndparams').value)}
+function parseParams(text){const s=text.trim();if(!s)return null;const o={};
   for(const part of s.split(/[,;\n]+/)){const m=/^\s*([A-Za-z_]\w*)\s*=\s*(.+?)\s*$/.exec(part);if(!m)throw new Error(`parameters: "${part.trim()}" is not NAME=value`);
     o[m[1]]=/^-?\d+$/.test(m[2])?+m[2]:m[2]}return o}
 async function newDesign(){const n=$('ndname').value.trim(),v=$('ndsrc').value,top=$('ndtop').value.trim(),path=$('ndpath').value.trim();
@@ -1135,6 +1148,30 @@ async function newDesign(){const n=$('ndname').value.trim(),v=$('ndsrc').value,t
   else r=await call('schematic_new',{design:n});
   if(!r)return;await init();$('design').value=n;D=n;cur=null;sel=null;await refresh();
   say(`created "${n}"`+(r.cell_counts?': '+Object.entries(r.cell_counts).map(([c,k])=>k+' '+c).join(', '):''),1)}
+// The open design's Verilog (Design tab). `dv` is what the workspace keeps, as last received
+// with the state; the boxes are refilled from it only while they hold no edits of the
+// owner's, so typing is never overwritten by a refresh.
+let dv=null,dvFor=null,dvMoved=false;
+function dvParamText(p){return Object.entries(p||{}).map(([k,v])=>k+'='+v).join(', ')}
+function dvDirty(){return !!dv&&($('dvtext').value!==(dv.source||'')||$('dvtop').value.trim()!==(dv.top||'')||$('dvparams').value.trim()!==dvParamText(dv.parameters))}
+function dvFill(){if(!dv)return;$('dvtext').value=dv.source||'';$('dvtop').value=dv.top||'';$('dvparams').value=dvParamText(dv.parameters);dvMoved=false}
+function dvShow(v){const mine=dvFor===D&&dvDirty();if(mine&&dv.source!==v.source)dvMoved=true;
+  dv=v;dvFor=D;$('dvtext').placeholder='module '+D+'(...);\n  ...\nendmodule';if(!mine)dvFill();dvNote()}
+function dvNote(){if(!dv){$('dvnote').textContent='';return}
+  const dirty=dvDirty();$('dvdiscard').disabled=!dirty;$('dvcard').dataset.state=dirty?'edited':dv.kept?'kept':'none';
+  $('dvnote').textContent=dirty?'Edited, not applied yet.'+(dvMoved?' The Verilog kept with the design was changed meanwhile (by an agent, or in another window): Apply replaces it with yours, Discard shows it.':'')
+    :!dv.kept?'No Verilog is kept with this design (it was made from a netlist or a layout, drawn by hand, or before designs kept their Verilog). Type or paste it here and press Apply to rebuild the schematic from it.'
+    :dv.schematic_built_from_it===false?'Kept with the design, but the schematic is not the one built from this text (an Undo went back past it, or the schematic was imported since). Apply rebuilds it.'
+    :dv.schematic_built_from_it?'Kept with the design; the schematic was built from this text.':'Kept with the design.'}
+async function dvApply(){if(!D||!dv)return;const src=$('dvtext').value;if(!src.trim()){say('Type or paste the Verilog first.');return}
+  let params=null;try{params=parseParams($('dvparams').value)}catch(e){say(e.message);return}
+  const m=/\bmodule\s+(\w+)/.exec(src),top=$('dvtop').value.trim()||(m&&m[1])||D,keep=$('dvkeep').checked;
+  if(!confirm(`Rebuild the schematic of "${D}" from this Verilog?\n\n`+(keep?'The layout is kept as it is.':'Its layout starts over, empty.')+'\n\nUndo brings the schematic and the layout back.'))return;
+  const before=dv;dv=null;                      // so that the refresh after the call fills the boxes with what is now kept
+  const r=await call('synthesize',{top,verilog_source:src,reset_layout:!keep,...(params?{parameters:params}:{})});
+  if(!r){dv=before;dvNote();return}             // refused (an error in the Verilog): the text stays to be corrected
+  cur=null;await draw();
+  say(`rebuilt "${D}" from its Verilog`+(r.cell_counts?': '+Object.entries(r.cell_counts).map(([c,k])=>k+' '+c).join(', '):''),1)}
 function openTool(name,preset){tab('tools');$('tname').value=name;pickTool();
   for(const [k,val] of Object.entries(preset||{})){const el=$('targs').querySelector(`[data-arg="${k}"]`);if(el)el.value=typeof val=='string'?val:JSON.stringify(val)}
   $('tname').scrollIntoView({behavior:'smooth',block:'center'})}
@@ -1274,7 +1311,7 @@ function plotWaves(wf,vdd){const t=wf.time_ns,sig=Object.keys(wf).filter(k=>k!='
       `<polyline fill="none" stroke="#1f77b4" stroke-width="1.5" points="${pts}"/>`});
   return svg+`<text x="${L}" y="${sig.length*(H+8)+14}">0</text><text x="${W-60}" y="${sig.length*(H+8)+14}">${T} ns</text></svg>`}
 function zoomTo(b){const m=Math.max(0.3,(b[2]-b[0]),(b[3]-b[1]));cur=[b[0]-m,b[1]-m,b[2]+m,b[3]+m];$('drc').checked=true;draw()}
-function panels(){const s=st;pcInit();
+function panels(){const s=st;pcInit();dvShow(s.verilog);
   $('schbox').innerHTML=s.schematic?`<a href="/schematic.svg?design=${encodeURIComponent(D)}" target="_blank"><img src="/schematic.svg?design=${encodeURIComponent(D)}&r=${encodeURIComponent(s.rev)}" style="max-width:100%;max-height:260px;border:1px solid #dde3ea"></a><div class="muted">${s.schematic.n_instances} cells, ${s.schematic.n_nets} nets. Click to open full size.</div>`:'<span class="muted">no schematic yet</span>';
   $('schlink').href='/schematic.svg?design='+encodeURIComponent(D);$('schlink').style.display=s.schematic?'':'none';
   $('done').className='pill '+(s.done?'ok':'bad');$('done').textContent=s.done?'done: DRC clean, LVS match':'not finished';
