@@ -110,7 +110,8 @@ def _stand_in(tmp_path, monkeypatch, output=None, verified="Python {v} (the stan
     agent.write_text(STAND_IN)
     conf = tmp_path / "assistants.toml"
     conf.write_text(f'[[assistant]]\nname = "Stand-in"\ncommand = {json.dumps([sys.executable, str(agent)])}\n'
-                    'model_args = ["--model", "{model}"]\n' + (f'output = "{output}"\n' if output else "")
+                    'model_args = ["--model", "{model}"]\neffort_args = ["--effort", "{effort}"]\n'
+                    + (f'output = "{output}"\n' if output else "")
                     + (f'verified = "{verified.format(v=platform.python_version())}"\n' if verified else ""))
     monkeypatch.setenv("ADDER_SRC", ADDER)
     if output == "claude-stream-json":
@@ -403,7 +404,7 @@ def test_a_run_stops_at_its_limit_of_calls(tmp_path, monkeypatch):
     printed = []
     code = autorun.prompt("Implement the provided adder.", assistant="stand", files=[str(ref)], workspace=tmp_path / "ws",
                           assistants_path=str(conf), ui_port=0, mcp_port=18765, timeout_s=300, out=printed.append,
-                          max_calls=2)
+                          max_calls=2, effort="low")
     out = "\n".join(printed)
     assert code == 1 and "limit reached: " in out and "(limit 2)" in out
     [summary] = (tmp_path / "ws" / "runs").glob("*/summary.json")
@@ -411,6 +412,8 @@ def test_a_run_stops_at_its_limit_of_calls(tmp_path, monkeypatch):
     assert s["stopped_by_limit"].startswith("limit reached") and not s["success"]
     assert s["limits"] == {"tokens": None, "calls": 2, "minutes": 5.0} and s["helpers"] is True
     assert s["calls"]["n"] < 8                                   # the stand-in makes more than that when let finish
+    assert s["command"][-2:] == ["--effort", "low"] and s["effort"] == "low"
+    assert "--effort low" in (summary.parent / "report.txt").read_text()
 
 
 @needs_sims

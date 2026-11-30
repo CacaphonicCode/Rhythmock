@@ -452,6 +452,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         vlog.header(run_name, ws.name, a, model, request, untested)
         log.text("\n".join(head) + f"\n  started   : {time.strftime('%Y-%m-%d %H:%M:%S')}"
                  + f"\n  program   : {a['command'][0]} (working folder {cwd})"
+                 + f"\n  command   : {' '.join(c for c in a['command'] if not c.startswith('{\"mcpServers'))}"
                  + "\n\n----- the request sent to the agent -----\n" + request
                  + "\n\n----- the run: agent = the agent's output, call = a design-tool call -----")
         from .approvals import Approvals
@@ -551,6 +552,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         and not rep.get("failed")
     info = {"run": run_name, "folder": str(folder), "workspace": ws.name, "workspace_path": str(ws.path),
             "assistant": a["name"], "model": model, "effort": effort, "prompt": prompt_text,
+            "command": a["command"],          # as given to the program ({prompt} is the request), effort and model included
             "limits": {"tokens": max_tokens, "calls": max_calls, "minutes": round(timeout_s / 60, 1)},
             "stopped_by_limit": limit_hit, "helpers": not no_helpers, "tokens_used": used_tokens(tokens),
             "inputs": [str(p) for p in inputs], "snapshot_before": snap["name"] if snap else None,
