@@ -309,6 +309,11 @@ or by hand) has an empty box with a note saying so; you can paste Verilog in
 and apply it. The box below it, "New design", is only for making another
 design; the grey text in it is an example.
 
+**How do I get back an earlier Verilog?** Every Verilog a design was rebuilt
+from is kept, numbered (1 is the original). Under the Verilog box, choose one
+in "earlier versions" and press **Put this version in the box**, then
+**Apply**. The list shows only once there are two or more versions.
+
 **How do I move around the picture?** The mouse wheel zooms at the pointer.
 Drag with the right (or middle) mouse button, or hold Space and drag, to move
 the view; a sideways scroll on a touchpad moves it sideways. **Fit** shows the

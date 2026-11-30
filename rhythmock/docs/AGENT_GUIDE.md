@@ -13,8 +13,9 @@ All coordinates are microns. Shapes are checked on the manufacturing grid
    `parameters={"WIDTH": 8}` to override the top module's parameters), or
    `schematic_import(design, path)` when you are given a netlist (SPICE/CDL,
    gate-level Verilog) instead of RTL. `verilog_get(design)` returns the
-   Verilog an existing design was made from; to change it, `synthesize` again
-   with the new text.
+   Verilog an existing design was made from, with the list of its earlier
+   versions (`verilog_get(design, version=1)` is the original); to change it
+   or go back, `synthesize` again with the text.
 3. `schematic_get(design, "instances")` and `schematic_get(design, "nets")`.
 4. `constraint_list(design)`: obstacles you must respect. Those with
    `"by": "owner"` were set by a person or the task and cannot be removed;
