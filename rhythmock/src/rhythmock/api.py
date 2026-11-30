@@ -816,8 +816,19 @@ class Session:
             if bbox and (bb[2] < bbox[0] or bb[0] > bbox[2] or bb[3] < bbox[1] or bb[1] > bbox[3]):
                 continue
             out.append({**o, "bbox_abs": bb})
-        return {"design_bbox": l.bbox(), "object_counts": counts, "n_matching": len(out),
+        used = {"shapes_per_layer": l.shape_counts()}
+        if bbox:
+            used["shapes_per_layer_in_bbox"] = l.shape_counts(bbox)
+        return {"design_bbox": l.bbox(), "object_counts": counts, **used, "n_matching": len(out),
                 "objects": out[:limit], "truncated": len(out) > limit}
+
+    def layer_use(self, design: str, bbox: list[float] | None = None) -> dict[str, list[int]]:
+        """For the page's layer list: {layer: [shapes in `bbox`, shapes in the whole
+        design]} for the layers that have any (Layout.shape_counts says what counts)."""
+        l = self.lay(design)
+        whole = l.shape_counts()
+        inside = l.shape_counts(bbox) if bbox else whole
+        return {layer: [inside.get(layer, 0), n] for layer, n in whole.items()}
 
     def layout_instance_pins(self, design: str, instance: str) -> dict:
         l = self.lay(design)

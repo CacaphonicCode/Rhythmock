@@ -290,6 +290,14 @@ list away). Your choice is remembered in your browser. The list follows the
 chip from its top (the highest metal) down to the silicon (the wells); layers
 that are only drawing aids, not made on the chip, are listed apart as markers.
 
+**How do I see which layers a design actually uses?** In the same list, each
+layer has two numbers on the right, "in view / chip": how many shapes
+(rectangles and other outlines) of that layer are in the part of the chip the
+picture shows right now, and how many the whole chip has. They follow you as
+you zoom and move. A layer the design does not use at all is greyed and has a
+dash. Shapes inside placed cells are counted too; text labels are not.
+Hiding a layer does not change its numbers.
+
 **How do I move around the picture?** The mouse wheel zooms at the pointer.
 Drag with the right (or middle) mouse button, or hold Space and drag, to move
 the view; a sideways scroll on a touchpad moves it sideways. **Fit** shows the

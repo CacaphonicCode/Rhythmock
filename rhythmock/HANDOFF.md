@@ -16,6 +16,39 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.35.0 (2026-11-30): the Layers list shows which layers the design uses
+
+The owner asked for an indicator in the layer-visibility list: how many
+rectangles each layer has, ideally also how many of them are on screen, so
+that the layers that matter for a design stand out from the empty ones.
+
+* **On the page:** each row of the Layers list ends in "in view / chip"
+  (`.luse`; `showUse()` in `ui.py`); a layer with nothing is greyed with a
+  dash (`label.unused`). Large numbers are shortened (1.2k), the row's
+  tooltip has them in full. The panel is 28 px wider.
+* **Where the numbers come from:** `Layout.shape_counts(bbox)` counts the
+  shapes as drawn per layer name (rectangles, polygons, paths; placed cells
+  opened up, vias included, all purposes together; labels not counted),
+  with KLayout doing the counting. The whole-design count is cached with the
+  layout. `/img` sends `X-Layers: {layer: [in view, whole]}` for exactly the
+  area the picture shows (`Session.layer_use`), so no extra request is made
+  and the numbers cannot disagree with the picture.
+* **Agents** get the same from `layout_query`: `shapes_per_layer`, and
+  `shapes_per_layer_in_bbox` when a region is given (the owner's rule that
+  the page and the MCP tools offer the same).
+* "In view" is by a shape's bounding box reaching into the view; a layer
+  that has only labels on it counts as unused.
+* Tests: `tests/test_layer_use.py` (6), and
+  `test_the_layer_list_says_which_layers_the_design_uses` in
+  `tests/test_ui_browser.py`.
+
+**Also decided on 2026-11-30:** no changes to the capacitance model or the
+solvers for now (`docs/BACKLOG.md`, B12, on hold). The owner does not want
+the project buried in technical detail away from its main problem; proposing
+that work again when it becomes relevant is fine.
+
+Tests: 362 in the normal environment, 24 in the `extract` environment.
+
 ## v0.34.0 (2026-11-27): Magic itself runs here; it agrees with rhythmock and has the same gaps
 
 The owner asked what "not reliable enough" meant for FasterCap and whether

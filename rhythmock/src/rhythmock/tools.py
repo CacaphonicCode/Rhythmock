@@ -276,7 +276,10 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
     def layout_query(design: str, bbox: list[float] | None = None, layer: str | None = None,
                      type: str | None = None, net: str | None = None, limit: int = 200) -> dict:
         """List layout objects filtered by region [x1,y1,x2,y2], layer, type
-        (inst|rect|path|polygon|via|label) and/or net annotation."""
+        (inst|rect|path|polygon|via|label) and/or net annotation. Also says which layers
+        the design uses: `shapes_per_layer` (shapes drawn per layer, those inside placed
+        cells and vias included, labels not counted; unused layers are left out) and,
+        with a region, `shapes_per_layer_in_bbox`."""
         return S.layout_query(design, bbox, layer, type, net, limit)
 
     @tool

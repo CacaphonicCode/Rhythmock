@@ -415,7 +415,7 @@ module. `rhythmock/` layout:
 | connectivity check | `lvs.py` (cell level), `lvs_devices.py` (transistor level) | `tests/test_lvs_constraints.py`, `test_device_lvs.py` |
 | automatic placer and router | `place.py`, `route.py` | `tests/test_flow.py` |
 | what an agent can call, and the wording it sees | `tools.py` (tools), `server.py` (usage notes), `api.py` (the operations) | `tests/test_mcp.py`, `test_client_http.py`, `test_agent_feedback.py` |
-| web GUI | `ui.py` | `tests/test_import_ui.py`, `test_ui_browser.py` |
+| web GUI | `ui.py` | `tests/test_import_ui.py`, `test_ui_browser.py`, `test_layer_use.py` (the layer list's numbers) |
 | command line | `cli.py`, `client.py` | `tests/test_client_http.py` and others |
 | import and export (GDS, OASIS, SKILL, netlists) | `interop.py`, `netlist_import.py`, `synth.py` | `tests/test_import_ui.py`, `test_flow.py` |
 | simulation | `spice.py` | `tests/test_spice.py` |

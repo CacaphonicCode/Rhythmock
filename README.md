@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.34.0, 355
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.35.0, 362
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -264,7 +264,9 @@ the workspace's AI runs (from the page or `agent prompt`: agent, minutes,
 calls, tokens, done) with their summary, full log and reasoning, and takes,
 restores and branches off snapshots. A task given from the page leaves a run
 folder like `agent prompt` does. The **Layers** list on
-the left chooses which layers the picture shows.
+the left chooses which layers the picture shows, and says for each layer how
+many shapes the design has on it, in view and on the whole chip (unused
+layers are greyed).
 
 **Kits.** Every folder in `USER-DATA/ProcessDesignKit/` is one complete kit (its
 `pdk.toml` and the files it names); `freepdk45` is the free one and the

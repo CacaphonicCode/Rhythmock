@@ -6,17 +6,14 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-27, v0.34.0)
+## Status: nothing is half-finished (2026-11-30, v0.35.0)
 
-Magic itself is built inside the project and compared with: it agrees with
-rhythmock and has the same two gaps against the field solver (`HANDOFF.md`,
-v0.34.0). What is left on the parasitics is in `docs/BACKLOG.md`, B12, and
-is **on hold**: the owner decided on 2026-11-30 to make no changes to the
-capacitance model or the solvers for now (too deep and technical for what
-the project currently needs). Do not start B12 or propose it again unless
-the owner brings it up.
-Write the next goal and plan here (template below) and commit before
-starting.
+The Layers list on the page shows, per layer, the shapes in view and on the
+whole chip (`HANDOFF.md`, v0.35.0). The parasitics work (`docs/BACKLOG.md`,
+B12) is on hold by the owner's decision of 2026-11-30: no changes to the
+capacitance model or the solvers for now; proposing it again when it becomes
+relevant is fine. Write the next goal and plan here (template below) and
+commit before starting.
 
 ## Template
 

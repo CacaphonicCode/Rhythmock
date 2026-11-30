@@ -561,6 +561,31 @@ class Layout:
         self._cache[key] = out
         return out
 
+    def shape_counts(self, bbox: list[float] | None = None) -> dict[str, int]:
+        """How many shapes are drawn on each layer: rectangles, polygons and paths as
+        drawn (two that overlap count as two), those inside placed cells and vias
+        included, all purposes of a layer together; labels are not counted. With
+        `bbox` [x1, y1, x2, y2]: only the shapes whose bounding box reaches into it.
+        Layers with none are left out."""
+        key = ("shape_counts",)
+        if bbox is None and key in self._cache:
+            return self._cache[key]
+        lay, top = self.build()
+        out: dict[str, int] = {}
+        for li in lay.layer_indexes():
+            info = lay.get_info(li)
+            lpp = self.pdk.gds_to_lpp.get((info.layer, info.datatype))
+            if not lpp:
+                continue
+            shapes = top.begin_shapes_rec(li) if bbox is None else top.begin_shapes_rec_overlapping(li, kdb.DBox(*bbox))
+            shapes.shape_flags = kdb.Shapes.SRegions            # boxes, polygons, paths
+            n = kdb.Region(shapes).count()
+            if n:
+                out[lpp[0]] = out.get(lpp[0], 0) + n
+        if bbox is None:
+            self._cache[key] = out
+        return out
+
     def region_of(self, layer: str, purpose: str | None = None) -> kdb.Region:
         """Geometry a rule refers to: one layer-purpose pair, or (purpose None) all geometry purposes."""
         if purpose is None:
