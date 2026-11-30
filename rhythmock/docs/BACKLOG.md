@@ -399,7 +399,9 @@ entry or reader if a check fails, add a hand-written test and the format to
 model or the solvers for now; they are deeper and more technical than what
 the project currently cares about. The two known gaps stay as documented in
 `docs/LIMITATIONS.md` and as strict expected failures in the tests. What
-follows is kept for when the owner takes it up again.
+follows is kept for when it is taken up again. Proposing it again when it
+becomes relevant is fine (the owner, same day): the point is not to get
+buried in technical detail away from the main problem.
 
 State: v0.32.0 checks the capacitance against kpex and FasterCap
 (`tests/test_second_opinion.py`; how to run: `HANDOFF.md`). v0.33.0 builds
