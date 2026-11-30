@@ -36,7 +36,7 @@ changes beyond B's proof.
    of cycles), LVS for the layout, and a SPICE run of the layout on test
    vectors from the Verilog as a second opinion. In the Check tab, as a
    tool for agents, and on the command line.
-3. [ ] C1: `agent prompt` gets an effort level (`effort_args` in
+3. [x] C1: `agent prompt` gets an effort level (`effort_args` in
    assistants.toml), limits on tokens and design-tool calls, and a switch
    that withholds the automatic place-and-route helpers.
 4. [ ] C2: `pixi run battery`: runs chosen cases x models x effort levels x

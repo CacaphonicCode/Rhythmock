@@ -128,6 +128,29 @@ def with_model(a: dict, model: str | None, apath: Path) -> dict:
     return {**a, "command": a["command"] + [c.replace("{model}", model) for c in a["model_args"]]}
 
 
+def with_effort(a: dict, effort: str | None, apath: Path) -> dict:
+    """The command with an effort level, from the entry's effort_args. Agent programs name
+    effort levels differently, or have none (docs/BATTERY.md)."""
+    if not effort:
+        return a
+    if not a.get("effort_args"):
+        raise RunError(f'"{a["name"]}" has no effort_args in {apath}, so an effort level cannot be chosen; for '
+                       'Claude Code add: effort_args = ["--effort", "{effort}"]  (levels: low, medium, high, xhigh, max)')
+    return {**a, "command": a["command"] + [c.replace("{effort}", effort) for c in a["effort_args"]]}
+
+
+def used_tokens(tok: dict) -> int | None:
+    """One number for a run's token use, as the limits and the battery count it: the
+    program's total if it gives one, else input (cache reads included) + output; None
+    when the program reports none."""
+    if not tok or not tok.get("reported", tok.get("input") is not None):
+        return None
+    if tok.get("total"):
+        return int(tok["total"])
+    parts = [tok.get("input"), tok.get("output")]
+    return int(sum(p for p in parts if p)) if any(p is not None for p in parts) else None
+
+
 def _declare(ws: W.Workspace, a: dict, model: str | None, apath: Path):
     ws.update_meta(agent={"assistant": a["name"], "model": model, "assistants": str(apath),
                           "declared": time.strftime("%Y-%m-%d %H:%M:%S")})
@@ -297,13 +320,16 @@ class _Log:
         self.f.close()
 
 
-def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port: int, ui_port: int):
+def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port: int, ui_port: int,
+                  no_helpers: bool = False):
     """rhythmock's MCP server (and web UI) for the run, in a process group of its own so
     stopping it stops everything it started. Returns (process, its log file)."""
     cmd = [sys.executable, "-m", "rhythmock.server", "--workspace", str(ws_path), "--transport", "streamable-http",
            "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath), "--fixed-workspace"]
     if pdk:
         cmd[3:3] = ["--pdk", pdk]
+    if no_helpers:
+        cmd.append("--no-auto")             # auto_place, auto_route, add_power_straps are not offered
     server_log = open(folder / "server.log", "w")
     kw = {"start_new_session": True} if os.name != "nt" else \
         {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
@@ -360,13 +386,18 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
            model: str | None = None, files: list[str] = (), pdk: str | None = None,
            assistants_path: str | None = None, ui_port: int = 8800, mcp_port: int = 8765,
            timeout_s: float = 3600.0, verbose: bool = False, keep_open: bool = False,
-           snapshot: bool = True, out=print) -> int:
+           snapshot: bool = True, out=print, effort: str | None = None, max_tokens: int | None = None,
+           max_calls: int | None = None, no_helpers: bool = False, run_name: str | None = None) -> int:
     """One unattended run; see the module text. Returns 0 when the agent exited 0, every
-    design is done and no stage failed; 1 otherwise; 130 when stopped with Ctrl+C."""
+    design is done and no stage failed; 1 otherwise; 130 when stopped with Ctrl+C.
+    `effort`: the program's effort level (effort_args in assistants.toml). Limits: the
+    agent is stopped when its reported tokens (used_tokens) pass `max_tokens`, or after
+    `max_calls` design-tool calls, or after `timeout_s`. `no_helpers`: the automatic
+    place-and-route tools are not offered."""
     if not prompt_text or not prompt_text.strip():
         raise RunError('give the request, e.g. rhythmock -w NAME agent prompt "design a 4-bit adder"')
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    run_name = f"{stamp}-{_slug(prompt_text)}"
+    run_name = run_name or f"{stamp}-{_slug(prompt_text)}"
     new_ws = workspace is None
     ws = W.Workspace(workspace) if workspace is not None else None
     apath = _assistants_path(assistants_path, ws)
@@ -375,6 +406,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     if not assistant and declared and model is None:
         model = declared.get("model")
     a = with_model(a, model, apath)
+    a = with_effort(a, effort, apath)
     untested = A.trust(a, A.program_version(a))          # warnings for an untested program (TESTING_AGENTS.md)
     missing = [f for f in files if not Path(f).expanduser().is_file()]
     if missing:
@@ -404,13 +436,13 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     mcp_port = _free_port(mcp_port)
     ui_port = _free_port(ui_port) if ui_port else 0
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
-    server, server_log = _start_server(ws.path, folder, apath, pdk, mcp_port, ui_port)
+    server, server_log = _start_server(ws.path, folder, apath, pdk, mcp_port, ui_port, no_helpers)
     runner = A.Runner(cwd, ws.path)
     t0 = time.time()
     log = _Log(folder / "report.txt", t0)
     request = build_request(prompt_text, inputs, mcp_url, ws.designs())
     agent_lines: list[str] = []
-    interrupted, since = False, 0
+    interrupted, since, limit_hit = False, 0, None
     vlog = _VerboseLog(folder, t0)
     try:
         _wait_for_server(server, mcp_port, folder)
@@ -450,6 +482,19 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
                     out(f"  waiting for your Allow/Deny in the web UI: {p['tool']} on {p.get('design')}")
             if not st["run"]["running"]:
                 break
+            if not limit_hit:
+                # tokens so far, as the program has reported them (the status carries them only at the end)
+                used = used_tokens(runner.run["stream"].tokens()) if max_tokens and runner.run else None
+                if max_calls and st["calls"]["n"] >= max_calls:
+                    limit_hit = f"limit reached: {st['calls']['n']} design-tool calls (limit {max_calls})"
+                elif max_tokens and used is not None and used >= max_tokens:
+                    limit_hit = f"limit reached: {used} tokens (limit {max_tokens})"
+                elif timeout_s and now - t0 >= timeout_s:
+                    limit_hit = f"limit reached: {timeout_s / 60:.0f} minutes"
+                if limit_hit:
+                    log.event(now, "stop", limit_hit)
+                    out(f"  {limit_hit}; stopping the agent")
+                    runner.stop()
             if server.poll() is not None:
                 log.event(time.time(), "error", "rhythmock's server stopped unexpectedly (see server.log)")
                 out("  rhythmock's server stopped unexpectedly (see server.log); stopping the agent")
@@ -496,15 +541,18 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     minutes = (time.time() - t0) / 60
     head = list(untested) + [f"Run {run_name} in workspace {ws.name}: {a['name']}" + (f" ({model})" if model else "") +
             f", {minutes:.1f} min, {calls['n']} design-tool calls ({calls['failed']} failed), "
-            + ("stopped by you" if interrupted else f"agent exit code {run_info.get('exit_code')}"),
+            + ("stopped by you" if interrupted else limit_hit or f"agent exit code {run_info.get('exit_code')}"),
             describe_tokens(tokens)]
     head += [f"Note: {w}" for w in st.get("warnings", [])]
     last = _last_words(runner.run, agent_lines)
     text = "\n".join(head) + "\n\n" + rep["text"] + "\n\n" + "The agent's last words:\n" + \
         ("\n".join("  " + l for l in last) if last else "  (none)") + "\n"
-    ok = not interrupted and run_info.get("exit_code") == 0 and rep["all_done"] and not rep.get("failed")
+    ok = not interrupted and not limit_hit and run_info.get("exit_code") == 0 and rep["all_done"] \
+        and not rep.get("failed")
     info = {"run": run_name, "folder": str(folder), "workspace": ws.name, "workspace_path": str(ws.path),
-            "assistant": a["name"], "model": model, "prompt": prompt_text,
+            "assistant": a["name"], "model": model, "effort": effort, "prompt": prompt_text,
+            "limits": {"tokens": max_tokens, "calls": max_calls, "minutes": round(timeout_s / 60, 1)},
+            "stopped_by_limit": limit_hit, "helpers": not no_helpers, "tokens_used": used_tokens(tokens),
             "inputs": [str(p) for p in inputs], "snapshot_before": snap["name"] if snap else None,
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
             "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
@@ -514,7 +562,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     (folder / "summary.txt").write_text(text, encoding="utf-8")
     (folder / "summary.json").write_text(json.dumps({**info, "summary": rep}, indent=1, default=str),
                                          encoding="utf-8")
-    end = "stopped by the owner" if interrupted else f"agent exit code {run_info.get('exit_code')}"
+    end = "stopped by the owner" if interrupted else limit_hit or f"agent exit code {run_info.get('exit_code')}"
     log.text(f"\n----- end: {end}, {minutes:.1f} min -----\n\n----- summary -----\n" + text)
     log.close()
     vlog.footer(describe_tokens(tokens), end, minutes)
