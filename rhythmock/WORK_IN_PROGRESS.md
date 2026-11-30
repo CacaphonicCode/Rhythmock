@@ -21,7 +21,7 @@ schematic but not the text.
    kept before versions existed shows that text as version 1.
    `verilog_get(design, version=N)` returns version N; without it, the list
    of versions comes with the kept text.
-2. [ ] The page: under the Verilog box, a list of the versions ("1 –
+2. [x] The page: under the Verilog box, a list of the versions ("1 –
    original") and **Put this version in the box**; then Apply as usual.
 3. [ ] Docs, version 0.37.0, full tests, PR.
 
