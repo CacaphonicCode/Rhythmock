@@ -235,7 +235,8 @@ changes. The history lives in `workspace/<design>/history/`.
 
 The page can do everything the MCP server can, from an empty workspace. The
 picture of the layout is on the left with a **tool strip** above it; the
-right-hand panel has a tab per step: **Design** (new design from Verilog
+right-hand panel has a tab per step: **Design** (the open design's Verilog, which can be edited and applied;
+a new design from Verilog
 typed in or from a file, a netlist, a GDS/OASIS file, or an empty schematic;
 the schematic; import and export), **Layout** (the selected object, the
 automatic helpers, keep-out and locked areas, the layer legend), **Check**
@@ -420,7 +421,7 @@ Tools (all coordinates in microns):
 | group | tools |
 |---|---|
 | PDK | `pdk_info`, `pdk_rules`, `pdk_via_defs`, `pdk_list_cells`, `pdk_cell_info` |
-| schematic | `synthesize`, `schematic_import`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
+| schematic | `synthesize`, `verilog_get`, `schematic_import`, `schematic_get`, `schematic_export`, `schematic_new`, `schematic_edit` |
 | layout | `layout_place`, `layout_add_shapes`, `layout_modify`, `layout_move`, `layout_delete`, `layout_clear`, `layout_query`, `layout_instance_pins`, `layout_net` |
 | history and saving | `undo`, `redo` (shared with the web UI; an agent undoes only its own changes), `design_history`, `design_save`, `design_revert`, `design_save_as` |
 | helpers | `auto_place`, `add_power_straps`, `auto_route` |

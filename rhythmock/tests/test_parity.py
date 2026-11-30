@@ -23,7 +23,7 @@ UI_ENDPOINTS = {
     "/api/rev": None,                 # change polling for the page; an agent gets results directly
     "/api/designs": "list_designs",
     "/api/activity": "activity",
-    "/api/state": "design_status",    # with run_drc, run_lvs, constraint_list and design_history
+    "/api/state": "design_status",    # with run_drc, run_lvs, constraint_list, design_history and verilog_get
     "/schematic.svg": "schematic_export",
     "/img": "render",
     # The Assistant tab starts an AI agent program listed in assistants.toml. That is not a

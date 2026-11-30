@@ -6,14 +6,15 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-30, v0.35.0)
+## Status: nothing is half-finished (2026-11-30, v0.36.0)
 
-The Layers list on the page shows, per layer, the shapes in view and on the
-whole chip (`HANDOFF.md`, v0.35.0). The parasitics work (`docs/BACKLOG.md`,
-B12) is on hold by the owner's decision of 2026-11-30: no changes to the
-capacitance model or the solvers for now; proposing it again when it becomes
-relevant is fine. Write the next goal and plan here (template below) and
-commit before starting.
+The Design tab shows the open design's Verilog, editable, with Apply to
+rebuild the schematic (`HANDOFF.md`, v0.36.0). The owner's counter4 was given
+its Verilog back. The parasitics work (`docs/BACKLOG.md`, B12) is on hold by
+the owner's decision of 2026-11-30; proposing it again when it becomes
+relevant is fine. For now, avoid deep or highly technical changes (the owner,
+2026-11-30). Write the next goal and plan here (template below) and commit
+before starting.
 
 ## Template
 

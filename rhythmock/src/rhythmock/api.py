@@ -16,6 +16,7 @@ whenever it differs from the last saved version.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import math
 import os
@@ -524,6 +525,9 @@ class Session:
             raise ApiError(str(e)) from e
         if verilog_path:
             sch.source["verilog"] = str(verilog_path)
+        # which text this schematic was built from: travels with the schematic, so after an
+        # undo or an import, verilog_get can say that the kept Verilog is not its source
+        sch.source["verilog_sha256"] = _text_hash(text)
         self._adopt_schematic(design, sch, reset_layout)
         # the Verilog, kept with the design: verilog_simulate can compile it with a testbench
         (self._dir(design) / "source.v").write_text(text, encoding="utf-8")
@@ -533,6 +537,33 @@ class Session:
             out["parameters"] = dict(parameters)
         self._record_check(design, "synthesis", {"top": top, "parameters": dict(parameters or {}),
                                                  "verilog": str(verilog_path) if verilog_path else None})
+        return out
+
+    def verilog_get(self, design: str) -> dict:
+        """The Verilog kept with a design (what `synthesize` was last given for it)."""
+        if design not in self.list_designs()["designs"]:
+            raise ApiError(f"no design '{design}'")
+        made_from = dict(self.sch(design).source or {}) if self.has_schematic(design) else {}
+        recorded = self._checks(design).get("synthesis") or {}
+        top = next((m.group(1) for line in made_from.get("script", []) if (m := re.search(r"-top (\S+)", line))),
+                   recorded.get("top"))
+        out = {"design": design, "kept": False, "source": None, "top": top,
+               "parameters": dict(made_from.get("parameters") or recorded.get("parameters") or {}),
+               "schematic_built_from_it": None}
+        src = self.ws / design / "source.v"
+        if not src.exists():
+            out["note"] = ("no Verilog is kept with this design (it was made from a netlist or a layout, by hand, or "
+                           "before designs kept their Verilog); synthesize with verilog_source gives it one")
+            return out
+        text = src.read_text(encoding="utf-8", errors="replace")
+        if "verilog_sha256" in made_from:
+            built = made_from["verilog_sha256"] == _text_hash(text)
+        else:                          # an older schematic has no record; an imported or hand-made one is not from it
+            built = None if "script" in made_from else False
+        out.update(kept=True, source=text, schematic_built_from_it=built)
+        if built is False:
+            out["note"] = ("the schematic is not the one built from this text (an undo went back past it, or the "
+                           "schematic was imported or made by hand since); synthesize rebuilds it")
         return out
 
     def verilog_simulate(self, design: str | None = None, testbench_source: str | None = None,
@@ -1454,6 +1485,10 @@ class Session:
         out = Path(path) if path else self._dir(design) / f"{design}.png"
         self.last_view = {}
         return render_png(l, str(out), bbox, layers, width, drc_markers=markers, info=self.last_view)
+
+
+def _text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def _via_layers(pdk: Pdk, o: dict) -> set[str]:

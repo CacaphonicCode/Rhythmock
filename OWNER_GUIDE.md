@@ -298,6 +298,17 @@ you zoom and move. A layer the design does not use at all is greyed and has a
 dash. Shapes inside placed cells are counted too; text labels are not.
 Hiding a layer does not change its numbers.
 
+**Where is the Verilog of the design I have open, and can I change it?** On
+the **Design** tab, at the top: "Verilog of this design". Edit the text and
+press **Apply: rebuild the schematic**. The page asks first, because the
+schematic is made again from the text and the layout starts over (tick "keep
+the layout" to leave it as it is); **Undo** brings both back. What you type
+stays until you apply it or press **Discard my edits**, whatever else changes
+meanwhile. A design that was not made from Verilog (from a netlist, a layout,
+or by hand) has an empty box with a note saying so; you can paste Verilog in
+and apply it. The box below it, "New design", is only for making another
+design; the grey text in it is an example.
+
 **How do I move around the picture?** The mouse wheel zooms at the pointer.
 Drag with the right (or middle) mouse button, or hold Space and drag, to move
 the view; a sideways scroll on a touchpad moves it sideways. **Fit** shows the
