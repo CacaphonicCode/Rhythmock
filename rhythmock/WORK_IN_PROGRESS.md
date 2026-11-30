@@ -10,8 +10,11 @@ messages, and its section here is removed.
 
 Magic itself is built inside the project and compared with: it agrees with
 rhythmock and has the same two gaps against the field solver (`HANDOFF.md`,
-v0.34.0). What is left on the parasitics: `docs/BACKLOG.md`, B12 (correct the
-rule model for the two arrangements; the owner has not yet said whether to).
+v0.34.0). What is left on the parasitics is in `docs/BACKLOG.md`, B12, and
+is **on hold**: the owner decided on 2026-11-30 to make no changes to the
+capacitance model or the solvers for now (too deep and technical for what
+the project currently needs). Do not start B12 or propose it again unless
+the owner brings it up.
 Write the next goal and plan here (template below) and commit before
 starting.
 

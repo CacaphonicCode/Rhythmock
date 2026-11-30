@@ -395,6 +395,12 @@ entry or reader if a check fails, add a hand-written test and the format to
 
 ### B12. Parasitics: beyond the rule-based model — ANY
 
+**On hold (owner's decision, 2026-11-30):** no changes to the capacitance
+model or the solvers for now; they are deeper and more technical than what
+the project currently cares about. The two known gaps stay as documented in
+`docs/LIMITATIONS.md` and as strict expected failures in the tests. What
+follows is kept for when the owner takes it up again.
+
 State: v0.32.0 checks the capacitance against kpex and FasterCap
 (`tests/test_second_opinion.py`; how to run: `HANDOFF.md`). v0.33.0 builds
 FasterCap inside the project and has a tested way to run it on any panels
