@@ -20,7 +20,7 @@ flash-lite; no effort per run. Copilot CLI: `--model` (auto accepted),
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] Entries may give `efforts` (the menu's levels) and `effort_in_model`
+1. [x] Entries may give `efforts` (the menu's levels) and `effort_in_model`
    (OpenCode: "#{effort}" appended to the model); one function applies model
    and effort for the page, `agent prompt` and the battery. A program's model
    list may be JSON (Codex's catalog). The page gets an effort menu beside the

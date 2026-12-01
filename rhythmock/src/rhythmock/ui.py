@@ -292,10 +292,11 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         if req.get("name") not in found:
                             raise _assist.AssistantError(f"no assistant called {req.get('name')!r} in {apath}")
                         a = found[req["name"]]
-                        if req.get("model"):
-                            from .autorun import RunError, with_model
+                        if req.get("model") or req.get("effort"):
+                            from .autorun import RunError, with_model_and_effort
                             try:
-                                a = with_model(a, str(req["model"]).strip(), apath)
+                                a = with_model_and_effort(a, str(req.get("model") or "").strip() or None,
+                                                          str(req.get("effort") or "").strip() or None, apath)
                             except RunError as e:
                                 raise _assist.AssistantError(str(e)) from None
                         if req.get("context") is False:
@@ -303,7 +304,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._json({"result": runner.start(a, str(req.get("request", "")),
                                                                   req.get("design"), req.get("selected"), mcp_url(),
                                                                   test=bool(req.get("test")),
-                                                                  model=(req.get("model") or None))})
+                                                                  model=(req.get("model") or None),
+                                                                  effort=(req.get("effort") or None))})
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
                 if u.path == "/api/assistant/stop":
@@ -715,6 +717,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row"><span class="opt">agent <select id="aname" onchange="showChosenUntested()"></select></span>
   <span class="opt" title="the AI model to use, from the ones the agent program offers (its list comes from assistants.toml, or from the program itself); 'other...' for any other name">model <select id="amodel" onchange="modelPicked()"><option value="">(its default)</option></select>
    <input id="amodelother" size="14" placeholder="model name" style="display:none"></span>
+  <span class="opt" id="aeffortbox" title="how hard the model thinks, if the agent program lets you choose (the levels its documentation names)">effort <select id="aeffort"><option value="">(its default)</option></select></span>
   <button id="batest" onclick="testAssistant()" title="runs the chosen agent once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button></div>
  <div id="auntested"></div>
  <div class="row"><label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label>
@@ -1250,6 +1253,9 @@ async function loadModels(name){if(!name||modelsFor===name)return;modelsFor=name
   s.innerHTML='<option value="">(its default)</option>'+m.models.map(x=>`<option>${esc(x)}</option>`).join('')
     +(m.choosable?'<option value="__other">other...</option>':'');
   s.disabled=!m.choosable;s.title=m.note||'';
+  const e=$('aeffort'),keepE=e.value;e.innerHTML='<option value="">(its default)</option>'+(m.efforts||[]).map(x=>`<option>${esc(x)}</option>`).join('');
+  e.disabled=!m.effort_choosable;$('aeffortbox').title=m.effort_note||'how hard the model thinks (the levels its documentation names)';
+  if((m.efforts||[]).includes(keepE))e.value=keepE;
   if(keep&&m.models.includes(keep))s.value=keep;else if(keep&&m.choosable){s.value='__other';$('amodelother').value=keep}
   modelPicked()}
 function modelPicked(){const other=$('amodel').value==='__other';$('amodelother').style.display=other?'':'none';if(other)$('amodelother').focus()}
@@ -1298,12 +1304,12 @@ async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">chec
     const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name;showChosenUntested()}
   catch(e){$('ahealth').innerHTML='<span class="pill bad">the check failed</span>'}finally{$('bacheck').disabled=false}}
 function useAgent(n){$('aname').value=n;showChosenUntested();$('areq').focus()}
-async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:modelChoice()||null})});
+async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:modelChoice()||null,effort:$('aeffort').value||null})});
   const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}
   const ctx=$('actx').checked,o=selObj;
   const sel=ctx&&o?{id:o.id,type:o.type,layer:o.layer,viadef:o.viadef,name:o.name,master:o.master,text:o.text,net:o.net,bbox_abs:o.bbox_abs}:null;
-  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx,model:modelChoice()||null})});
+  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx,model:modelChoice()||null,effort:$('aeffort').value||null})});
   const j=await r.json();if(j.error){say(j.error);return}
   say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function pollAssistant(){clearTimeout(aTimer);aTimer=null;

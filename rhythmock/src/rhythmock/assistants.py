@@ -98,6 +98,13 @@ def load(path: Path) -> list[dict]:
         if mcmd is not None and not (isinstance(mcmd, list) and mcmd and all(isinstance(c, str) for c in mcmd)):
             raise AssistantError(f'{path}: assistant "{name}": models_command must be a command as a list, '
                                  'e.g. ["opencode", "models"]')
+        levels = a.get("efforts")
+        if levels is not None and not (isinstance(levels, list) and all(isinstance(c, str) for c in levels)):
+            raise AssistantError(f'{path}: assistant "{name}": efforts must be a list of strings, e.g. ["low", "high"]')
+        in_model = a.get("effort_in_model")
+        if in_model is not None and not (isinstance(in_model, str) and "{effort}" in in_model):
+            raise AssistantError(f'{path}: assistant "{name}": effort_in_model must be a text with {{effort}} in it, '
+                                 'e.g. "#{effort}"')
         eargs = a.get("effort_args")
         if eargs is not None and not (isinstance(eargs, list) and all(isinstance(c, str) for c in eargs)):
             raise AssistantError(f'{path}: assistant "{name}": effort_args must be a list of strings, '
@@ -109,7 +116,8 @@ def load(path: Path) -> list[dict]:
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
                     "output": fmt, "verified": verified,
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs, "effort_args": eargs,
-                    "models": list(listed or []), "models_command": mcmd,
+                    "models": list(listed or []), "models_command": mcmd, "efforts": list(levels or []),
+                    "effort_in_model": in_model,
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
     return out
@@ -156,7 +164,7 @@ def models(a: dict, workdir: Path | None = None) -> dict:
             try:
                 r = subprocess.run(cmd, cwd=workdir, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                    timeout=CHECK_TIMEOUT_S, errors="replace")
-                found = [l.strip() for l in r.stdout.splitlines() if l.strip() and " " not in l.strip()]
+                found = _model_names(r.stdout)
                 if r.returncode or not found:
                     note = f"{' '.join(cmd)} gave no list (exit {r.returncode})"
             except (OSError, subprocess.TimeoutExpired) as e:
@@ -168,7 +176,44 @@ def models(a: dict, workdir: Path | None = None) -> dict:
     if not names and not notes:
         notes.append("no list of models is known for it: type a name (add models = [...] to its entry in "
                      "assistants.toml to list them here)")
-    return {"models": names, "choosable": True, "note": "; ".join(notes) or None}
+    return {"models": names, "choosable": True, "note": "; ".join(notes) or None, **efforts(a)}
+
+
+def efforts(a: dict) -> dict:
+    """The effort levels to offer for an agent program: {efforts, effort_choosable,
+    effort_note}. Programs differ: an option (effort_args), a suffix of the model name
+    (effort_in_model, OpenCode), or no per-run setting at all."""
+    ok = bool(a.get("effort_args") or a.get("effort_in_model"))
+    note = None if ok else f'"{a["name"]}" has no effort setting per run in assistants.toml (effort_args)'
+    if ok and a.get("effort_in_model"):
+        note = "the level is added to the model's name, so choose a model too; which levels a model has depends on it"
+    return {"efforts": list(a.get("efforts") or []) if ok else [], "effort_choosable": ok, "effort_note": note}
+
+
+def _model_names(text: str) -> list[str]:
+    """Model names from a program's listing: one per line, or JSON (a list, or objects with
+    id / slug / model / name), as some programs print their catalog."""
+    import json as _json
+    try:
+        data = _json.loads(text)
+    except ValueError:
+        return [l.strip() for l in text.splitlines() if l.strip() and " " not in l.strip()]
+    found: list[str] = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k in ("slug", "id", "model", "name"):
+                if isinstance(x.get(k), str) and " " not in x[k]:
+                    found.append(x[k])
+                    break
+            for v in x.values():
+                if isinstance(v, (list, dict)):
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v) if not isinstance(v, str) else found.append(v)
+    walk(data)
+    return list(dict.fromkeys(n for n in found if n))
 
 
 GUIDE = "rhythmock/docs/TESTING_AGENTS.md"
@@ -298,7 +343,7 @@ class Runner:
         self.n = 0
 
     def start(self, a: dict, request: str, design: str | None, selected: dict | None, mcp_url: str | None,
-              test: bool = False, model: str | None = None) -> dict:
+              test: bool = False, model: str | None = None, effort: str | None = None) -> dict:
         if test:
             request, design, selected, a = TEST_REQUEST, None, None, {**a, "context": True}
         if not request.strip():
@@ -334,7 +379,8 @@ class Runner:
                         "log_from": self._log_size(), "calls": [],
                         # the program's output read in its format: reasoning, actions, token use (agentlog.py)
                         "stream": AgentStream(a.get("output", "text"), a["name"]), "output": a.get("output", "text"),
-                        "trust": trust(a), "entry": a, "model": model, "prompt_sent": prompt, "folder": None}
+                        "trust": trust(a), "entry": a, "model": model, "effort": effort, "prompt_sent": prompt,
+                        "folder": None}
             run = self.run
             if not test and self.record_runs:             # a run folder in the workspace, like `agent prompt`
                 run["folder"] = self._new_run_folder(request)
@@ -450,7 +496,8 @@ class Runner:
                   + f"\n----- end: {end}, {minutes:.1f} min -----\n\n----- summary -----\n" + summary)
         (folder / "report.txt").write_text(report, encoding="utf-8")
         info = {"run": folder.name, "folder": str(folder), "workspace": ws.name, "workspace_path": str(ws),
-                "assistant": a["name"], "model": model, "source": "web page", "prompt": run["request"],
+                "assistant": a["name"], "model": model, "effort": run.get("effort"), "source": "web page",
+                "prompt": run["request"], "command": a["command"],
                 "minutes": round(minutes, 2), "interrupted": run["stopped"], "exit_code": run["exit_code"],
                 "success": run["exit_code"] == 0 and not run["stopped"],
                 "calls": {"n": len(calls), "failed": failed}, "tokens": tokens,

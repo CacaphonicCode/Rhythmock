@@ -128,14 +128,26 @@ def with_model(a: dict, model: str | None, apath: Path) -> dict:
     return {**a, "command": a["command"] + [c.replace("{model}", model) for c in a["model_args"]]}
 
 
+def with_model_and_effort(a: dict, model: str | None, effort: str | None, apath: Path) -> dict:
+    """The command with the chosen model and effort level, however the program takes them:
+    options (model_args, effort_args), or, for a program that takes the level as part of
+    the model's name (effort_in_model, e.g. OpenCode's provider/model#high), the model
+    with the level added."""
+    if effort and not a.get("effort_args") and a.get("effort_in_model"):
+        if not model:
+            raise RunError(f'"{a["name"]}" takes the effort level as part of the model\'s name: choose a model too')
+        return with_model(a, model + a["effort_in_model"].replace("{effort}", effort), apath)
+    return with_effort(with_model(a, model, apath), effort, apath)
+
+
 def with_effort(a: dict, effort: str | None, apath: Path) -> dict:
     """The command with an effort level, from the entry's effort_args. Agent programs name
     effort levels differently, or have none (docs/BATTERY.md)."""
     if not effort:
         return a
     if not a.get("effort_args"):
-        raise RunError(f'"{a["name"]}" has no effort_args in {apath}, so an effort level cannot be chosen; for '
-                       'Claude Code add: effort_args = ["--effort", "{effort}"]  (levels: low, medium, high, xhigh, max)')
+        raise RunError(f'"{a["name"]}" has no effort_args in {apath}, so an effort level cannot be chosen; '
+                       'rhythmock/docs/TESTING_AGENTS.md says how each program takes one, if it has one')
     return {**a, "command": a["command"] + [c.replace("{effort}", effort) for c in a["effort_args"]]}
 
 
@@ -421,8 +433,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     a = pick_assistant(A.load(apath), assistant or declared.get("assistant"), Path.home(), apath)
     if not assistant and declared and model is None:
         model = declared.get("model")
-    a = with_model(a, model, apath)
-    a = with_effort(a, effort, apath)
+    a = with_model_and_effort(a, model, effort, apath)
     untested = A.trust(a, A.program_version(a))          # warnings for an untested program (TESTING_AGENTS.md)
     missing = [f for f in files if not Path(f).expanduser().is_file()]
     if missing:
