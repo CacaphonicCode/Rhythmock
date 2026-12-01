@@ -16,6 +16,29 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.40.0 (2026-11-30): models and effort levels for the other agent programs
+
+The owner asked for a solution for other AI providers, from their
+documentation. What each program's documentation says, with sources, is in
+`docs/TESTING_AGENTS.md` ("Models and effort levels, per program").
+
+* assistants.toml entries may give `efforts` (the menu's levels) and
+  `effort_in_model` (OpenCode: `"#{effort}"` is added to the model's name).
+  `autorun.with_model_and_effort()` applies both for the page, `agent prompt`
+  and the battery. `assistants.efforts()`; `/api/assistant/models` carries the
+  levels too; the page has an effort menu beside the model menu (disabled for a
+  program without one). A web run's summary keeps its effort and command.
+* Entries (example and the owner's file): Claude Code efforts; Codex
+  `models_command = codex debug models` (one name per line or JSON, both
+  read), `-c model_reasoning_effort="..."`; Gemini aliases auto, pro, flash,
+  flash-lite, no effort (its docs say Gemini CLI was replaced by Antigravity
+  CLI on 2026-06-18; no entry for that yet); Copilot `auto`, `--effort`;
+  OpenCode `#level`.
+* Checked here: OpenCode with a free model: `#high` gives "Variant
+  unavailable for opencode/big-pickle: high", without a level it answers. Codex,
+  Gemini CLI and Copilot CLI are not installed: unconfirmed.
+* Tests: in `tests/test_assistants.py`.
+
 ## v0.39.0 (2026-11-30): the agent's model is chosen from a menu
 
 The owner asked for a dropdown in place of the model text box, for Claude and

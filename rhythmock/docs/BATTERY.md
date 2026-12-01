@@ -109,11 +109,12 @@ steps (0 skips it) and the seed.
   placement, power straps, routing) a run mostly measures whether the agent
   drives the flow sensibly; without them, whether it can do the layout work
   itself. The second is far harder; compare like with like.
-* **Effort levels** depend on the agent program. Claude Code has `--effort` (low,
-  medium, high, xhigh, max); it is set up in `assistants.toml` as `effort_args`.
-  The other programs in that file name effort differently or not at all, so they
-  have no `effort_args` yet: asking for an effort level with them stops with a
-  message. Add their flag there once it is known and tested.
+* **Effort levels** depend on the agent program, as its documentation says
+  (table in `docs/TESTING_AGENTS.md`): Claude Code and Copilot CLI have
+  `--effort`, Codex a setting given with `-c`, OpenCode a level added to the
+  model's name (`provider/model#high`; which levels exist depends on the model),
+  Gemini CLI none per run (asking for one stops with a message). Only Claude
+  Code's has been used in a real run here.
 * **Limits**: time (always), tokens and tool calls (optional). A token limit acts
   as finely as the program reports tokens (Claude Code: per message), so a run can
   pass it a little before it is stopped.

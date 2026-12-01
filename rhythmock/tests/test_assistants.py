@@ -207,7 +207,8 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
     S = Session(pdk, tmp_path / "ws")
     S.layout_add_shapes("d", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 2, 1]}])
     f = write(tmp_path / "assistants.toml", ("Echo", ECHO + ["{prompt}"],
-                                              'model_args = ["--model", "{model}"]\nmodels = ["m1", "m2"]'))
+                                              'model_args = ["--model", "{model}"]\nmodels = ["m1", "m2"]\n'
+                                              'effort_args = ["--effort", "{effort}"]\nefforts = ["low", "high"]'))
     with_one = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=f)
     without = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=tmp_path / "none.toml")
     try:
@@ -245,13 +246,15 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
             assert page.evaluate("modelChoice()") == "m9"
             page.select_option("#amodel", "m1")                       # the model reaches the program's command
             assert not page.is_visible("#amodelother") and page.evaluate("modelChoice()") == "m1"
+            assert page.eval_on_selector_all("#aeffort option", "os=>os.map(o=>o.textContent)") == ["(its default)", "low", "high"]
+            page.select_option("#aeffort", "high")                   # ... and so does the effort level
             assert "(untested)" in page.inner_text("#aname")                    # an entry without "verified"
             assert 'has not been tested with rhythmock' in page.inner_text("#auntested")
             page.fill("#areq", "Please check the metal1 rectangle.")
             page.keyboard.press("Control+Enter")
             page.wait_for_function("document.getElementById('astat').innerText.includes('finished')")
             assert "got: Please check the metal1 rectangle." in page.inner_text("#aout")
-            assert "argc 4" in page.inner_text("#aout")                          # ... --model m1
+            assert "argc 6" in page.inner_text("#aout")                          # ... --model m1 --effort high
             assert "made no rhythmock calls" in page.inner_text("#awarn")           # the stand-in never calls rhythmock
             assert "unknown (not known: the program's output is plain text" in page.inner_text("#atokens")
             assert "has not been tested" in page.inner_text("#arununtested")      # beside the run, too
@@ -324,7 +327,8 @@ def test_the_models_an_agent_program_offers(tmp_path):
               ("Nothing", ECHO + ["{prompt}"], 'model_args = ["-m", "{model}"]'),
               ("No choice", ECHO + ["{prompt}"], ""))
     fixed, asks, nothing, none = A.load(f)
-    assert A.models(fixed) == {"models": ["opus", "sonnet"], "choosable": True, "note": None}
+    assert {k: A.models(fixed)[k] for k in ("models", "choosable", "note")} == \
+        {"models": ["opus", "sonnet"], "choosable": True, "note": None}
     assert A.models(asks)["models"] == ["mine", "provider/a", "provider/b"]          # lines with spaces are left out
     assert A.models(nothing)["models"] == [] and "type a name" in A.models(nothing)["note"]
     assert A.models(none)["choosable"] is False and "no model_args" in A.models(none)["note"]
@@ -355,3 +359,35 @@ def test_the_page_and_the_command_line_list_the_same_models(pdk, tmp_path, capsy
     printed = []
     assert autorun.list_models("claude", str(f), out=printed.append) == 0
     assert page["models"] == ["opus", "sonnet"] and printed[0] == "Claude Code: opus, sonnet"
+
+
+def test_model_and_effort_reach_the_command_however_the_program_takes_them(tmp_path):
+    from rhythmock import autorun
+    f = write(tmp_path / "assistants.toml",
+              ("Option", ["prog", "{prompt}"], 'model_args = ["--model", "{model}"]\neffort_args = ["--effort", "{effort}"]\n'
+                                              'efforts = ["low", "high"]'),
+              ("InName", ["oc", "run", "{prompt}"], 'model_args = ["--model", "{model}"]\neffort_in_model = "#{effort}"\n'
+                                                    'efforts = ["low", "high"]'),
+              ("Config", ["cx", "exec", "{prompt}"], 'model_args = ["-m", "{model}"]\n'
+                                                     "effort_args = [\"-c\", 'model_reasoning_effort=\"{effort}\"']"),
+              ("None", ["g", "-p", "{prompt}"], 'model_args = ["-m", "{model}"]'))
+    opt, in_name, config, none = A.load(f)
+    assert autorun.with_model_and_effort(opt, "opus", "high", f)["command"][-4:] == ["--model", "opus", "--effort", "high"]
+    assert autorun.with_model_and_effort(in_name, "anthropic/x", "high", f)["command"][-2:] == ["--model", "anthropic/x#high"]
+    assert autorun.with_model_and_effort(config, None, "xhigh", f)["command"][-2:] == ["-c", 'model_reasoning_effort="xhigh"']
+    assert autorun.with_model_and_effort(none, "flash", None, f)["command"][-2:] == ["-m", "flash"]
+    with pytest.raises(autorun.RunError, match="choose a model too"):
+        autorun.with_model_and_effort(in_name, None, "high", f)
+    with pytest.raises(autorun.RunError, match="has no effort_args"):
+        autorun.with_model_and_effort(none, "flash", "high", f)
+    assert A.efforts(opt) == {"efforts": ["low", "high"], "effort_choosable": True, "effort_note": None}
+    assert "added to the model's name" in A.efforts(in_name)["effort_note"]
+    assert A.efforts(none)["effort_choosable"] is False and A.models(none)["efforts"] == []
+
+
+def test_a_model_catalog_in_json_is_read_too(tmp_path):
+    assert A._model_names('[{"slug": "gpt-a", "display_name": "GPT A"}, {"slug": "gpt-b"}]') == ["gpt-a", "gpt-b"]
+    assert A._model_names('{"models": [{"id": "m1"}, {"id": "m2", "name": "Model 2"}]}') == ["m1", "m2"]
+    assert A._model_names("p/a\np/b\nnot a name\n") == ["p/a", "p/b"]
+    with pytest.raises(A.AssistantError, match="effort_in_model must be"):
+        A.load(write(tmp_path / "a.toml", ("X", ECHO, 'effort_in_model = "#high"')))

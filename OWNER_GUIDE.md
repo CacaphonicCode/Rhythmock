@@ -338,7 +338,8 @@ whole design again.
 program rhythmock knows, whether it is installed and ready here, and whether it
 has been tested with rhythmock; press **Use** next to one, type the task
 (optionally pick a model in the **model** menu: the models that program
-offers, or "other..." to type a name) and press **Run**. Its reasoning and steps
+offers, or "other..." to type a name; and an **effort** level, how hard it
+thinks, where the program has one) and press **Run**. Its reasoning and steps
 appear below, and any change it makes shows up in the picture (Undo
 takes it back). Which AI programs appear there is up to you: copy
 `USER-DATA/agents/assistants.example.toml` to `assistants.toml` in the same folder. It

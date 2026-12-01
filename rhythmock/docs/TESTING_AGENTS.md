@@ -128,3 +128,30 @@ others were not installed there.
   `--thinking-display summarized` is given (then summaries, as on its
   screen). The final `result` record holds the token totals; the
   per-message numbers in the stream are partial.
+
+## Models and effort levels, per program
+
+How each program is given a model and an effort level, and where the page's
+menus get their lists (`assistants.toml`: `model_args`, `models`,
+`models_command`, `effort_args`, `effort_in_model`, `efforts`). Read in the
+programs' own documentation on 2026-11-30; "checked" means tried here.
+
+| program | model | list of models | effort level |
+|---|---|---|---|
+| Claude Code | `--model`; fable, opus, sonnet, haiku (each checked with a one-word run) | no command; the four names are listed | `--effort` low, medium, high, xhigh, max (its `--help`; used in the battery pilot) |
+| Codex | `-m` | `codex debug models`, "the raw model catalog Codex sees"; its format is not documented, so one name per line and JSON are both read (not installed here) | no option; `-c model_reasoning_effort="LEVEL"` (`-c` is documented for `codex exec`, the key in its config reference). Levels "such as low, medium, high, xhigh, max, or ultra"; "available levels depend on the model" |
+| Gemini CLI | `-m`; aliases auto, pro, flash, flash-lite (or a full name) | no command (only the interactive `/model` dialog) | none per run: thinking is set only in `settings.json` (`thinkingConfig`). Its docs say it was replaced by Antigravity CLI on 2026-06-18 |
+| Copilot CLI | `--model`; `auto` lets Copilot choose | no command (the interactive `/model` shows the names your plan has) | `--effort` (or `--reasoning-effort`) low, medium, high, xhigh, max |
+| OpenCode | `-m provider/model` | `opencode models` (checked) | part of the model's name: `provider/model#LEVEL` (checked: a model without that level answers "Variant unavailable for ...: high"). Which levels exist depends on the model |
+
+Sources: [Codex configuration reference](https://developers.openai.com/codex/config-reference),
+[Codex CLI reference](https://developers.openai.com/codex/cli/reference),
+[Gemini CLI model selection](https://geminicli.com/docs/cli/model),
+[Gemini CLI reference](https://geminicli.com/docs/cli/cli-reference),
+[Gemini CLI generation settings](https://geminicli.com/docs/cli/generation-settings/),
+[Copilot CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference),
+[Copilot CLI programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference),
+[OpenCode models](https://opencode.ai/docs/models), [OpenCode CLI](https://opencode.ai/docs/cli).
+Codex, Gemini CLI and Copilot CLI are not installed here: their lines follow
+their documentation and are unconfirmed until a real run (Test in the page,
+or `rhythmock agent verify`).
