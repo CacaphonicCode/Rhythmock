@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.38.0, 421
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.39.0, 423
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -219,7 +219,8 @@ settings and `CLAUDE.md`, so each run is a clean slate. Nothing asks for
 permission during the run: the assistants' entries allow the rhythmock tools,
 and rhythmock's own approval is off unless you switched it on. Ctrl+C stops
 the agent and still writes the summary. `-m` picks the model (the entry's
-`model_args` say how); `--timeout` (default 3600 s), `--keep-open` (keep the
+`model_args` say how; `rhythmock agent models` lists the ones each program
+offers, the same list as the page's model menu); `--timeout` (default 3600 s), `--keep-open` (keep the
 web UI after the summary), `rhythmock agent --help` for the rest. The exit
 code is 0 only when every design is done and no stage failed.
 
