@@ -6,12 +6,12 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-11-30, v0.38.0)
+## Status: nothing is half-finished (2026-11-30, v0.39.0)
 
-The Verilog battery, `verify_against_verilog` and `pixi run battery` are done
-(`HANDOFF.md`, v0.38.0; `docs/BATTERY.md`). Parasitics work (B12) on hold; for
-now, no deep or highly technical changes (the owner, 2026-11-30). Write the
-next goal and plan here (template below) and commit before starting.
+The agent's model is chosen from a menu (`HANDOFF.md`, v0.39.0). Parasitics
+work (B12) on hold; for now, no deep or highly technical changes (the owner,
+2026-11-30). Write the next goal and plan here (template below) and commit
+before starting.
 
 ## Template
 

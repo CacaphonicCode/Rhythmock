@@ -198,6 +198,14 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                                                       for a in found]})
                 if u.path == "/api/assistant/run":
                     return self._json(runner.status(int(q.get("since", 0))))
+                if u.path == "/api/assistant/models":
+                    try:
+                        found = {a["name"]: a for a in _assist.load(apath)}
+                    except _assist.AssistantError as e:
+                        return self._json({"error": str(e)}, 400)
+                    if q.get("name") not in found:
+                        return self._json({"error": f"no assistant called {q.get('name')!r}"}, 404)
+                    return self._json(_assist.models(found[q["name"]], Path.home()))
                 if u.path == "/api/assistants/check":
                     try:
                         found = _assist.load(apath)
@@ -705,7 +713,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <span class="muted">The list comes from <code id="aconf">assistants.toml</code>; add or remove agent programs there.</span></div>
  <h3>The task</h3>
  <div class="row"><span class="opt">agent <select id="aname" onchange="showChosenUntested()"></select></span>
-  <span class="opt" title="the AI model to use, if the agent program lets you choose (e.g. opus, sonnet, haiku for Claude Code); empty = its default">model <input id="amodel" size="10" placeholder="(its default)"></span>
+  <span class="opt" title="the AI model to use, from the ones the agent program offers (its list comes from assistants.toml, or from the program itself); 'other...' for any other name">model <select id="amodel" onchange="modelPicked()"><option value="">(its default)</option></select>
+   <input id="amodelother" size="14" placeholder="model name" style="display:none"></span>
   <button id="batest" onclick="testAssistant()" title="runs the chosen agent once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button></div>
  <div id="auntested"></div>
  <div class="row"><label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label>
@@ -1231,7 +1240,20 @@ let aUntested={};
 function aLabel(a){const h=aHealth&&aHealth[a.name];
   return esc(a.name)+((aUntested[a.name]||[]).length?' (untested)':'')+(h?(!h.installed?' (not installed)':h.connected===false?' (not connected)':!h.ready?' (problem)':''):a.found?'':' (not installed)')}
 function untestedCards(ws){return (ws||[]).map(x=>`<div class="card untested"><span class="pill ${x.startsWith('WARNING')?'bad':'warn'}">${x.startsWith('WARNING')?'untested':'note'}</span> ${esc(x)}</div>`).join('')}
-function showChosenUntested(){const n=$('aname').value;$('auntested').innerHTML=untestedCards(aUntested[n])}
+function showChosenUntested(){const n=$('aname').value;$('auntested').innerHTML=untestedCards(aUntested[n]);loadModels(n)}
+// The model menu: the models the chosen agent program offers (GET /api/assistant/models, the same
+// list as `rhythmock agent models`), its default, and "other..." for a name typed in.
+let modelsFor=null;
+async function loadModels(name){if(!name||modelsFor===name)return;modelsFor=name;const s=$('amodel'),keep=modelChoice();
+  let m={models:[],choosable:true,note:null};try{m=await get('/api/assistant/models?name='+encodeURIComponent(name))}catch(e){}
+  if(modelsFor!==name)return;                     // another agent was chosen meanwhile
+  s.innerHTML='<option value="">(its default)</option>'+m.models.map(x=>`<option>${esc(x)}</option>`).join('')
+    +(m.choosable?'<option value="__other">other...</option>':'');
+  s.disabled=!m.choosable;s.title=m.note||'';
+  if(keep&&m.models.includes(keep))s.value=keep;else if(keep&&m.choosable){s.value='__other';$('amodelother').value=keep}
+  modelPicked()}
+function modelPicked(){const other=$('amodel').value==='__other';$('amodelother').style.display=other?'':'none';if(other)$('amodelother').focus()}
+function modelChoice(){const v=$('amodel').value;return (v==='__other'?$('amodelother').value:v).trim()}
 let aList=[];
 function otherWays(j){const url=j.mcp_url||'http://127.0.0.1:8765/mcp',ws=j.workspace_name||'NAME';
   const ready=aList.filter(a=>aHealth&&aHealth[a.name]&&aHealth[a.name].ready).map(a=>a.name);const ex=ready[0]||(aList[0]||{}).name||'claude';
@@ -1276,12 +1298,12 @@ async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">chec
     const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name;showChosenUntested()}
   catch(e){$('ahealth').innerHTML='<span class="pill bad">the check failed</span>'}finally{$('bacheck').disabled=false}}
 function useAgent(n){$('aname').value=n;showChosenUntested();$('areq').focus()}
-async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:$('amodel').value.trim()||null})});
+async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:modelChoice()||null})});
   const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}
   const ctx=$('actx').checked,o=selObj;
   const sel=ctx&&o?{id:o.id,type:o.type,layer:o.layer,viadef:o.viadef,name:o.name,master:o.master,text:o.text,net:o.net,bbox_abs:o.bbox_abs}:null;
-  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx,model:$('amodel').value.trim()||null})});
+  const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,request:req,design:ctx?D:null,selected:sel,context:ctx,model:modelChoice()||null})});
   const j=await r.json();if(j.error){say(j.error);return}
   say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function pollAssistant(){clearTimeout(aTimer);aTimer=null;

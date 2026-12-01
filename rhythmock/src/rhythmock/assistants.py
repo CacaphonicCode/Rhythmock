@@ -91,6 +91,13 @@ def load(path: Path) -> list[dict]:
         if margs is not None and not (isinstance(margs, list) and all(isinstance(c, str) for c in margs)):
             raise AssistantError(f'{path}: assistant "{name}": model_args must be a list of strings, '
                                  'e.g. ["--model", "{model}"]')
+        listed = a.get("models")
+        if listed is not None and not (isinstance(listed, list) and all(isinstance(c, str) for c in listed)):
+            raise AssistantError(f'{path}: assistant "{name}": models must be a list of strings, e.g. ["opus", "sonnet"]')
+        mcmd = a.get("models_command")
+        if mcmd is not None and not (isinstance(mcmd, list) and mcmd and all(isinstance(c, str) for c in mcmd)):
+            raise AssistantError(f'{path}: assistant "{name}": models_command must be a command as a list, '
+                                 'e.g. ["opencode", "models"]')
         eargs = a.get("effort_args")
         if eargs is not None and not (isinstance(eargs, list) and all(isinstance(c, str) for c in eargs)):
             raise AssistantError(f'{path}: assistant "{name}": effort_args must be a list of strings, '
@@ -102,6 +109,7 @@ def load(path: Path) -> list[dict]:
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
                     "output": fmt, "verified": verified,
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs, "effort_args": eargs,
+                    "models": list(listed or []), "models_command": mcmd,
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
     return out
@@ -122,6 +130,45 @@ def _run_quietly(argv: list[str], cwd) -> tuple[int | None, str]:
         return None, f"no answer within {CHECK_TIMEOUT_S} s"
     except OSError as e:
         return None, str(e)
+
+
+_MODELS_CACHE: dict = {}
+MODELS_CACHE_S = 600
+
+
+def models(a: dict, workdir: Path | None = None) -> dict:
+    """The models an agent program offers, for choosing one: {models, choosable, note}.
+    The entry's own list (`models`) first, then what its `models_command` prints, one per
+    line (asked at most every 10 minutes). `choosable` is false when the entry has no
+    model_args, so no model can be passed to it at all."""
+    if not a.get("model_args"):
+        return {"models": [], "choosable": False,
+                "note": f'"{a["name"]}" has no model_args in assistants.toml, so its own default model is used'}
+    names, notes = list(a.get("models") or []), []
+    cmd = a.get("models_command")
+    if cmd:
+        key = (a["name"], tuple(cmd))
+        hit = _MODELS_CACHE.get(key)
+        if hit and time.time() - hit[0] < MODELS_CACHE_S:
+            found, note = hit[1], hit[2]
+        else:
+            found, note = [], None
+            try:
+                r = subprocess.run(cmd, cwd=workdir, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                   timeout=CHECK_TIMEOUT_S, errors="replace")
+                found = [l.strip() for l in r.stdout.splitlines() if l.strip() and " " not in l.strip()]
+                if r.returncode or not found:
+                    note = f"{' '.join(cmd)} gave no list (exit {r.returncode})"
+            except (OSError, subprocess.TimeoutExpired) as e:
+                note = f"{' '.join(cmd)} could not be run: {type(e).__name__}"
+            _MODELS_CACHE[key] = (time.time(), found, note)
+        names += [n for n in found if n not in names]
+        if note:
+            notes.append(note)
+    if not names and not notes:
+        notes.append("no list of models is known for it: type a name (add models = [...] to its entry in "
+                     "assistants.toml to list them here)")
+    return {"models": names, "choosable": True, "note": "; ".join(notes) or None}
 
 
 GUIDE = "rhythmock/docs/TESTING_AGENTS.md"

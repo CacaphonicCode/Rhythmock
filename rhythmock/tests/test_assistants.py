@@ -206,7 +206,8 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
     monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")             # about the page, not the deck
     S = Session(pdk, tmp_path / "ws")
     S.layout_add_shapes("d", [{"type": "rect", "layer": "metal1", "bbox": [0, 0, 2, 1]}])
-    f = write(tmp_path / "assistants.toml", ("Echo", ECHO + ["{prompt}"], 'model_args = ["--model", "{model}"]'))
+    f = write(tmp_path / "assistants.toml", ("Echo", ECHO + ["{prompt}"],
+                                              'model_args = ["--model", "{model}"]\nmodels = ["m1", "m2"]'))
     with_one = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=f)
     without = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=tmp_path / "none.toml")
     try:
@@ -234,7 +235,16 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
             other = page.inner_text("#aother")
             assert 'agent prompt "your task" -a "Echo"' in other and "report --all" in other and "/mcp" in other
             page.click("#ahealth .hrow[data-agent=Echo] button:has-text('Use')")
-            page.fill("#amodel", "m1")                                # the model reaches the program's command
+            # the model menu: its default, the entry's models, other... with a box for any name
+            page.wait_for_function("document.getElementById('amodel').options.length == 4")
+            menu = page.eval_on_selector_all("#amodel option", "os=>os.map(o=>o.textContent)")
+            assert menu == ["(its default)", "m1", "m2", "other..."] and not page.is_visible("#amodelother")
+            page.select_option("#amodel", "__other")
+            assert page.is_visible("#amodelother")
+            page.fill("#amodelother", "m9")
+            assert page.evaluate("modelChoice()") == "m9"
+            page.select_option("#amodel", "m1")                       # the model reaches the program's command
+            assert not page.is_visible("#amodelother") and page.evaluate("modelChoice()") == "m1"
             assert "(untested)" in page.inner_text("#aname")                    # an entry without "verified"
             assert 'has not been tested with rhythmock' in page.inner_text("#auntested")
             page.fill("#areq", "Please check the metal1 rectangle.")
@@ -301,3 +311,47 @@ def test_a_task_from_the_page_leaves_a_run_folder(tmp_path):
     r.start(a, "anything", None, None, None, test=True)        # the Test button
     wait(r)
     assert len(W.Workspace(ws).runs()) == 1
+
+
+# ---------------------------------------------------------------- the model menu
+def test_the_models_an_agent_program_offers(tmp_path):
+    lister = tmp_path / "lister.py"
+    lister.write_text("print('provider/a')\nprint('provider/b')\nprint('not a model name')\n")
+    f = write(tmp_path / "assistants.toml",
+              ("Fixed", ECHO + ["{prompt}"], 'model_args = ["--model", "{model}"]\nmodels = ["opus", "sonnet"]'),
+              ("Asks", ECHO + ["{prompt}"], 'model_args = ["-m", "{model}"]\nmodels = ["mine"]\n'
+                                            f'models_command = {toml_list([sys.executable, str(lister)])}'),
+              ("Nothing", ECHO + ["{prompt}"], 'model_args = ["-m", "{model}"]'),
+              ("No choice", ECHO + ["{prompt}"], ""))
+    fixed, asks, nothing, none = A.load(f)
+    assert A.models(fixed) == {"models": ["opus", "sonnet"], "choosable": True, "note": None}
+    assert A.models(asks)["models"] == ["mine", "provider/a", "provider/b"]          # lines with spaces are left out
+    assert A.models(nothing)["models"] == [] and "type a name" in A.models(nothing)["note"]
+    assert A.models(none)["choosable"] is False and "no model_args" in A.models(none)["note"]
+    broken = write(tmp_path / "bad.toml", ("Bad", ECHO, 'models = "opus"'))
+    with pytest.raises(A.AssistantError, match="models must be a list"):
+        A.load(broken)
+
+
+def test_the_page_and_the_command_line_list_the_same_models(pdk, tmp_path, capsys):
+    import json as _json
+    import urllib.request
+    from rhythmock import autorun
+    from rhythmock.ui import serve
+    f = write(tmp_path / "assistants.toml",
+              ("Claude Code", ECHO + ["{prompt}"], 'model_args = ["--model", "{model}"]\nmodels = ["opus", "sonnet"]'))
+    httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=f)
+    try:
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        with urllib.request.urlopen(base + "/api/assistant/models?name=Claude%20Code") as r:
+            page = _json.loads(r.read())
+        try:
+            urllib.request.urlopen(base + "/api/assistant/models?name=Nobody")
+            raise AssertionError("an unknown agent was accepted")
+        except urllib.error.HTTPError as e:
+            assert e.code == 404
+    finally:
+        httpd.shutdown()
+    printed = []
+    assert autorun.list_models("claude", str(f), out=printed.append) == 0
+    assert page["models"] == ["opus", "sonnet"] and printed[0] == "Claude Code: opus, sonnet"

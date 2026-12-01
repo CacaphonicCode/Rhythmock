@@ -16,6 +16,25 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.39.0 (2026-11-30): the agent's model is chosen from a menu
+
+The owner asked for a dropdown in place of the model text box, for Claude and
+other programs where possible.
+
+* assistants.toml entries may list `models = [...]` and/or name a
+  `models_command` that prints them one per line (OpenCode: `opencode models`;
+  asked at most every 10 minutes). `assistants.models(entry)`; the page asks
+  `/api/assistant/models?name=`; `rhythmock agent models [-a NAME]` prints the
+  same.
+* The page's model box is a menu: (its default), the listed models, "other..."
+  with a box for any name. Disabled for an entry without model_args.
+* Claude Code: fable, opus, sonnet, haiku, each checked with a one-word run on
+  2026-11-30 (opus, sonnet, haiku answered; fable is a valid name but the
+  account's Fable limit was reached then). Codex, Gemini and Copilot are not
+  installed here: no list; "other..." still works. The owner's own
+  assistants.toml got the same `models` and `models_command` lines.
+* Tests: in `tests/test_assistants.py`.
+
 ## v0.38.0 (2026-11-30): the Verilog battery, a layout-vs-Verilog proof, and a runner for agents
 
 The owner asked for (A) Verilog modules from trivial to a decent ALU, with
