@@ -35,7 +35,10 @@ UI_ENDPOINTS = {
     "/api/assistant/run": None,
     "/api/assistant/ask": None,
     "/api/assistant/stop": None,
-    "/api/assistant/models": None,    # the models an agent program offers (= `rhythmock agent models`)
+    "/api/assistant/models": None,
+    "/api/assistants/list": None,     # the owner's agent list: read / save (= editing the file)
+    "/api/assistants/add": None,      # = `rhythmock assistants add`
+    "/api/assistants/reset": None,    # = `rhythmock assistants reset`    # the models an agent program offers (= `rhythmock agent models`)
     "/api/assistants/check": None,    # health check of those programs (also `rhythmock assistants`)
     # Approving or refusing an agent's change: only the owner, at the page, may answer. An MCP
     # tool for it would let an agent approve its own request, so there deliberately is none.

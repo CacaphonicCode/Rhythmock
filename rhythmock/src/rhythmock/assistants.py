@@ -580,3 +580,91 @@ class Runner:
                                   "its program does not let it use the rhythmock tools without asking (see the "
                                   "comments in assistants.toml)"))}
         return out
+
+
+# ------------------------------------------------- setting up agents (page, command line)
+# The list in use is the owner's own (USER-DATA/agents/assistants.toml) when it exists,
+# else the default list that comes with rhythmock (assistants.default.toml). Adding or
+# editing an agent writes the owner's own list, starting from the default one.
+
+def entry_toml(fields: dict) -> str:
+    """An [[assistant]] entry from plain fields: name, command (as typed, e.g.
+    `myagent -p {prompt} --json`), output (a format of agentlog.FORMATS), model_option
+    (e.g. --model), models (comma-separated), effort_option (e.g. --effort), efforts,
+    check (a command), setup (how to connect it), install (where to get it)."""
+    import shlex
+    from .agentlog import FORMATS
+    q = lambda s: json.dumps(str(s), ensure_ascii=False)           # a JSON string is a TOML string
+    ql = lambda xs: "[" + ", ".join(q(x) for x in xs) + "]"
+    split_list = lambda s: [x.strip() for x in str(s or "").split(",") if x.strip()]
+    name = str(fields.get("name") or "").strip()
+    if not name:
+        raise AssistantError("give the agent a name")
+    try:
+        command = shlex.split(str(fields.get("command") or ""))
+    except ValueError as e:
+        raise AssistantError(f"the command could not be read: {e}") from None
+    if not command:
+        raise AssistantError("give the command that starts the agent program, e.g. myagent -p {prompt}")
+    output = str(fields.get("output") or "text")
+    if output not in FORMATS:
+        raise AssistantError(f"output must be one of {', '.join(FORMATS)}")
+    lines = ["[[assistant]]", f"name = {q(name)}", f"command = {ql(command)}", f"output = {q(output)}"]
+    if str(fields.get("model_option") or "").strip():
+        lines.append(f"model_args = {ql([fields['model_option'].strip(), '{model}'])}")
+    if split_list(fields.get("models")):
+        lines.append(f"models = {ql(split_list(fields['models']))}")
+    if str(fields.get("effort_option") or "").strip():
+        lines.append(f"effort_args = {ql([fields['effort_option'].strip(), '{effort}'])}")
+    if split_list(fields.get("efforts")):
+        lines.append(f"efforts = {ql(split_list(fields['efforts']))}")
+    if str(fields.get("check") or "").strip():
+        lines.append(f"check = {ql(shlex.split(fields['check']))}")
+    for key in ("setup", "install"):
+        if str(fields.get(key) or "").strip():
+            lines.append(f"{key} = {q(fields[key].strip())}")
+    return "\n".join(lines) + "\n"
+
+
+def list_text(own: Path, default: Path) -> str:
+    return (own if own.exists() else default).read_text(encoding="utf-8")
+
+
+def save_list(text: str, own: Path) -> list[dict]:
+    """Check a whole list and, if it is valid, make it the owner's own (the one before is
+    kept as assistants.toml.bak). Raises AssistantError with the reason otherwise."""
+    import tempfile
+    own.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".toml", dir=own.parent, delete=False, encoding="utf-8") as f:
+        f.write(text)
+        trial = Path(f.name)
+    try:
+        found = load(trial)
+    except AssistantError as e:
+        raise AssistantError(str(e).replace(str(trial), "the list")) from None
+    except Exception as e:                       # not TOML at all
+        raise AssistantError(f"the list could not be read: {e}") from None
+    finally:
+        trial.unlink(missing_ok=True)
+    if own.exists():
+        own.replace(own.with_name(own.name + ".bak"))
+    own.write_text(text, encoding="utf-8")
+    return found
+
+
+def add_entry(fields: dict, own: Path, default: Path) -> dict:
+    """Add an agent to the owner's own list (made from the default one if needed)."""
+    entry = entry_toml(fields)
+    text = list_text(own, default).rstrip() + "\n\n" + entry
+    found = save_list(text, own)
+    return next(a for a in found if a["name"] == str(fields["name"]).strip())
+
+
+def reset_list(own: Path) -> Path | None:
+    """Go back to the default list: the owner's own is kept as assistants.toml.bak (it
+    can be renamed back). Returns where it was kept, or None if there was none."""
+    if not own.exists():
+        return None
+    kept = own.with_name(own.name + ".bak")
+    own.replace(kept)
+    return kept

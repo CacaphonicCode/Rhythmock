@@ -96,7 +96,10 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     from . import workspaces as _ws
     tools = tool_table(S)
     from .userdata import assistants_file
-    apath = Path(assistants_path) if assistants_path else assistants_file()
+    # the list in use, looked up on every request: saving the owner's own list takes effect at once
+    apath = lambda: Path(assistants_path) if assistants_path else assistants_file()
+    from .userdata import assistants_default, assistants_own
+    own_list = lambda: Path(assistants_path) if assistants_path else assistants_own()   # what saving writes
     # agents start in the workspace's runs/web/, or in a temporary folder when the
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
     runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws, record_runs=True)
@@ -182,10 +185,12 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
             try:
                 if u.path == "/api/assistants":
                     try:
-                        found, err = _assist.load(apath), None
+                        found, err = _assist.load(apath()), None
                     except _assist.AssistantError as e:
                         found, err = [], str(e)
-                    return self._json({"config": str(apath), "exists": apath.exists(), "error": err,
+                    return self._json({"config": str(apath()), "exists": apath().exists(), "error": err,
+                                       "own": apath() == own_list() and own_list().exists(),
+                                       "default_list": str(assistants_default()),
                                        "mcp_url": mcp_url(), "running": runner.status()["run"],
                                        "workspace_name": Path(S.ws).name,
                                        "assistants": [{"name": a["name"], "program": a["command"][0],
@@ -198,9 +203,14 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                                                       for a in found]})
                 if u.path == "/api/assistant/run":
                     return self._json(runner.status(int(q.get("since", 0))))
+                if u.path == "/api/assistants/list":       # the whole list, to edit it on the page
+                    from .agentlog import FORMATS
+                    return self._json({"path": str(apath()), "own": own_list().exists(), "save_to": str(own_list()),
+                                       "text": _assist.list_text(own_list(), assistants_default()),
+                                       "formats": list(FORMATS)})
                 if u.path == "/api/assistant/models":
                     try:
-                        found = {a["name"]: a for a in _assist.load(apath)}
+                        found = {a["name"]: a for a in _assist.load(apath())}
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
                     if q.get("name") not in found:
@@ -208,7 +218,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     return self._json(_assist.models(found[q["name"]], Path.home()))
                 if u.path == "/api/assistants/check":
                     try:
-                        found = _assist.load(apath)
+                        found = _assist.load(apath())
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
                     return self._json({"results": _assist.health_all(found, mcp_url(), Path.cwd())})
@@ -288,15 +298,15 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                 if u.path == "/api/assistant/ask":
                     # the command comes from assistants.toml only; the page sends the request text
                     try:
-                        found = {a["name"]: a for a in _assist.load(apath)}
+                        found = {a["name"]: a for a in _assist.load(apath())}
                         if req.get("name") not in found:
-                            raise _assist.AssistantError(f"no assistant called {req.get('name')!r} in {apath}")
+                            raise _assist.AssistantError(f"no assistant called {req.get('name')!r} in {apath()}")
                         a = found[req["name"]]
                         if req.get("model") or req.get("effort"):
                             from .autorun import RunError, with_model_and_effort
                             try:
                                 a = with_model_and_effort(a, str(req.get("model") or "").strip() or None,
-                                                          str(req.get("effort") or "").strip() or None, apath)
+                                                          str(req.get("effort") or "").strip() or None, apath())
                             except RunError as e:
                                 raise _assist.AssistantError(str(e)) from None
                         if req.get("context") is False:
@@ -308,6 +318,19 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                                                                   effort=(req.get("effort") or None))})
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
+                # the owner's agent list (= rhythmock assistants add | reset, or editing the file)
+                try:
+                    if u.path == "/api/assistants/list":
+                        found = _assist.save_list(str(req.get("text", "")), own_list())
+                        return self._json({"result": {"saved": str(own_list()), "agents": [a["name"] for a in found]}})
+                    if u.path == "/api/assistants/add":
+                        a = _assist.add_entry(req.get("fields") or {}, own_list(), assistants_default())
+                        return self._json({"result": {"saved": str(own_list()), "added": a["name"]}})
+                    if u.path == "/api/assistants/reset":
+                        kept = _assist.reset_list(own_list())
+                        return self._json({"result": {"kept_as": str(kept) if kept else None, "now": str(apath())}})
+                except _assist.AssistantError as e:
+                    return self._json({"error": str(e)}, 400)
                 if u.path == "/api/assistant/stop":
                     return self._json({"result": runner.stop()})
                 if u.path.startswith(("/api/workspaces/", "/api/kits/", "/api/workspace/")):
@@ -712,7 +735,30 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <h3>Available agents</h3>
  <div id="ahealth"></div>
  <div class="row"><button id="bacheck" onclick="checkAssistants()" title="is each program installed, does it start, is it connected to rhythmock? (free, a few seconds)">Check again</button>
-  <span class="muted">The list comes from <code id="aconf">assistants.toml</code>; add or remove agent programs there.</span></div>
+  <button id="baadd" onclick="addAgentOpen()" title="set up another agent program: its name, the command that starts it and a few details">Add an agent...</button>
+  <button id="baedit" onclick="editAgentsOpen()" title="change, remove or add agents in the list itself">Edit the list...</button>
+  <button id="bareset" onclick="resetAgents()" style="display:none" title="use the list that comes with rhythmock again (yours is kept as assistants.toml.bak)">Back to the default list</button></div>
+ <div class="muted" id="alistnote">The list in use: <code id="aconf">assistants.toml</code></div>
+ <div id="aaddbox" class="card" style="display:none">
+  <b>Add an agent</b> <span class="muted">(written to your own list; the default list stays as it is)</span>
+  <div class="row"><span class="opt" title="shown in the list of agents">name <input id="adname" size="16" placeholder="My agent"></span>
+   <span class="opt" title="what its program writes: lets rhythmock show its steps, reasoning and token use. Plain text if unsure.">output <select id="adoutput"></select></span></div>
+  <div class="row"><span class="opt" style="flex:1" title="the program and its options, as you would type them. {prompt} is replaced by the task (without it, the task is sent to its input); {mcp_url} by rhythmock's address">command <input id="adcommand" style="width:100%" placeholder="myagent -p {prompt} --output-format json"></span></div>
+  <div class="row"><span class="opt" title="the option that chooses a model, e.g. --model (empty: it cannot choose)">model option <input id="admodelopt" size="9" placeholder="--model"></span>
+   <span class="opt" title="models to offer in the menu, separated by commas">models <input id="admodels" size="18" placeholder="model-a, model-b"></span></div>
+  <div class="row"><span class="opt" title="the option that sets how hard it thinks, e.g. --effort (empty: none)">effort option <input id="adeffortopt" size="9" placeholder="--effort"></span>
+   <span class="opt" title="its effort levels, separated by commas">levels <input id="adefforts" size="18" placeholder="low, medium, high"></span></div>
+  <div class="row"><span class="opt" style="flex:1" title="shown when it is not connected yet: how to connect it to rhythmock once">how to connect it <input id="adsetup" style="width:100%" placeholder="e.g. myagent mcp add rhythmock {mcp_url}"></span></div>
+  <div class="row"><span class="opt" style="flex:1" title="shown when it is not installed: a web page or a command">where to get it <input id="adinstall" style="width:100%" placeholder="https://..."></span></div>
+  <div class="row"><button class="primary" onclick="addAgent()">Add</button><button onclick="$('aaddbox').style.display='none'">Cancel</button>
+   <span class="muted">Then press Test to see that it reaches rhythmock.</span></div>
+ </div>
+ <div id="aeditbox" class="card" style="display:none">
+  <b>The list of agents</b> <span class="muted" id="aeditwhere"></span>
+  <textarea id="aedittext" rows="16" spellcheck="false"></textarea>
+  <div class="row"><button class="primary" onclick="saveAgents()">Save</button><button onclick="$('aeditbox').style.display='none'">Cancel</button>
+   <span class="muted">It is checked before it is saved; the list before is kept as assistants.toml.bak.</span></div>
+ </div>
  <h3>The task</h3>
  <div class="row"><span class="opt">agent <select id="aname" onchange="showChosenUntested()"></select></span>
   <span class="opt" title="the AI model to use, from the ones the agent program offers (its list comes from assistants.toml, or from the program itself); 'other...' for any other name">model <select id="amodel" onchange="modelPicked()"><option value="">(its default)</option></select>
@@ -1268,8 +1314,10 @@ function otherWays(j){const url=j.mcp_url||'http://127.0.0.1:8765/mcp',ws=j.work
    <br>(<code>pixi run rhythmock -w ${esc(ws)} report --all</code> lists the runs.)</li>
    <li><b>An agent program you run yourself</b> (in its own window) can use rhythmock while this program runs: connect it once to
    <code>${esc(url)}</code>. ${aList.filter(a=>a.setup).map(a=>`${esc(a.name)}: ${esc(a.setup)}`).join('; ')||''}</li>
-   <li><b>More agent programs</b>: add them to <code>${esc(j.config)}</code> (see assistants.example.toml next to it), then Check again.</li></ul>`}
+   <li><b>More agent programs</b>: <b>Add an agent...</b> above, or <code>pixi run rhythmock assistants add --help</code> in a terminal.</li></ul>`}
 async function loadAssistants(){try{const j=await get('/api/assistants');$('aconf').textContent=j.config;aList=j.assistants;otherWays(j);
+  $('alistnote').innerHTML=(j.own?'The list in use: your own, ':'The list in use: the default list that comes with rhythmock, ')+`<code id="aconf">${esc(j.config)}</code>`;
+  $('bareset').style.display=j.own?'':'none';
   const s=$('aname'),old=s.value;
   aUntested={};for(const a of j.assistants)aUntested[a.name]=a.untested||[];
   s.innerHTML=j.assistants.map(a=>`<option value="${esc(a.name)}">${aLabel(a)}</option>`).join('');
@@ -1278,12 +1326,33 @@ async function loadAssistants(){try{const j=await get('/api/assistants');$('acon
   showChosenUntested();
   const none=!j.assistants.length;$('anone').style.display=(none||j.error)?'':'none';
   $('anone').innerHTML=j.error?`<span class="pill bad">error</span> ${esc(j.error)}`:none?
-    `No AI agents are set up yet. Copy <code>assistants.example.toml</code> (in USER-DATA/agents/) to <code>${esc(j.config)}</code>
-     and press Check: it shows which of the listed programs are installed here and how to connect each one to rhythmock${j.mcp_url?' (at <code>'+esc(j.mcp_url)+'</code>)':''}.`:'';
+    `The list of agents (<code>${esc(j.config)}</code>) has none. Press <b>Add an agent...</b> below`+(j.own?', or <b>Back to the default list</b>':'')
+     +`; then Check shows which programs are installed here and how to connect each one to rhythmock${j.mcp_url?' (at <code>'+esc(j.mcp_url)+'</code>)':''}.`:'';
   $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
     'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';
   if(!(j.running&&j.running.running)){$('bask').disabled=none;$('batest').disabled=none}$('bacheck').disabled=none;
   if(j.running&&j.running.running&&!aTimer)pollAssistant()}catch(e){}}
+// Setting up agents on the page: a form for one more, the whole list to edit, or back to the
+// default list. Everything is checked by the server before it is saved (to the owner's own list).
+async function post(u,body){const r=await fetch(u,{method:'POST',body:JSON.stringify(body||{})});const j=await r.json();if(j.error)throw new Error(j.error);return j.result}
+async function addAgentOpen(){$('aeditbox').style.display='none';const j=await get('/api/assistants/list');
+  if(!$('adoutput').options.length)$('adoutput').innerHTML=j.formats.map(f=>`<option${f=='text'?' selected':''}>${esc(f)}</option>`).join('');
+  $('aaddbox').style.display='';$('adname').focus()}
+async function addAgent(){const v=id=>$(id).value.trim();
+  try{const r=await post('/api/assistants/add',{fields:{name:v('adname'),command:v('adcommand'),output:$('adoutput').value,
+      model_option:v('admodelopt'),models:v('admodels'),effort_option:v('adeffortopt'),efforts:v('adefforts'),setup:v('adsetup'),install:v('adinstall')}});
+    $('aaddbox').style.display='none';for(const id of ['adname','adcommand','admodelopt','admodels','adeffortopt','adefforts','adsetup','adinstall'])$(id).value='';
+    say(`added "${r.added}" to your list (${r.saved})`,1);aHealth=null;await loadAssistants();$('aname').value=r.added;showChosenUntested()}
+  catch(e){say(e.message)}}
+async function editAgentsOpen(){$('aaddbox').style.display='none';const j=await get('/api/assistants/list');
+  $('aedittext').value=j.text;$('aeditwhere').textContent=j.own?`(yours: ${j.path})`:`(the default list; saving makes it yours: ${j.save_to})`;
+  $('aeditbox').style.display=''}
+async function saveAgents(){try{const r=await post('/api/assistants/list',{text:$('aedittext').value});
+    $('aeditbox').style.display='none';say(`saved your list (${r.agents.length} agents): ${r.saved}`,1);aHealth=null;await loadAssistants()}
+  catch(e){say(e.message)}}
+async function resetAgents(){if(!confirm('Use the default list of agents again? Your own list is kept as assistants.toml.bak.'))return;
+  try{const r=await post('/api/assistants/reset');say('back to the default list'+(r.kept_as?`; yours is kept as ${r.kept_as}`:''),1);aHealth=null;await loadAssistants()}
+  catch(e){say(e.message)}}
 // health check: free (no AI is asked); Test asks the chosen assistant one tiny question
 async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">checking the assistant programs...</div>';$('bacheck').disabled=true;
   try{const j=await get('/api/assistants/check');if(j.error){$('ahealth').innerHTML=`<span class="pill bad">error</span> ${esc(j.error)}`;return}

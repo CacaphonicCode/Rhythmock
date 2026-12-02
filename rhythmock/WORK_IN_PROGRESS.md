@@ -18,7 +18,7 @@ changes where the user manual does not have them yet.
 1. [x] `USER-DATA/agents/assistants.example.toml` becomes
    `assistants.default.toml`, used whenever the owner has no
    `assistants.toml` of their own (which still wins when it exists).
-2. [ ] Setting up agents: `assistants.add_entry()` / `save_list()` /
+2. [x] Setting up agents: `assistants.add_entry()` / `save_list()` /
    `reset_list()`; on the page (AI agents tab): "Add an agent" (a form),
    "Edit the list" (the whole list, checked before it is saved), "Back to the
    default list"; on the command line `rhythmock assistants add | edit-path |
