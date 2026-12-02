@@ -17,7 +17,7 @@ to".
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `antigravity-stream-json` reader in agentlog.py (init, step_update:
+1. [x] `antigravity-stream-json` reader in agentlog.py (init, step_update:
    agent_response text pieces, tool steps with tool_info, result with usage),
    from its headless documentation and the lines in the error report; MCP tool
    names in the usual forms. Model lists that print a name and a description

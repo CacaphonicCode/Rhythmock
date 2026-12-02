@@ -11,6 +11,8 @@ rendering, and adds up the tokens the program reports:
     codex-json           Codex: codex exec --json
     gemini-stream-json   Gemini CLI: --output-format stream-json
     opencode-json        OpenCode: opencode run --format json
+    antigravity-stream-json  Antigravity CLI (Gemini CLI's successor): agy -p ...
+                         --output-format stream-json
     json-lines           any other program that writes one JSON object per line
                          (best effort: text fields are shown, token counts found
                          by their usual names)
@@ -29,7 +31,8 @@ from __future__ import annotations
 
 import json
 
-FORMATS = ("text", "claude-stream-json", "codex-json", "gemini-stream-json", "opencode-json", "json-lines")
+FORMATS = ("text", "claude-stream-json", "codex-json", "gemini-stream-json", "opencode-json",
+           "antigravity-stream-json", "json-lines")
 
 # Readers checked against a real program's output (format: what it was checked with).
 # A reader not listed here follows the program's documentation only: runs with it get
@@ -60,6 +63,19 @@ def _tool_name(name: str) -> str:
         if len(parts) >= 3:
             return f"{parts[1]}.{'__'.join(parts[2:])}"
     return name or "?"
+
+
+def _mcp_tool_name(name: str) -> str:
+    """An MCP tool's name in the forms programs write it, as server.tool:
+    mcp__rhythmock__synthesize, mcp_rhythmock_synthesize, rhythmock/synthesize,
+    rhythmock:synthesize, rhythmock.synthesize. Other names are kept as they are."""
+    import re
+    if not name:
+        return "?"
+    if name.startswith("mcp__"):
+        return _tool_name(name)
+    m = re.fullmatch(r"(?:mcp_)?(rhythmock)[/:._](\w+)", name)
+    return f"{m.group(1)}.{m.group(2)}" if m else name
 
 
 def _content_text(c) -> str:
@@ -95,6 +111,7 @@ class AgentStream:
         self._usage = {}              # what the program reported, by kind
         self._tools: dict[str, str] = {}
         self._pending = ""            # Gemini sends assistant text in pieces
+        self._steps: dict = {}         # Antigravity: text pieces and what was told, per step
         self._unparsed: list[str] = []
         self.n_json = 0
 
@@ -246,6 +263,52 @@ class AgentStream:
             return [{"kind": "result", "error": d.get("status") == "error", "text": _s(d.get("error"))}]
         return []
 
+    def _antigravity_stream_json(self, d: dict) -> list[dict]:
+        """Antigravity CLI, --output-format stream-json (its headless documentation): one
+        `init`, then `step_update` events ({"event": "step_update", "step_update": {...}}:
+        step_index, state ACTIVE / DONE, step_type user_input | agent_response | tool |
+        checkpoint, text_delta, tool_info {name, parameters, output, error}, usage), and
+        one `result` (status, response, usage). A step is reported once, when DONE."""
+        ev = d.get("event")
+        if ev == "init":
+            i = d.get("init") or {}
+            return [{"kind": "start", "model": i.get("model"), "session": d.get("conversation_id")}]
+        if ev == "result":
+            r = d.get("result") or {}
+            self._usage["ag_result"] = r.get("usage") or {}
+            ok = r.get("status") == "SUCCESS"
+            err = r.get("error")
+            return [{"kind": "result", "error": not ok,
+                     "text": _s(r.get("response")) if ok else f"{r.get('status')}: {_s(err.get('message') if isinstance(err, dict) else err)}"}]
+        if ev != "step_update":
+            return [{"kind": "note", "text": _s(d, SHORT)}] if ev else []
+        st = d.get("step_update") or {}
+        key = st.get("step_index")
+        step = self._steps.setdefault(key, {"text": "", "told": False})
+        if st.get("usage"):
+            self._usage.setdefault("ag_steps", {})[key] = st["usage"]
+        kind = st.get("step_type")
+        if st.get("text_delta"):
+            step["text"] += st["text_delta"]
+        if st.get("state") != "DONE" or step["told"]:
+            return []
+        step["told"] = True
+        if kind == "agent_response":
+            return [{"kind": "text", "text": step["text"]}] if step["text"].strip() else []
+        if kind in ("thinking", "reasoning", "planner_response") and step["text"].strip():
+            return [{"kind": "thinking", "text": step["text"]}]
+        if kind == "tool":
+            info = st.get("tool_info") or {}
+            name = _mcp_tool_name(info.get("name") or st.get("tool_name") or "")
+            err = info.get("error")
+            return [{"kind": "tool_call", "tool": name, "args": info.get("parameters"), "id": key},
+                    {"kind": "tool_result", "tool": name, "id": key, "error": bool(err),
+                     "text": _s(f"{err.get('type', 'error')}: {err.get('message')}" if isinstance(err, dict) else
+                                (err if err else info.get("output")))}]
+        if st.get("subagent_info"):
+            return [{"kind": "note", "text": "subagents: " + _s(st["subagent_info"], SHORT)}]
+        return []
+
     def _opencode_json(self, d: dict) -> list[dict]:
         t = d.get("type")
         p = d.get("part") or {}
@@ -354,6 +417,18 @@ class AgentStream:
             r.update(input=s["input"] + s["read"] + s["write"], cache_read=s["read"], cache_write=s["write"],
                      output=s["output"], reasoning=s["reasoning"], cost_usd=round(cost, 6), raw=u["steps"],
                      how=f"sum of OpenCode's {len(u['steps'])} step_finish record(s)")
+        elif f == "antigravity-stream-json" and (u.get("ag_result") or u.get("ag_steps")):
+            if u.get("ag_result"):
+                x, how = u["ag_result"], "Antigravity's result record"
+            else:                                   # stopped before the end: add up the steps seen
+                x, how = {}, "sum of the steps seen (the run did not finish, so no result record)"
+                for one in u["ag_steps"].values():
+                    for k, v in one.items():
+                        if isinstance(v, (int, float)):
+                            x[k] = x.get(k, 0) + v
+            r.update(input=x.get("input_tokens"), cache_read=x.get("cache_read_tokens"), output=x.get("output_tokens"),
+                     reasoning=x.get("thinking_tokens"), total=x.get("total_tokens"), raw=x,
+                     how=how + " (whether its input count includes the cache reads is not documented)")
         elif u.get("generic"):
             g = u["generic"]
             r.update({k: g.get(k) for k in ("input", "output", "cache_read", "reasoning", "total", "cost_usd")})
