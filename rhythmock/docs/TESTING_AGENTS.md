@@ -121,6 +121,20 @@ others were not installed there.
   `reasoning`, `tool_use` (with `state`), `step_finish` with `tokens` and
   `cost`. Whether its `tokens.input` includes cached tokens is not confirmed
   (the reader assumes it does not).
+* **Antigravity CLI** (Gemini CLI's successor): `agy -p "{prompt}" --output-format
+  stream-json`; one `init`, then `step_update` events (`step_index`, `state`
+  ACTIVE / DONE, `step_type` user_input / agent_response / tool / checkpoint,
+  `text_delta` pieces, `tool_info` with `name`, `parameters`, `output` or
+  `error`, per-step `usage`), then one `result` (`status`, `response`, `usage`
+  with `input_tokens`, `output_tokens`, `thinking_tokens`, `cache_read_tokens`,
+  `total_tokens`). Read by `antigravity-stream-json`. No reasoning text is
+  documented in its output. A run by another user (1.5.20, 2026-11-30) with
+  the generic `json-lines` reader worked but failed verification (0 of 19 tool
+  calls seen): that reader does not understand these nested events. Unknown:
+  how it names an MCP tool in `tool_info.name` (the reader accepts
+  `rhythmock/x`, `rhythmock.x`, `mcp_rhythmock_x`, `mcp__rhythmock__x` and a
+  bare `x`). Connecting MCP servers: `~/.gemini/config/mcp_config.json` with
+  `serverUrl`; tools needing approval are "soft-denied" in headless mode.
 * **Copilot CLI**: `copilot -p "{prompt}" --output-format json` (JSONL, no
   published schema): read with the best-effort `json-lines` reader. Once real
   output is seen, it may deserve a reader of its own.
@@ -140,6 +154,7 @@ programs' own documentation on 2026-11-30; "checked" means tried here.
 |---|---|---|---|
 | Claude Code | `--model`; fable, opus, sonnet, haiku (each checked with a one-word run) | no command; the four names are listed | `--effort` low, medium, high, xhigh, max (its `--help`; used in the battery pilot) |
 | Codex | `-m` | `codex debug models`, "the raw model catalog Codex sees"; its format is not documented, so one name per line and JSON are both read (not installed here) | no option; `-c model_reasoning_effort="LEVEL"` (`-c` is documented for `codex exec`, the key in its config reference). Levels "such as low, medium, high, xhigh, max, or ultra"; "available levels depend on the model" |
+| Antigravity CLI | `--model` with a slug from `agy models` (e.g. gemini-4-hydrogen-medium) | `agy models` (name and description per line are read) | `--effort` low, medium, high, xhigh, max ("depending on the model") |
 | Gemini CLI | `-m`; aliases auto, pro, flash, flash-lite (or a full name) | no command (only the interactive `/model` dialog) | none per run: thinking is set only in `settings.json` (`thinkingConfig`). Its docs say it was replaced by Antigravity CLI on 2026-06-18 |
 | Copilot CLI | `--model`; `auto` lets Copilot choose | no command (the interactive `/model` shows the names your plan has) | `--effort` (or `--reasoning-effort`) low, medium, high, xhigh, max |
 | OpenCode | `-m provider/model` | `opencode models` (checked) | part of the model's name: `provider/model#LEVEL` (checked: a model without that level answers "Variant unavailable for ...: high"). Which levels exist depends on the model |
@@ -151,7 +166,9 @@ Sources: [Codex configuration reference](https://developers.openai.com/codex/con
 [Gemini CLI generation settings](https://geminicli.com/docs/cli/generation-settings/),
 [Copilot CLI command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference),
 [Copilot CLI programmatic reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference),
-[OpenCode models](https://opencode.ai/docs/models), [OpenCode CLI](https://opencode.ai/docs/cli).
+[OpenCode models](https://opencode.ai/docs/models), [OpenCode CLI](https://opencode.ai/docs/cli),
+[Antigravity CLI headless mode](https://antigravity.google/docs/cli/headless),
+[Antigravity MCP](https://antigravity.google/docs/mcp).
 Codex, Gemini CLI and Copilot CLI are not installed here: their lines follow
 their documentation and are unconfirmed until a real run (Test in the page,
 or `rhythmock agent verify`).

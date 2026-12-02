@@ -97,7 +97,7 @@ setup = "connect it once: codex mcp add rhythmock --url {mcp_url}"
 install = "https://developers.openai.com/codex/cli"
 
 # Gemini CLI (Google). Untested. Its documentation (read 2026-11-30) says it was replaced
-# by Antigravity CLI on 2026-06-18; that program has no entry here yet. Non-interactive mode is `gemini -p`; --trust on the
+# by Antigravity CLI on 2026-06-18 (its entry follows this one). Non-interactive mode is `gemini -p`; --trust on the
 # server lets it use the rhythmock tools without asking.
 [[assistant]]
 name = "Gemini"
@@ -109,6 +109,27 @@ models = ["auto", "pro", "flash", "flash-lite"]   # its CLI reference's model al
 check = ["gemini", "mcp", "list"]
 setup = "connect it once: gemini mcp add --transport http --trust rhythmock {mcp_url}"
 install = "https://geminicli.com/docs"
+
+# Antigravity CLI (Google; replaced Gemini CLI on 2026-06-18). Its run was confirmed by
+# another user (1.5.20, 2026-11-30: a whole design, every stage passing); this entry and
+# its output reader follow its headless documentation (antigravity.google/docs/cli/headless)
+# and that run's lines, and are not yet verified with `rhythmock agent verify`.
+# Connect rhythmock once: in ~/.gemini/config/mcp_config.json (or the interactive /mcp),
+#   {"mcpServers": {"rhythmock": {"serverUrl": "<the MCP address>"}}}
+# and allow its tools in ~/.gemini/antigravity-cli/settings.json (permissions.allow; see
+# its Permissions guide). In headless mode a tool that needs approval is "soft-denied":
+# the run still ends with exit 0, having done nothing. Its --dangerously-skip-permissions
+# would approve every action, shell commands included, so it is not used here.
+[[assistant]]
+name = "Antigravity"
+command = ["agy", "-p", "{prompt}", "--output-format", "stream-json"]
+output = "antigravity-stream-json"
+model_args = ["--model", "{model}"]
+models_command = ["agy", "models"]           # its model slugs (some name an effort, e.g. gemini-4-neon-xhigh)
+effort_args = ["--effort", "{effort}"]
+efforts = ["low", "medium", "high", "xhigh", "max"]   # "depending on the model"
+setup = "connect it once: add rhythmock to ~/.gemini/config/mcp_config.json as {\"mcpServers\": {\"rhythmock\": {\"serverUrl\": \"{mcp_url}\"}}}, and allow its tools in ~/.gemini/antigravity-cli/settings.json (permissions.allow)"
+install = "https://antigravity.google/docs/cli"
 
 # OpenCode (many model providers, including local models). Installed here, command
 # not run. Its --auto flag would approve every kind of tool (shell commands too), so
