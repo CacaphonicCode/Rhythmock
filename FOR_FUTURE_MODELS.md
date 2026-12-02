@@ -426,6 +426,12 @@ module. `rhythmock/` layout:
 | tasks and scoring for agent experiments | `tasks.py`, `tasks/*.json` | `tests/test_tasks.py` |
 | kit bring-up helpers | `doctor.py`, `compare.py` | `tests/test_doctor_compare.py` |
 
+**Moving the project needs no maintenance** (the owner's requirement, 2026-12-02): pixi
+keeps the environments outside the folder (`.pixi/config.toml`, committed:
+detached environments, made anew by pixi after a move); FasterCap and Magic rebuild
+themselves when they no longer start (`builds.py`); nothing in the repository or in
+USER-DATA may depend on the folder's absolute path. Keep it that way.
+
 Useful commands (in `rhythmock/`; `pixi run` finds `../pixi.toml` by itself):
 
     pixi run pytest -q                                              # all tests

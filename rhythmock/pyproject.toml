@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rhythmock"
-version = "0.41.0"
+version = "0.42.0"
 description = "Mock Virtuoso-like schematic/layout environment with DRC from real Virtuoso tech files, exposed as an MCP server"
 requires-python = ">=3.10"
 dependencies = ["klayout>=0.29", "yowasp-yosys>=0.40", "mcp>=1.2", "tomli>=2; python_version < '3.11'"]

@@ -328,6 +328,16 @@ would run; drop `--dry-run` to run it. Every run uses your AI allowance. The
 results page is in `USER-DATA/battery/`. Everything about it, in plain words:
 `rhythmock/docs/BATTERY.md`.
 
+**Can I move or rename the project folder?** Yes, any time, with nothing to
+do afterwards. The installed programs live outside the folder, in pixi's own
+storage, and the first `pixi run ...` after a move sets up a fresh copy by
+itself (a minute or so). FasterCap and Magic, if you built them, rebuild
+themselves the first time they are used, if they need to. The only rule: the
+folder's path must not contain a space (FasterCap and Magic cannot be built
+there). Copies made for an old location stay in pixi's storage
+(`~/.cache/rattler/cache/envs/rhythmock-...`); delete old ones if you need the
+space.
+
 **How do I move around the picture?** The mouse wheel zooms at the pointer.
 Drag with the right (or middle) mouse button, or hold Space and drag, to move
 the view; a sideways scroll on a touchpad moves it sideways. **Fit** shows the
