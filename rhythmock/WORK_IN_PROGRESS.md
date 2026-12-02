@@ -15,7 +15,7 @@ changes where the user manual does not have them yet.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `USER-DATA/agents/assistants.example.toml` becomes
+1. [x] `USER-DATA/agents/assistants.example.toml` becomes
    `assistants.default.toml`, used whenever the owner has no
    `assistants.toml` of their own (which still wins when it exists).
 2. [ ] Setting up agents: `assistants.add_entry()` / `save_list()` /

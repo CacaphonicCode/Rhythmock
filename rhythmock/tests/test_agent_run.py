@@ -372,7 +372,7 @@ def test_no_assistants_is_explained_not_a_crash(tmp_path):
     """It once raised NameError (the message named a variable the function did not have)."""
     empty = tmp_path / "assistants.toml"
     empty.write_text("")
-    with pytest.raises(autorun.RunError, match="no assistants in .*assistants.toml: copy assistants.example.toml"):
+    with pytest.raises(autorun.RunError, match="no assistants in .*assistants.toml: add one"):
         autorun.pick_assistant([], None, tmp_path, empty)
 
 

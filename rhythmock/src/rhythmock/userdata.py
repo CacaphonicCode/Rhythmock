@@ -3,7 +3,8 @@
     USER-DATA/
         workspaces/<name>/        named workspaces; "default" when none is chosen
         ProcessDesignKit/<kit>/   one folder per kit (only freepdk45/ is in git)
-        agents/assistants.toml    the AI agent programs (copy assistants.example.toml)
+        agents/assistants.toml    your own list of AI agent programs, if you made one
+                                  (else agents/assistants.default.toml is used)
         kit_records/              notes and summaries about the owner's real kit
 
 Git ignores everything here except the READMEs, the example AI-program list and
@@ -29,9 +30,25 @@ def user_data() -> Path:
 
 
 def assistants_file() -> Path:
-    """The AI-program list: USER-DATA/agents/assistants.toml (an assistants.toml in the
-    current folder, where it was before v0.20.0, is still used when that one is missing)."""
-    new = user_data() / "agents" / "assistants.toml"
+    """The AI-program list in use: the owner's own (assistants_own(); an assistants.toml in
+    the current folder, where it was before v0.20.0, also counts), else the default list
+    that comes with rhythmock (assistants_default())."""
+    own = assistants_own()
     old = Path.cwd() / "assistants.toml"
-    return old if not new.exists() and old.exists() else new
+    if own.exists():
+        return own
+    if old.exists():
+        return old
+    return assistants_default()
+
+
+def assistants_own() -> Path:
+    """The owner's own list of AI agent programs: USER-DATA/agents/assistants.toml, made
+    when they add or edit an agent (it need not exist)."""
+    return user_data() / "agents" / "assistants.toml"
+
+
+def assistants_default() -> Path:
+    """The default list that comes with rhythmock (committed; replaced on updates)."""
+    return PROJECT / FOLDER / "agents" / "assistants.default.toml"
 
