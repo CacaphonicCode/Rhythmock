@@ -19,7 +19,7 @@ maintenance every time it is moved; it should stay fixed.
    `detached-environments = true`. Pixi keeps the environments in its own
    storage, named after the project's path; after a move it makes new ones by
    itself on the next `pixi run` (tried: it does).
-2. [ ] FasterCap and Magic repair themselves: before use, a quick start;
+2. [x] FasterCap and Magic repair themselves: before use, a quick start;
    if the program does not start, it is rebuilt automatically (once per
    process). Magic is given its own folder at run time (CAD_ROOT), so a moved
    build still finds its files. An agent run remembers its assistants.toml

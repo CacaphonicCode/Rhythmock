@@ -50,6 +50,28 @@ def check_and_build(project: Path, script: Path, folder: Path, environment: str,
         sys.exit(done.returncode)
 
 
+def start_afresh_if_moved(folder: Path, *made: Path) -> bool:
+    """A build set up in another place (the project was moved) is started afresh: build
+    tools remember their folder (CMake refuses to work in a moved build folder, and the
+    built programs name the place they were installed in). `made`: what the build makes,
+    removed then; the downloaded sources are kept. A build from before this record
+    existed counts as made elsewhere. True if something was removed."""
+    stamp = folder / "built-in.txt"
+    if stamp.is_file() and stamp.read_text().strip() == str(folder.resolve()):
+        return False
+    gone = [p for p in made if p.exists()]
+    for p in gone:
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+    if gone:
+        print(f"(built in another place before: starting {', '.join(p.name for p in gone)} afresh)", flush=True)
+    return bool(gone)
+
+
+def mark_built(folder: Path):
+    """Record where this build was made (see start_afresh_if_moved)."""
+    (folder / "built-in.txt").write_text(str(folder.resolve()) + "\n")
+
+
 def pixi() -> str:
     found = os.environ.get("PIXI_EXE") or shutil.which("pixi")
     if not found:

@@ -71,6 +71,7 @@ def build(folder: Path):
     for name, commit in SOURCES.items():
         fetch(sources / name, ORIGIN.format(name=name), commit)
     out = folder / "build"
+    common.start_afresh_if_moved(folder, out)             # CMake will not work in a moved build folder
     prefix = sys.prefix                                   # the build tools' environment
     run(["cmake", "-S", str(sources / "FasterCap"), "-B", str(out), "-G", "Ninja",
          "-DCMAKE_BUILD_TYPE=Release", "-DFASTFIELDSOLVERS_HEADLESS=ON",      # no window: command line only
@@ -80,6 +81,7 @@ def build(folder: Path):
     version = subprocess.run([str(program), "-bv"], capture_output=True, text=True).stdout.strip().splitlines()
     if not version or "FasterCap version" not in version[0]:
         sys.exit(f"{program} was built but does not start: {version}")
+    common.mark_built(folder)
     print(version[0])
 
 

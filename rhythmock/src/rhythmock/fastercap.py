@@ -42,8 +42,14 @@ def program() -> str | None:
     if project:
         built = Path(project) / ".pixi" / "fastercap" / "build" / "FasterCap"
         if built.is_file():
-            return str(built)
+            from . import builds                # rebuilt once by itself if it no longer starts
+            return str(built) if builds.usable("FasterCap", built, _starts, "build-fastercap", Path(project)) else None
     return shutil.which("FasterCap")
+
+
+def _starts(program: Path, env=None) -> bool:
+    from .builds import quiet
+    return "FasterCap version" in (quiet([str(program), "-bv"], env) or "")
 
 
 class Solution:

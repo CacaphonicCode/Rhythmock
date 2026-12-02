@@ -36,8 +36,24 @@ def program() -> str | None:
         return named if Path(named).is_file() else None
     built = _built()
     if built and (built / "inst" / "bin" / "magic").is_file():
-        return str(built / "inst" / "bin" / "magic")
+        from . import builds                    # rebuilt once by itself if it no longer starts
+        exe = built / "inst" / "bin" / "magic"
+        return str(exe) if builds.usable("Magic", exe, _starts, "build-magic", built.parents[1], _env(exe)) else None
     return None
+
+
+def _env(exe: Path | str) -> dict:
+    """The environment Magic runs with: CAD_ROOT names the folder of this build's own
+    files, so that a build that was moved with the project still finds them (its
+    launcher script has the folder it was built in written into it)."""
+    lib = Path(exe).resolve().parents[1] / "lib"
+    return {**os.environ, "CAD_ROOT": str(lib)}
+
+
+def _starts(exe: Path, env=None) -> bool:
+    from .builds import quiet
+    said = quiet([str(exe), "-dnull", "-noconsole"], env, stdin="quit -noprompt\n") or ""
+    return "Magic 8.3" in said and "rror" not in said
 
 
 def technology(name: str) -> str | None:
@@ -77,7 +93,7 @@ def capacitances(gds: Path | str, cell: str, technology_file: Path | str, *, fol
             "ext2spice short none", "ext2spice merge none", "ext2spice cthresh 0", "ext2spice subcircuits top on",
             "ext2spice format ngspice", f"ext2spice -p {{{out}}} -o {{{netlist}}}",
             "quit -noprompt"]) + "\n")
-        env = {k: v for k, v in os.environ.items() if k != "CAD_ROOT"}        # CAD_ROOT: another Magic's folder
+        env = _env(exe)                         # this build's own folder, wherever the project is now
         try:
             run = subprocess.run([exe, "-dnull", "-noconsole", "-T", str(technology_file), str(out / "run.tcl")],
                                  cwd=out, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
