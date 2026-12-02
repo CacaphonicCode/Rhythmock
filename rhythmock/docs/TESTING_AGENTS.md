@@ -92,9 +92,10 @@ others were not installed there.
      (`"codex-json": "Codex <version>, <date>"`).
 
 4. **Make the entry verified in the repository**: `--record` wrote only the
-   owner's own `assistants.toml` (git ignores it). Copy the `verified` line,
-   and any fixed command or flags, into
-   `USER-DATA/agents/assistants.example.toml` (tracked), and update the
+   owner's own `assistants.toml` (git ignores it), or, if they have none,
+   the default list. Copy the `verified` line, and any fixed command or
+   flags, into `USER-DATA/agents/assistants.default.toml` (tracked), and
+   update the
    "What was tried" comment at its top.
 
 5. **Tests and docs**: `pixi run pytest -q tests/test_agentlog.py

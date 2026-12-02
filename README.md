@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.42.0, 434
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.43.0, 439
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -147,12 +147,17 @@ says how in three steps, lists every AI agent program with whether it is
 installed, ready and tested, and starts the one you pick with your task
 (and a model, if you name one), showing its reasoning and steps as they come; it works on the design through the same tools as any
 agent, so you see its changes and can undo them. rhythmock is not tied to a
-provider: copy `USER-DATA/agents/assistants.example.toml` to `assistants.toml`
-in the same folder and list the
-program(s) you use. Entries for Claude Code, Codex, Gemini CLI, OpenCode and
-Copilot CLI are filled in; the **Check** button (or `rhythmock assistants`)
-shows which are installed and connected here, and **Test** runs one to make
-sure it really reaches rhythmock. Tick **Ask me before agents change designs**
+provider, and works out of the box: its default list
+(`USER-DATA/agents/assistants.default.toml`) has entries for Claude Code,
+Codex, Gemini CLI, Antigravity CLI, OpenCode and Copilot CLI, with how each
+takes a model and an effort level. **Add an agent...** on the tab sets up any
+other program (a name, its command, a few details), **Edit the list...**
+changes the list itself (checked before it is saved), and **Back to the
+default list** undoes your changes; they are kept in your own
+`USER-DATA/agents/assistants.toml` (on the command line: `rhythmock
+assistants add | reset | path`). The **Check** button (or `rhythmock
+assistants`) shows which are installed and connected here, and **Test** runs
+one to make sure it really reaches rhythmock. Tick **Ask me before agents change designs**
 to approve each change an agent makes (any provider) in a box on the page.
 The MCP server has no matching tools for these: starting an agent is not a
 design operation, and an agent must not answer its own approval request.
@@ -190,6 +195,11 @@ Claude Code shows it on screen), each also as `.json` / `.jsonl`, and
 one line per run (agent, minutes, calls, tokens, success) to compare agents,
 and `rhythmock -w NAME summary` where each design stands now (the same as the
 Check tab's **Summary** button and the agents' `design_summary` tool).
+
+**Moving the folder.** The project folder can be moved or renamed at any
+time with nothing to do afterwards: pixi keeps the installed programs outside
+it and sets up fresh ones by itself on the next `pixi run`, and FasterCap and
+Magic rebuild themselves when needed. Only, its path must not contain a space.
 
 **Tokens and reasoning, for any AI program.** Each entry of `assistants.toml`
 names the output format of its program (`output = ...`, with the program's
@@ -294,7 +304,7 @@ the settings that cannot be found by looking at the files.
 
 **Your own data: `USER-DATA/`.** Workspaces (`USER-DATA/workspaces/`, with
 `default/` for commands that name none), kits (`USER-DATA/ProcessDesignKit/`),
-your AI-program list (`USER-DATA/agents/assistants.toml`) and your notes about
+your own AI-program list, if you made one (`USER-DATA/agents/assistants.toml`), and your notes about
 the real kit (`USER-DATA/kit_records/`) are all in one folder, which git
 ignores except its READMEs, the example AI-program list and the free kit.
 

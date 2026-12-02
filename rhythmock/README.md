@@ -114,9 +114,11 @@ via-definition chain, then markers; `pdk.toml [layers] order` overrides; agents
 get `layer_stack` from `pdk_info`). The picture: wheel zooms, a mostly
 sideways scroll pans, right/middle-drag or Space+drag pans.
 
-**AI agents tab** (formerly "Assistant"). Starts an AI agent program listed in `assistants.toml`
-(`USER-DATA/agents/assistants.toml`; template: `assistants.example.toml` next to it; or
-`--assistants PATH`) with your request and what you have open, and shows its
+**AI agents tab** (formerly "Assistant"). Starts an AI agent program from the agent list:
+the owner's own `USER-DATA/agents/assistants.toml` if they made one (by adding or
+editing an agent on the tab, or `rhythmock assistants add`), else the default list
+`USER-DATA/agents/assistants.default.toml`; or `--assistants PATH`. **Add an agent...**,
+**Edit the list...** and **Back to the default list** set agents up from the page with your request and what you have open, and shows its
 output live (Stop ends it). Any provider: an entry is a name and a command
 line with `{prompt}` (one argument, no shell) or the request on standard
 input. The program uses the MCP tools like any agent. The web server answers
@@ -147,7 +149,7 @@ snapshot, `workspace new X --from Y` from another workspace's current state.
 
 *User data* (`userdata.py`): `Rhythmock/USER-DATA/` holds `workspaces/`,
 `ProcessDesignKit/`, `agents/assistants.toml` and `kit_records/`; git ignores it
-except the READMEs, `agents/assistants.example.toml` and the
+except the READMEs, `agents/assistants.default.toml` (the default agent list) and the
 open-source kits in `ProcessDesignKit/` (`freepdk45/`, `gf180mcu/`). `RHYTHMOCK_USER_DATA` moves it (tests use a
 temporary one). Without `-w`/`--workspace`, commands use the named workspace
 `default`, made the first time a command works on it.
@@ -215,7 +217,7 @@ that is not in `approvals.READ_ONLY` waits until the owner presses Allow or
 Deny in a box on the page (10 minutes without an answer = Deny); the agent
 gets an error on Deny. It is rhythmock's own check, so it works for every
 provider: the agent program is told to trust the rhythmock tools
-(`assistants.example.toml` does that per program) and rhythmock asks instead.
+(`assistants.default.toml` does that per program) and rhythmock asks instead.
 Requests are files under `<workspace>/approvals/`; only the page answers them
 (there is deliberately no MCP tool for it).
 

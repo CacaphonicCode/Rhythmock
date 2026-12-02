@@ -16,6 +16,36 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.43.0 (2026-12-02): a default agent list, and agents set up from the page
+
+The owner: the agent template should simply be the default configuration
+(nothing worked until it was copied by hand), and a new agent should be set
+up from within the browser.
+
+* `USER-DATA/agents/assistants.example.toml` is now `assistants.default.toml`
+  (committed, replaced on updates). `userdata.assistants_file()`: the
+  owner's own `assistants.toml` if it exists (a pre-v0.20.0 one in the
+  current folder too), else the default list. `assistants_own()`,
+  `assistants_default()`. The owner's own file on the development machine had
+  the same entries as the default (comments aside).
+* `assistants.py`: `entry_toml(fields)` (name, command as typed, output,
+  model_option, models, effort_option, efforts, check, setup, install),
+  `add_entry()`, `save_list()` (checks a whole list with `load()` first; the
+  one before is kept as `assistants.toml.bak`), `reset_list()` (the own list
+  becomes `.bak`). Saving always writes the owner's own list, starting from
+  the default one.
+* Page (AI agents tab): **Add an agent...** (a form), **Edit the list...**
+  (the whole list in a box), **Back to the default list**; a line says which
+  list is in use. Endpoints `/api/assistants/list` (GET: the text; POST:
+  save), `/api/assistants/add`, `/api/assistants/reset`. The page looks the
+  list up on every request (`apath()`), so a change counts at once.
+* Command line: `rhythmock assistants add --name ... --command "..."
+  [--output ... --model-option=--model --models a,b --effort-option=--effort
+  --efforts low,high --setup ... --install ...] | reset | path` (and `check`,
+  the default).
+* Tests: in `tests/test_assistants.py` (with a browser test of the form, the
+  editor and the reset).
+
 ## v0.42.0 (2026-12-02): moving the project folder needs no maintenance
 
 The owner moved the project to another folder: the pixi environments refused
