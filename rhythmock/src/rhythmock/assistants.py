@@ -197,7 +197,14 @@ def _model_names(text: str) -> list[str]:
     try:
         data = _json.loads(text)
     except ValueError:
-        return [l.strip() for l in text.splitlines() if l.strip() and " " not in l.strip()]
+        import re as _re
+        names = []
+        for line in text.splitlines():
+            first = (line.split() or [""])[0]
+            # a name alone, or a name followed by a description; not a heading such as "NAME"
+            if first and _re.fullmatch(r"[\w.\-/:@#]+", first) and (len(line.split()) == 1 or _re.search(r"[\d/\-]", first)):
+                names.append(first)
+        return list(dict.fromkeys(names))
     found: list[str] = []
 
     def walk(x):

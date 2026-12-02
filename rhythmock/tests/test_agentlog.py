@@ -156,3 +156,61 @@ def test_non_json_lines_in_a_json_stream_are_kept():
     s = feed("claude-stream-json", ["Warning: something on stderr", CLAUDE[0]])
     assert s.events[0] == {"kind": "note", "text": "Warning: something on stderr"}
     assert AgentStream.render(s.events[0]) == ["Warning: something on stderr"]
+
+
+# Antigravity CLI (agy -p ... --output-format stream-json). The shape of the events is its
+# headless documentation's; the text pieces are lines of a real run (another user, 2026-11-30).
+def test_antigravity_stream_json():
+    su = lambda i, **kw: {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": i, **kw}}
+    s = feed("antigravity-stream-json", [
+        {"event": "init", "conversation_id": "c1", "init": {"cwd": "/w", "tools": ["run_command"],
+                                                          "permission_mode": "request-review", "model": "gemini-4-hydrogen-medium"}},
+        su(0, state="DONE", step_type="user_input"),
+        su(1, state="ACTIVE", step_type="agent_response", text_delta="Let me "),
+        su(1, state="ACTIVE", step_type="agent_response", text_delta="check DRC."),
+        su(1, state="DONE", step_type="agent_response", duration_seconds=1.2,
+           usage={"input_tokens": 900, "output_tokens": 40, "total_tokens": 940}),
+        su(2, state="ACTIVE", step_type="tool", tool_name="rhythmock/run_drc"),
+        su(2, state="DONE", step_type="tool", tool_name="rhythmock/run_drc",
+           tool_info={"name": "rhythmock/run_drc", "parameters": {"design": "and2"}, "output": '{"clean": true}'}),
+        su(3, state="DONE", step_type="tool", tool_name="mcp_rhythmock_run_lvs",
+           tool_info={"name": "mcp_rhythmock_run_lvs", "parameters": {"design": "and2"},
+                      "error": {"type": "TOOL_ERROR", "message": "no layout"}}),
+        su(4, state="DONE", step_type="checkpoint", usage={"input_tokens": 10, "output_tokens": 1, "total_tokens": 11}),
+        {"event": "result", "result": {"conversation_id": "c1", "status": "SUCCESS", "response": "The 2-input AND gate is done.",
+                                       "duration_seconds": 66.0, "num_turns": 1,
+                                       "usage": {"input_tokens": 56977, "output_tokens": 8243, "thinking_tokens": 1200,
+                                                 "cache_read_tokens": 30000, "total_tokens": 65220}}},
+    ])
+    assert kinds(s) == ["start", "text", "tool_call", "tool_result", "tool_call", "tool_result", "result"]
+    assert s.events[0]["model"] == "gemini-4-hydrogen-medium"
+    assert s.events[1]["text"] == "Let me check DRC."                 # pieces joined, said once
+    assert s.events[2]["tool"] == "rhythmock.run_drc" and s.events[2]["args"] == {"design": "and2"}
+    assert s.events[3]["text"] == '{"clean": true}' and not s.events[3]["error"]
+    assert s.events[4]["tool"] == "rhythmock.run_lvs" and s.events[5]["error"] and "no layout" in s.events[5]["text"]
+    assert s.events[6]["text"] == "The 2-input AND gate is done." and not s.events[6]["error"]
+    t = s.tokens()
+    assert (t["input"], t["output"], t["reasoning"], t["cache_read"], t["total"]) == (56977, 8243, 1200, 30000, 65220)
+    assert t["how"].startswith("Antigravity's result record")
+
+
+def test_antigravity_stopped_early_and_failed_runs():
+    su = lambda i, **kw: {"event": "step_update", "step_update": {"step_index": i, **kw}}
+    s = feed("antigravity-stream-json", [
+        su(0, state="DONE", step_type="agent_response", text_delta="Working.",
+           usage={"input_tokens": 100, "output_tokens": 5, "total_tokens": 105}),
+        su(1, state="DONE", step_type="checkpoint", usage={"input_tokens": 50, "output_tokens": 2, "total_tokens": 52}),
+    ])
+    t = s.tokens()
+    assert (t["input"], t["output"], t["total"]) == (150, 7, 157) and "did not finish" in t["how"]
+    bad = feed("antigravity-stream-json", [{"event": "result", "result": {"status": "ERROR",
+                                                                          "error": {"message": "model not found"}}}])
+    assert bad.events[0]["error"] and bad.events[0]["text"] == "ERROR: model not found"
+
+
+def test_mcp_tool_names_in_the_forms_programs_write_them():
+    from rhythmock.agentlog import _mcp_tool_name
+    for name in ("mcp__rhythmock__synthesize", "mcp_rhythmock_synthesize", "rhythmock/synthesize",
+                 "rhythmock:synthesize", "rhythmock.synthesize"):
+        assert _mcp_tool_name(name) == "rhythmock.synthesize", name
+    assert _mcp_tool_name("run_command") == "run_command"

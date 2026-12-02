@@ -1,0 +1,8 @@
+# pixi's settings for this project (committed; everything else in .pixi/ is not).
+#
+# Keep the environments outside the project folder, in pixi's own storage. pixi names
+# each one after the project's path, so after the project is moved it simply makes new
+# ones on the next `pixi run`: moving the project needs no maintenance. (Environments
+# inside the folder break when it moves: "Environments are non-relocatable".) The copies
+# made for an old location stay in pixi's storage until removed; `pixi info` shows where.
+detached-environments = true

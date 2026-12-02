@@ -155,9 +155,11 @@ def technology(folder: Path) -> Path:
 def build(folder: Path):
     tech = technology(folder)
     source = folder / "src"
+    inst = folder / "inst"
+    if common.start_afresh_if_moved(folder, inst) and (source / ".git").exists():
+        common.run(["git", "-C", str(source), "clean", "-xfdq"])  # its configuration names the old place
     if common.fetch(source, MAGIC_ORIGIN, MAGIC_COMMIT, whole_history=False):
         common.run(["git", "-C", str(source), "clean", "-xfdq"])       # another version was built here before
-    inst = folder / "inst"
     prefix = sys.prefix                                   # the build tools' environment
     if not (source / "defs.mak").is_file():
         common.run(["./configure", f"--prefix={inst}", f"--with-tcl={prefix}/lib", f"--with-tk={prefix}/lib",
@@ -173,6 +175,7 @@ def build(folder: Path):
     said = said.stdout + said.stderr
     if f"Magic {MAGIC_VERSION}" not in said or f'Using technology "{VARIANT}"' not in said or "rror" in said:
         sys.exit(f"{program} was built but does not start with {tech}:\n{said}")
+    common.mark_built(folder)
     print(f"Magic {MAGIC_VERSION}, technology {VARIANT} (open_pdks {OPEN_PDKS_COMMIT[:8]})")
 
 

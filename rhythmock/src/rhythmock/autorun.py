@@ -90,8 +90,11 @@ def _assistants_path(given: str | None, ws: W.Workspace | None = None) -> Path:
     if given:
         return Path(given).expanduser().resolve()
     remembered = ((ws.meta().get("agent") or {}).get("assistants")) if ws else None
-    if remembered and Path(remembered).is_file():
-        return Path(remembered)
+    if remembered:
+        from .userdata import user_data
+        path = Path(remembered) if Path(remembered).is_absolute() else user_data() / remembered
+        if path.is_file():
+            return path
     from .userdata import assistants_file
     return assistants_file()
 
@@ -164,7 +167,12 @@ def used_tokens(tok: dict) -> int | None:
 
 
 def _declare(ws: W.Workspace, a: dict, model: str | None, apath: Path):
-    ws.update_meta(agent={"assistant": a["name"], "model": model, "assistants": str(apath),
+    from .userdata import user_data
+    try:                                      # inside USER-DATA: kept relative, so it survives a move
+        kept = str(Path(apath).resolve().relative_to(user_data().resolve()))
+    except ValueError:
+        kept = str(apath)
+    ws.update_meta(agent={"assistant": a["name"], "model": model, "assistants": kept,
                           "declared": time.strftime("%Y-%m-%d %H:%M:%S")})
 
 

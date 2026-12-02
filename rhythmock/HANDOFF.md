@@ -16,6 +16,63 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.42.0 (2026-12-02): moving the project folder needs no maintenance
+
+The owner moved the project to another folder: the pixi environments refused
+to run ("Environments are non-relocatable"), and the FasterCap and Magic builds
+pointed at the old folder (12 tests failed). Their requirement: no maintenance
+when the project is moved; it should stay fixed.
+
+* `.pixi/config.toml` (committed; the rest of `.pixi/` is still ignored):
+  `detached-environments = true`. Environments live in
+  `~/.cache/rattler/cache/envs/rhythmock-<number from the path>/`; after a move
+  pixi makes new ones by itself on the next `pixi run` (`.pixi/envs` is then a
+  link to them). Copies for old locations stay there until deleted by hand.
+* `builds.py`: before FasterCap or Magic is used it is started; if it no
+  longer starts it is rebuilt once with its pixi task, automatically, with a
+  message and a log in `.pixi/<task>.log` (`RHYTHMOCK_NO_AUTO_BUILD=1` turns
+  this off). `build_from_source.start_afresh_if_moved()`: a build folder set
+  up in another place is started afresh (CMake refused the moved one);
+  `built-in.txt` records where a build was made.
+* Magic gets `CAD_ROOT` = its own `inst/lib` at run time, so a moved build
+  finds its files without a rebuild.
+* A workspace's remembered assistants.toml is stored relative to USER-DATA.
+* Tried: here, FasterCap rebuilt itself (its old build environment was gone)
+  and its tests pass; a copy of the whole project in another folder ran 39
+  tests (FasterCap, Magic, DRC) with no manual step: pixi made its
+  environment by itself, and FasterCap and Magic ran without a rebuild.
+* Tests: `tests/test_builds.py`.
+
+## v0.41.0 (2026-12-02): Antigravity CLI's output is read; an entry for it
+
+Another user ran Antigravity 1.5.20 (the program that replaced Gemini CLI)
+with an entry of their own and the generic `json-lines` reader. The run itself
+worked (a whole design, every stage passing, tokens counted), but `agent
+verify` failed: "0 of 19 rhythmock calls" seen in its output, and the agent's
+last words were raw JSON. Antigravity's stream nests everything in
+`step_update` events (`text_delta` pieces, `tool_info`), which the generic
+reader does not look into. The owner: fix it.
+
+* `agentlog.py`: reader `antigravity-stream-json` (text joined per step and told
+  when the step is DONE; a tool step gives a call and its result or error; the
+  `result` record's usage, or the steps' usage added up when a run is
+  stopped). `_mcp_tool_name()` accepts the usual forms of an MCP tool's name.
+  Follows the headless documentation and the real lines of that report;
+  unverified until a run with it passes `agent verify`.
+* `assistants.py`: model lists with a description per line (`agy models`).
+* An Antigravity entry in the example and the owner's assistants.toml: `agy -p
+  ... --output-format stream-json`, `--model`, `--effort`; connection and
+  permissions explained in its comment (its option that approves every action
+  is deliberately not used).
+* For the other user: replace their entry with this one (or set `output =
+  "antigravity-stream-json"` with `--output-format stream-json` in its
+  command), run `rhythmock agent verify -a Antigravity --record`, and if it
+  fails, the run's `verbose-log.jsonl` shows the raw lines to adjust the
+  reader with.
+* Also found on 2026-12-02: the project had been moved to
+  `~/Documents/ClaudeTooling/mock-environment-files/`, which broke the pixi
+  environments and the FasterCap and Magic builds: fixed for good in v0.42.0.
+
 ## v0.40.0 (2026-11-30): models and effort levels for the other agent programs
 
 The owner asked for a solution for other AI providers, from their

@@ -36,5 +36,7 @@ via_export/
 # The environment of the old launcher (before v0.10.0); may still exist in older checkouts.
 RhythmockVirtEnv/
 
-# pixi: the installed environment (rebuilt from pixi.lock, never committed)
-.pixi/
+# pixi: what it installs and builds (rebuilt from pixi.lock, never committed);
+# its settings file is committed (detached environments: the project can be moved)
+/.pixi/*
+!/.pixi/config.toml
