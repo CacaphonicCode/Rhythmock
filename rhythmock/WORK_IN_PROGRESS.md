@@ -6,32 +6,31 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Goal (2026-12-02): read Antigravity CLI's output, and an entry for it
+## Goal (2026-12-02): moving the project folder needs no maintenance
 
-**Why.** Another user ran Antigravity 1.5.20 (Gemini CLI's replacement) with
-their own entry, output "json-lines": the design run succeeded, but `agent
-verify` failed ("0 of 19 rhythmock calls seen in its output") because the
-generic reader does not understand Antigravity's stream (`step_update` events
-with `text_delta` and `tool_info`). The owner: "just fix it however you have
-to".
+**Why.** The project was moved to another folder; its pixi environments then
+refused to run ("non-relocatable") and the FasterCap and Magic builds pointed
+at the old place (12 tests failed). The owner: it should not need active
+maintenance every time it is moved; it should stay fixed.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [x] `antigravity-stream-json` reader in agentlog.py (init, step_update:
-   agent_response text pieces, tool steps with tool_info, result with usage),
-   from its headless documentation and the lines in the error report; MCP tool
-   names in the usual forms. Model lists that print a name and a description
-   per line are read too (`agy models`). Tests.
-2. [ ] Antigravity entry (example and the owner's assistants.toml), docs
-   (TESTING_AGENTS), version 0.41.0, full tests, PR.
+1. [ ] `.pixi/config.toml` (committed; the rest of `.pixi/` stays ignored):
+   `detached-environments = true`. Pixi keeps the environments in its own
+   storage, named after the project's path; after a move it makes new ones by
+   itself on the next `pixi run` (tried: it does).
+2. [ ] FasterCap and Magic repair themselves: before use, a quick start;
+   if the program does not start, it is rebuilt automatically (once per
+   process). Magic is given its own folder at run time (CAD_ROOT), so a moved
+   build still finds its files. An agent run remembers its assistants.toml
+   relative to USER-DATA.
+3. [ ] Tried for real: the project folder renamed and back, tests run in both
+   places. Docs, version 0.42.0, full tests, PR (with the Antigravity work).
 
 **If you pick this up half-way:** `git log` shows which steps are
 committed. A step that is not ticked here and has no commit has not been
 started, whatever files you find; run `git status` and `pixi run test`
 first.
-
-**Also still true:** parasitics work (B12) on hold; no deep or highly
-technical changes for now (the owner, 2026-11-30).
 
 ## Log
 
