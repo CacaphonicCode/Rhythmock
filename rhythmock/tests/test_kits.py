@@ -52,7 +52,7 @@ def test_git_keeps_only_the_free_kit_and_the_readmes_of_user_data():
               "rhythmock/pdks/private/realkit/pdk.toml", "rhythmock/ProcessDesignKit/realkit/x.tf"]:
         assert ignored(p), p
     for p in ["USER-DATA/ProcessDesignKit/freepdk45/pdk.toml", "USER-DATA/ProcessDesignKit/README.md",
-              "USER-DATA/README.md", "USER-DATA/agents/assistants.example.toml"]:
+              "USER-DATA/README.md", "USER-DATA/agents/assistants.default.toml"]:
         assert not ignored(p), p
 
 

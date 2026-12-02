@@ -6,13 +6,14 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-12-02, v0.42.0)
+## Status: nothing is half-finished (2026-12-02, v0.43.0)
 
-Moving the project folder needs no maintenance (`HANDOFF.md`, v0.42.0), and
-Antigravity CLI's output is read (v0.41.0; unverified until a real run passes
-`agent verify`). Parasitics work (B12) on hold; for now, no deep or highly
-technical changes (the owner, 2026-11-30). Write the next goal and plan here
-(template below) and commit before starting.
+The default agent list, and agents set up from the page (`HANDOFF.md`,
+v0.43.0); moving the project needs no maintenance (v0.42.0); Antigravity's
+output is read (v0.41.0; unverified until a real run passes `agent verify`).
+Parasitics work (B12) on hold; for now, no deep or highly technical changes
+(the owner, 2026-11-30). Write the next goal and plan here (template below)
+and commit before starting.
 
 ## Template
 

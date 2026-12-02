@@ -324,8 +324,20 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--port", type=int, default=8800)
     u.add_argument("--host", default="127.0.0.1")
     u.add_argument("--assistants", help="assistants.toml for the Assistant tab (default: USER-DATA/agents/assistants.toml)")
-    asg = sub.add_parser("assistants", help="health check of the AI agent programs in assistants.toml")
-    asg.add_argument("--assistants", help="default: USER-DATA/agents/assistants.toml")
+    asg = sub.add_parser("assistants", help="the AI agent programs: check (default: are they installed and "
+                                            "connected) | add (one more, to your own list) | reset (back to the "
+                                            "default list) | path (which list is in use)")
+    asg.add_argument("action", nargs="?", default="check", choices=["check", "add", "reset", "path"])
+    asg.add_argument("--assistants", help="the list to use (default: your own USER-DATA/agents/assistants.toml, "
+                                          "else the default list)")
+    for flag, text in (("--name", "add: shown in the list"), ("--command", 'add: the command, e.g. "myagent -p {prompt}"'),
+                       ("--output", "add: the format its program writes (text if unsure)"),
+                       ("--model-option", "add: the option that chooses a model, e.g. --model-option=--model"),
+                       ("--models", "add: models to offer, comma-separated"),
+                       ("--effort-option", "add: the option for the effort level, e.g. --effort-option=--effort"),
+                       ("--efforts", "add: its effort levels, comma-separated"),
+                       ("--setup", "add: how to connect it to rhythmock"), ("--install", "add: where to get it")):
+        asg.add_argument(flag, help=text)
     wsp = sub.add_parser("workspace", help="named workspaces: new | list | show | delete "
                                            "(and `workspace load NAME <command>`, the same as -w NAME)")
     wsp.add_argument("action", choices=["new", "list", "show", "delete"])
@@ -572,11 +584,31 @@ def _assistants(a, S, show) -> int:
     """Health check of the AI agent programs in assistants.toml."""
     from pathlib import Path as _P
     from . import assistants as _A
-    from .userdata import assistants_file
+    from .userdata import assistants_default, assistants_file, assistants_own
     path = _P(a.assistants) if a.assistants else assistants_file()
+    own = _P(a.assistants) if a.assistants else assistants_own()
+    if a.action == "path":
+        print(f"{path} ({'your own list' if path == own else 'the default list that comes with rhythmock'})")
+        return 0
+    if a.action == "reset":
+        kept = _A.reset_list(own)
+        print(f"back to the default list ({assistants_default()})" + (f"; yours is kept as {kept}" if kept else
+                                                                      " (you had no list of your own)"))
+        return 0
+    if a.action == "add":
+        try:
+            added = _A.add_entry({"name": a.name, "command": a.command, "output": a.output or "text",
+                                  "model_option": a.model_option, "models": a.models, "effort_option": a.effort_option,
+                                  "efforts": a.efforts, "setup": a.setup, "install": a.install}, own, assistants_default())
+        except _A.AssistantError as e:
+            print(f"not added: {e}")
+            return 2
+        print(f'added "{added["name"]}" to {own}; check it: pixi run rhythmock assistants')
+        return 0
     found = _A.load(path)
     if not found:
-        print(f"no assistants in {path}: copy assistants.example.toml (in USER-DATA/agents/) there")
+        print(f"no assistants in {path}: add one (rhythmock assistants add, or on the page: AI agents tab), or go "
+              "back to the default list (rhythmock assistants reset)")
         return 1
     srv = S.agent_server()
     url = f"{srv['address']}/mcp" if srv.get("attached") and srv.get("address") else None

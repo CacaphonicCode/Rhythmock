@@ -351,9 +351,15 @@ has been tested with rhythmock; press **Use** next to one, type the task
 offers, or "other..." to type a name; and an **effort** level, how hard it
 thinks, where the program has one) and press **Run**. Its reasoning and steps
 appear below, and any change it makes shows up in the picture (Undo
-takes it back). Which AI programs appear there is up to you: copy
-`USER-DATA/agents/assistants.example.toml` to `assistants.toml` in the same folder. It
-lists five common ones (Claude Code, Codex, Gemini CLI, OpenCode, Copilot);
+takes it back). Which AI programs appear there is up to you. Out of the box it
+lists six common ones (Claude Code, Codex, Gemini CLI, Antigravity, OpenCode,
+Copilot), from the default list that comes with rhythmock. **Add an agent...**
+sets up another one from the page: its name, the command that starts it, and
+optionally the option that picks a model or an effort level. **Edit the
+list...** lets you change or remove entries (the list is checked before it is
+saved), and **Back to the default list** undoes your changes. Your changes are
+kept in your own list, `USER-DATA/agents/assistants.toml`; the default list is
+never changed. The tab says which list is in use;
 press **Check** to see which are installed on this computer and whether each
 is connected to rhythmock, with the one command to run if it is not. **Test**
 asks the chosen one a tiny question to prove it can really use rhythmock (it

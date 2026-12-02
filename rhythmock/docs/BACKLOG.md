@@ -357,7 +357,7 @@ as schematic devices; automatic placement and wiring of parametric cells.
 **State (v0.16.0).** rhythmock asks the owner before an agent changes a design
 (`approvals.py`), for every provider. The agent programs' *own* permission
 questions (running shell commands, writing files) are not shown in the page:
-`assistants.example.toml` allows the rhythmock tools and the programs refuse
+`assistants.default.toml` allows the rhythmock tools and the programs refuse
 the rest. **Options.** (1) Claude Code only: `--permission-prompt-tool
 mcp__rhythmock__<tool>` sends its questions to an MCP tool, which could hand
 them to the same approval box; it answers `{"behavior": "allow"}` or
@@ -382,7 +382,7 @@ Left open: several runs at once on one workspace are not prevented.
 
 **State (v0.23.0).** Only Claude Code is verified (entry and output reader,
 version 2.1.330). Codex, Gemini CLI, OpenCode and Copilot CLI are untested:
-their entries in `USER-DATA/agents/assistants.example.toml` and their readers
+their entries in `USER-DATA/agents/assistants.default.toml` and their readers
 in `agentlog.py` follow documentation only, and every run of them carries a
 WARNING. **Steps:** `docs/TESTING_AGENTS.md`, per program:
 `rhythmock agent verify -a NAME --record` on a computer where it is installed

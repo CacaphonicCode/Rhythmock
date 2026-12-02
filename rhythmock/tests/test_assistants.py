@@ -219,7 +219,7 @@ def test_the_assistant_tab_in_a_browser(pdk, tmp_path, monkeypatch):
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(f"http://127.0.0.1:{without.server_address[1]}")
             page.click("#tabs [data-tab=assist]")
-            page.wait_for_function("document.getElementById('anone').innerText.includes('assistants.example.toml')")
+            page.wait_for_function("document.getElementById('anone').innerText.includes('has none')")
             assert page.is_disabled("#bask")
 
             page.goto(f"http://127.0.0.1:{with_one.server_address[1]}")
@@ -393,3 +393,127 @@ def test_a_model_catalog_in_json_is_read_too(tmp_path):
     assert A._model_names(listing) == ["gemini-4-neon-xhigh", "gemini-3.8-flash-high"]     # agy models: name, description
     with pytest.raises(A.AssistantError, match="effort_in_model must be"):
         A.load(write(tmp_path / "a.toml", ("X", ECHO, 'effort_in_model = "#high"')))
+
+
+
+# ---------------------------------------------------------------- the default list, and setting agents up
+def test_the_default_list_is_used_until_the_owner_has_their_own():
+    from rhythmock.userdata import assistants_default, assistants_file, assistants_own
+    assert not assistants_own().exists() and assistants_file() == assistants_default()
+    names = [a["name"] for a in A.load(assistants_default())]
+    assert "Claude Code" in names and "Antigravity" in names
+    assistants_own().parent.mkdir(parents=True, exist_ok=True)
+    assistants_own().write_text('[[assistant]]\nname = "Mine"\ncommand = ["mine", "{prompt}"]\n')
+    assert assistants_file() == assistants_own()
+
+
+def test_an_agent_is_added_to_the_owners_own_list_made_from_the_default(tmp_path):
+    from rhythmock.userdata import assistants_default
+    own = tmp_path / "agents" / "assistants.toml"
+    added = A.add_entry({"name": "My agent", "command": "myagent -p {prompt} --json", "output": "json-lines",
+                         "model_option": "--model", "models": "m-a, m-b", "effort_option": "--effort",
+                         "efforts": "low, high", "setup": "myagent mcp add rhythmock {mcp_url}", "install": "https://x"},
+                        own, assistants_default())
+    assert added["command"] == ["myagent", "-p", "{prompt}", "--json"] and added["output"] == "json-lines"
+    assert added["model_args"] == ["--model", "{model}"] and added["models"] == ["m-a", "m-b"]
+    assert added["effort_args"] == ["--effort", "{effort}"] and added["efforts"] == ["low", "high"]
+    names = [a["name"] for a in A.load(own)]
+    assert names[-1] == "My agent" and "Claude Code" in names                  # the defaults came along
+    with pytest.raises(A.AssistantError, match='two assistants are called "My agent"'):
+        A.add_entry({"name": "My agent", "command": "x"}, own, assistants_default())
+    with pytest.raises(A.AssistantError, match="output must be one of"):
+        A.add_entry({"name": "Other", "command": "x", "output": "xml"}, own, assistants_default())
+    with pytest.raises(A.AssistantError, match="give the command"):
+        A.add_entry({"name": "Other", "command": " "}, own, assistants_default())
+
+
+def test_a_whole_list_is_checked_before_it_is_saved_and_the_default_comes_back(tmp_path):
+    own = tmp_path / "assistants.toml"
+    good = '[[assistant]]\nname = "One"\ncommand = ["one", "{prompt}"]\n'
+    assert [a["name"] for a in A.save_list(good, own)] == ["One"]
+    for bad, why in (("[[assistant]\nname = 1", "Expected"), ('[[assistant]]\nname = "x"\n', "command"),
+                     (good + good, 'two assistants are called "One"')):
+        with pytest.raises(A.AssistantError, match=why):
+            A.save_list(bad, own)
+        assert own.read_text() == good                                   # a refused list changes nothing
+    A.save_list(good.replace("One", "Two"), own)
+    assert (tmp_path / "assistants.toml.bak").read_text() == good        # the one before is kept
+    kept = A.reset_list(own)
+    assert not own.exists() and kept == tmp_path / "assistants.toml.bak" and "Two" in kept.read_text()
+    assert A.reset_list(own) is None
+
+
+def test_the_command_line_adds_shows_and_resets(tmp_path):
+    import subprocess
+    from rhythmock.userdata import assistants_own
+    run = lambda *args: subprocess.run([sys.executable, "-m", "rhythmock", "assistants", *args],
+                                       capture_output=True, text=True, timeout=120)
+    assert "the default list that comes with rhythmock" in run("path").stdout
+    r = run("add", "--name", "Mine", "--command", "mine -p {prompt}", "--model-option=--model", "--models", "a,b")
+    assert r.returncode == 0 and 'added "Mine"' in r.stdout
+    assert [a for a in A.load(assistants_own()) if a["name"] == "Mine"][0]["models"] == ["a", "b"]
+    assert "your own list" in run("path").stdout
+    assert "not added: " in run("add", "--name", "Mine", "--command", "x").stdout
+    assert "yours is kept as" in run("reset").stdout and not assistants_own().exists()
+
+
+def test_agents_are_set_up_from_the_page(pdk, tmp_path):
+    """The owner's request: a new agent can be set up from within the browser."""
+    pw = pytest.importorskip("playwright.sync_api")
+    from test_ui_browser import _browser
+    from rhythmock.ui import serve
+    from rhythmock.userdata import assistants_own
+    httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False)
+    try:
+        with pw.sync_playwright() as p:
+            browser = _browser(p)
+            page = browser.new_page(viewport={"width": 1500, "height": 1000})
+            errors, asked = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+            page.goto(f"http://127.0.0.1:{httpd.server_address[1]}")
+            page.click("#tabs [data-tab=assist]")
+            page.wait_for_function("document.getElementById('aname').options.length >= 5")   # the default list, as it is
+            assert "the default list that comes with rhythmock" in page.inner_text("#alistnote")
+            assert not page.is_visible("#bareset")
+            # add one with the form
+            page.click("#baadd")
+            page.wait_for_selector("#aaddbox", state="visible")             # opens once the formats are loaded
+            assert page.eval_on_selector("#adoutput", "s=>s.value") == "text"
+            page.fill("#adname", "My agent")
+            page.fill("#adcommand", f"{sys.executable} -c print('hi') {{prompt}}")
+            page.fill("#admodelopt", "--model")
+            page.fill("#admodels", "m1, m2")
+            page.click("#aaddbox button:has-text('Add')")
+            page.wait_for_function("[...document.getElementById('aname').options].some(o=>o.value=='My agent')")
+            assert page.eval_on_selector("#aname", "s=>s.value") == "My agent" and not page.is_visible("#aaddbox")
+            assert "your own" in page.inner_text("#alistnote") and page.is_visible("#bareset")
+            page.wait_for_function("document.getElementById('amodel').options.length == 4")    # its models, in the menu
+            assert [a["name"] for a in A.load(assistants_own())][-1] == "My agent"
+            # a mistake in the form is refused with the reason
+            page.click("#baadd")
+            page.wait_for_selector("#aaddbox", state="visible")
+            page.fill("#adname", "My agent")
+            page.fill("#adcommand", "x")
+            page.click("#aaddbox button:has-text('Add')")
+            page.wait_for_function("document.getElementById('msg').textContent.includes('two assistants are called')")
+            page.click("#aaddbox button:has-text('Cancel')")
+            # edit the whole list
+            page.click("#baedit")
+            page.wait_for_function("document.getElementById('aedittext').value.includes('My agent')")
+            text = page.input_value("#aedittext").replace('name = "My agent"', 'name = "Renamed agent"')
+            page.fill("#aedittext", text + "\nthis is not toml [\n")
+            page.click("#aeditbox button:has-text('Save')")
+            page.wait_for_function("document.getElementById('msg').textContent.includes('Expected')")
+            assert "My agent" in assistants_own().read_text()                 # nothing saved
+            page.fill("#aedittext", text)
+            page.click("#aeditbox button:has-text('Save')")
+            page.wait_for_function("[...document.getElementById('aname').options].some(o=>o.value=='Renamed agent')")
+            # and back to the default list
+            page.click("#bareset")
+            page.wait_for_function("document.getElementById('alistnote').innerText.includes('the default list')")
+            assert "Use the default list of agents again?" in asked[-1] and not assistants_own().exists()
+            assert errors == [], errors
+            browser.close()
+    finally:
+        httpd.shutdown()

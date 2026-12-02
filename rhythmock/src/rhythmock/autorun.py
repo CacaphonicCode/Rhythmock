@@ -104,8 +104,8 @@ def pick_assistant(found: list[dict], name: str | None, workdir: Path, source: P
     without a name: the first entry that is installed and not known to be unconnected.
     `source` is the file they were read from (for the message when there are none)."""
     if not found:
-        raise RunError(f"no assistants in {source or 'assistants.toml'}: copy assistants.example.toml (next to it, in USER-DATA/agents/) "
-                       "to assistants.toml (see `rhythmock assistants`)")
+        raise RunError(f"no assistants in {source or 'assistants.toml'}: add one (rhythmock assistants add, or the "
+                       "page's AI agents tab), or go back to the default list (rhythmock assistants reset)")
     if name:
         n = name.lower()
         exact = [a for a in found if a["name"].lower() == n]
