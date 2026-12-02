@@ -15,7 +15,7 @@ maintenance every time it is moved; it should stay fixed.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `.pixi/config.toml` (committed; the rest of `.pixi/` stays ignored):
+1. [x] `.pixi/config.toml` (committed; the rest of `.pixi/` stays ignored):
    `detached-environments = true`. Pixi keeps the environments in its own
    storage, named after the project's path; after a move it makes new ones by
    itself on the next `pixi run` (tried: it does).
