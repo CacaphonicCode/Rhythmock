@@ -599,12 +599,13 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         ("\n".join("  " + l for l in last) if last else "  (none)") + "\n"
     ok = not interrupted and not limit_hit and run_info.get("exit_code") == 0 and rep["all_done"] \
         and not rep.get("failed")
-    info = {"run": run_name, "folder": str(folder), "workspace": ws.name, "workspace_path": str(ws.path),
+    info = {"run": run_name, "paths": "relative to this file's folder (the run's folder), so it can be moved",
+            "folder": ".", "workspace": ws.name, "workspace_path": os.path.relpath(ws.path, folder),
             "assistant": a["name"], "model": model, "effort": effort, "prompt": prompt_text,
             "command": a["command"],          # as given to the program ({prompt} is the request), effort and model included
             "limits": {"tokens": max_tokens, "calls": max_calls, "minutes": round(timeout_s / 60, 1)},
             "stopped_by_limit": limit_hit, "helpers": not no_helpers, "tokens_used": used_tokens(tokens),
-            "inputs": [str(p) for p in inputs], "snapshot_before": snap["name"] if snap else None,
+            "inputs": [os.path.relpath(p, folder) for p in inputs], "snapshot_before": snap["name"] if snap else None,
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
             "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
             "untested": [w for w in untested if w.startswith("WARNING")], "notes": untested,

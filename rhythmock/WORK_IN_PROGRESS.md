@@ -16,7 +16,7 @@ workspace).
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] Paths written into result files are relative to the folder they are in
+1. [x] Paths written into result files are relative to the folder they are in
    (test battery: result.json, SUMMARY.md, RESULTS.md; agent runs:
    summary.json, report.json); older absolute ones still read.
 2. [ ] At the end of every agent run, its own folder gets the run's tool-call

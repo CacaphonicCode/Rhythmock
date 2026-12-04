@@ -426,15 +426,17 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
     res = {"key": c["key"], "case": case["name"], "category": case["category"], "title": case["title"],
            "chosen_agent": c.get("assistant"), "assistant": c.get("assistant") or "default",
            "model": c["model"] or "default", "effort": c["effort"] or "default", "helpers": c["helpers"],
-           "exit_code": code, "minutes": round(seconds / 60, 1), "run_folder": str(run_dir),
+           "exit_code": code, "minutes": round(seconds / 60, 1),
+           "paths": "relative to this file's folder (the run's folder), so it can be moved",
+           "run_folder": ".",
            "cpu_seconds": cpu["total"] if cpu else None, "cpu": cpu, "computer": computer_info}
     runs = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
     if runs:
         s = json.loads(runs[-1].read_text())
-        res.update(agent_run=str(runs[-1].parent), tokens=s.get("tokens_used"), stopped_by=s.get("stopped_by_limit"),
+        rel = runs[-1].parent.relative_to(run_dir).as_posix()           # workspace/runs/<its run>
+        res.update(agent_run=rel, tokens=s.get("tokens_used"), stopped_by=s.get("stopped_by_limit"),
                    tool_calls=(s.get("calls") or {}).get("n"), failed_calls=(s.get("calls") or {}).get("failed"),
-                   assistant=s.get("assistant"), log=str(runs[-1].parent / "report.txt"),
-                   reasoning=str(runs[-1].parent / "verbose-log.txt"))
+                   assistant=s.get("assistant"), log=f"{rel}/report.txt", reasoning=f"{rel}/verbose-log.txt")
     else:
         res["problem"] = "the agent run did not start (see agent.log)"
     try:
@@ -530,11 +532,15 @@ def summary_page(res: dict) -> str:
     text += [f"| {k} | {v if v is not None else ''} |" for k, v in rows]
     if res.get("check"):
         text += ["", "## The check against design.v", "", "```", res["check"]["text"], "```"]
+    link = lambda p: f"[`{p}`]({p})" if p else "(none)"
     text += ["", "## Where to read more", "",
-             f"* every step and every tool call, in order: `{res.get('log', '(none)')}`",
-             f"* the agent's reasoning step by step: `{res.get('reasoning', '(none)')}`",
-             f"* the request it was given: `{Path(res['run_folder']) / 'prompt.txt'}`",
-             f"* the workspace (open it: `pixi run rhythmock --workspace \"{Path(res['run_folder']) / 'workspace'}\" ui`)"]
+             "(Paths are relative to this file's folder, so it can be moved.)", "",
+             f"* every step and every tool call, in order: {link(res.get('log'))}",
+             f"* the agent's reasoning step by step: {link(res.get('reasoning'))}",
+             f"* the run as data, with its tool calls and the designs as they ended: {link(res.get('agent_run'))}",
+             f"* the request it was given: {link('prompt.txt')}; what the program printed: {link('agent.log')}",
+             "* the workspace: [`workspace/`](workspace/) (open it in the page: "
+             "`pixi run rhythmock --workspace \"<this folder>/workspace\" ui`)"]
     return "\n".join(text) + "\n"
 
 
@@ -586,11 +592,14 @@ def write_results(folder: Path, results: list[dict], settings: dict):
               "Each run's own page (the case name above) has its summary, the check's full answer, and where its "
               "complete log and the agent's step-by-step reasoning are."]
     lines += ["", "## Where everything is", "",
-              f"* this page: `{folder / 'RESULTS.md'}`; the same as data: `{folder / 'results.json'}`",
-              *([f"* the charts: `{folder / 'charts'}/` ({', '.join(p.name for p in charts)})"] if charts else []),
-              f"* every run: `{folder / 'runs'}/<run>/`: `SUMMARY.md`, `agent.log`, `prompt.txt`, and its "
-              "workspace with the agent's full log (`report.txt`) and reasoning (`verbose-log.txt`)",
-              *([f"* runs stopped half-way, kept as they were: `{folder / 'stopped'}/`"]
+              "Paths are relative to this page's folder, so the folder can be moved or copied whole.", "",
+              "* this page: `RESULTS.md`; the same as data: [`results.json`](results.json); the settings and "
+              "the plan: [`battery.json`](battery.json)",
+              *([f"* the charts: [`charts/`](charts/) ({', '.join(p.name for p in charts)})"] if charts else []),
+              "* every run: [`runs`](runs)`/<run>/`: `SUMMARY.md`, `result.json`, `agent.log`, `prompt.txt`, "
+              "and its workspace with the agent's full log (`report.txt`), its reasoning (`verbose-log.txt`), "
+              "its tool calls and its designs as they ended",
+              *(["* runs stopped half-way, kept as they were: [`stopped/`](stopped/)"]
                 if (folder / "stopped").exists() else [])]
     (folder / "RESULTS.md").write_text("\n".join(lines) + "\n")
     return charts

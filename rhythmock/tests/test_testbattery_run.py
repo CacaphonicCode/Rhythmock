@@ -422,3 +422,32 @@ def test_a_stop_with_several_runs_stops_them_all_and_grades_none(tmp_path, stand
     assert [b["done"] for b in B.overview()] == [0] and not list((folder / "runs").glob("*/result.json"))
     assert not (folder / "runs" / "1-trivial__xor2__Slow__default__default__helpers").exists()   # never started
     assert _wait_until(lambda: not _processes_mentioning(folder), 20), _processes_mentioning(folder)
+
+
+# ------------------------------------------------- results that can be moved between computers
+
+def test_a_test_battery_folder_can_be_moved_and_its_links_still_work(tmp_path, stand_in):
+    """The owner: every result in its own folder, easy to analyse and to move between devices."""
+    import re
+    import shutil
+    combos = B.combinations(B.cases(["inv"]), [None], [None], [True], assistant="Stand-in")
+    here = tmp_path / "made-here" / "tb"
+    B.run_battery(here, combos, assistant=None, assistants_path=str(stand_in), minutes=5, max_tokens=None,
+                  max_calls=None, spice_vectors=0, out=lambda *_: None)
+    there = tmp_path / "another-computer" / "copied"
+    shutil.move(str(here), str(there))
+    run = there / "runs" / combos[0]["key"]
+    # the pages and results point at nothing where it was made (the agent-run records keep the
+    # agent's own tool-call arguments as they were sent: a record of what happened)
+    for f in (there / "RESULTS.md", there / "results.json", run / "SUMMARY.md", run / "result.json"):
+        assert str(here) not in f.read_text(), f
+    res = json.loads((run / "result.json").read_text())
+    for key in ("log", "reasoning", "agent_run"):       # relative to the run's folder, and there
+        assert not Path(res[key]).is_absolute() and (run / res[key]).exists(), key
+    for page in (there / "RESULTS.md", run / "SUMMARY.md"):
+        links = re.findall(r"\]\(([^)]+)\)", page.read_text())
+        assert links and all((page.parent / link).exists() for link in links), (page, links)
+    [summary] = run.glob("workspace/runs/*/summary.json")
+    s = json.loads(summary.read_text())
+    assert s["folder"] == "." and (summary.parent / s["workspace_path"]).resolve() == (run / "workspace").resolve()
+    assert all((summary.parent / p).exists() for p in s["inputs"]) and s["inputs"]
