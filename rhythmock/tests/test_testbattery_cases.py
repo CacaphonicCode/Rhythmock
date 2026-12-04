@@ -1,15 +1,15 @@
-"""The Verilog battery (rhythmock/battery/): every testbench passes on its design and
+"""The Verilog test battery (rhythmock/test-battery/): every testbench passes on its design and
 catches a broken copy of it, every design synthesizes, and cases can be chosen by
 category or name."""
 import re
 
 import pytest
 
-from rhythmock import battery
+from rhythmock import testbattery
 from rhythmock.api import Session
 from rhythmock.verilog_sim import simulate
 
-CASES = battery.cases()
+CASES = testbattery.cases()
 
 # one small change per design that the testbench must notice (the first that applies)
 BREAKS = (("~(", "("), (" & ", " | "), (" ^ ", " | "), (" + ", " - "), ("<= 1'b0", "<= 1'b1"), ("? b : a", "? a : b"),
@@ -35,7 +35,7 @@ def _broken(text: str) -> str:
 
 def test_there_are_cases_in_every_category():
     assert len(CASES) >= 24
-    assert {c["category"] for c in CASES} == set(battery.CATEGORIES)
+    assert {c["category"] for c in CASES} == set(testbattery.CATEGORIES)
     assert [c["category"] for c in CASES] == sorted(c["category"] for c in CASES)
 
 
@@ -60,10 +60,10 @@ def test_every_design_synthesizes(pdk, tmp_path):
 
 
 def test_cases_are_chosen_by_category_name_or_pattern():
-    assert {c["category"] for c in battery.cases(["2-simple"])} == {"2-simple"}
-    assert battery.cases(["2"]) == battery.cases(["simple"]) == battery.cases(["2-simple"])
-    assert [c["name"] for c in battery.cases(["inv", "mult4"])] == ["inv", "mult4"]
-    assert {c["name"] for c in battery.cases(["*adder*"])} >= {"half_adder", "full_adder", "adder4", "adder8"}
-    assert battery.cases(["inv", "1"])[0]["name"] == "and_or"            # in battery order, each once
-    with pytest.raises(battery.CaseError, match="no case matches 'nothing'"):
-        battery.cases(["nothing"])
+    assert {c["category"] for c in testbattery.cases(["2-simple"])} == {"2-simple"}
+    assert testbattery.cases(["2"]) == testbattery.cases(["simple"]) == testbattery.cases(["2-simple"])
+    assert [c["name"] for c in testbattery.cases(["inv", "mult4"])] == ["inv", "mult4"]
+    assert {c["name"] for c in testbattery.cases(["*adder*"])} >= {"half_adder", "full_adder", "adder4", "adder8"}
+    assert testbattery.cases(["inv", "1"])[0]["name"] == "and_or"            # in test battery order, each once
+    with pytest.raises(testbattery.CaseError, match="no case matches 'nothing'"):
+        testbattery.cases(["nothing"])

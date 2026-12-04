@@ -1,5 +1,5 @@
 # The default list of AI agent programs, from any provider, that rhythmock can start:
-# from the web page's AI agents tab, `rhythmock agent prompt` and the battery.
+# from the web page's AI agents tab, `rhythmock agent prompt` and the test battery.
 #
 # rhythmock uses this list as it is, unless you have a list of your own: assistants.toml
 # in this folder (not committed). Yours is made for you when you add or edit an agent on
@@ -26,7 +26,7 @@
 #   model_args (optional) appended to the command when a model is chosen
 #             (`rhythmock agent -m MODEL ...`); "{model}" is replaced by it
 #   effort_args (optional) appended when an effort level is chosen (`rhythmock
-#             agent prompt -e LEVEL`, the battery); "{effort}" is replaced by it.
+#             agent prompt -e LEVEL`, the test battery); "{effort}" is replaced by it.
 #             Programs name their levels differently, or have none.
 #   models    (optional) model names to offer in the page's model menu (and
 #             `rhythmock agent models`), e.g. ["opus", "sonnet"]
@@ -82,7 +82,7 @@ output = "claude-stream-json"                # reasoning (as summaries), every s
 verified = "2.1.330 (Claude Code), 2026-11-21"   # tested with rhythmock (rhythmock agent verify)
 model_args = ["--model", "{model}"]          # e.g. -m opus, -m sonnet, or a full model name
 efforts = ["low", "medium", "high", "xhigh", "max"]   # its --help (2.1.332)
-effort_args = ["--effort", "{effort}"]       # -e low | medium | high | xhigh | max (rhythmock agent prompt, the battery)
+effort_args = ["--effort", "{effort}"]       # -e low | medium | high | xhigh | max (rhythmock agent prompt, the test battery)
 models = ["fable", "opus", "sonnet", "haiku"]   # the page's model menu; each checked with Claude Code 2.1.332 (2026-11-30)
 install = "https://code.claude.com/docs"
 

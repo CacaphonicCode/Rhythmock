@@ -261,6 +261,13 @@ def program_version(a: dict) -> str | None:
     return (text.splitlines() or [""])[0][:120] if code == 0 else None
 
 
+def fixed_address(a: dict) -> bool:
+    """True for a program that is connected to rhythmock once, at a fixed address (its
+    `setup` names {mcp_url}, its command does not): every run of it reaches whatever
+    server holds that address, not necessarily the run's own."""
+    return "{mcp_url}" in (a.get("setup") or "") and not any("{mcp_url}" in c for c in a["command"])
+
+
 def health(a: dict, mcp_url: str | None, workdir: Path) -> dict:
     """What can be known about an assistant without asking its AI anything (free, a few
     seconds): installed? starts? connected to rhythmock? `ready` is the overall verdict."""

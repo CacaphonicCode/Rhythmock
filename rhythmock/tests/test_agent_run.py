@@ -376,7 +376,7 @@ def test_no_assistants_is_explained_not_a_crash(tmp_path):
         autorun.pick_assistant([], None, tmp_path, empty)
 
 
-# ---------------------------------------------- effort, limits, no helpers (for the battery)
+# ---------------------------------------------- effort, limits, no helpers (for the test battery)
 def test_an_effort_level_is_added_from_effort_args(tmp_path):
     conf = tmp_path / "a.toml"
     conf.write_text('[[assistant]]\nname = "Claude Code"\ncommand = ["claude-x", "{prompt}"]\n'
@@ -443,3 +443,25 @@ def test_without_helpers_the_automatic_tools_are_not_offered(tmp_path, monkeypat
     s = json.loads((run / "summary.json").read_text())
     assert code == 1 and s["helpers"] is False and not s["success"]
     assert "auto_place" in (run / "report.txt").read_text()
+
+
+def test_a_program_connected_at_a_fixed_address_is_not_sent_to_a_busy_one(tmp_path, monkeypatch):
+    """Codex, Antigravity, ... are connected once at 8765. While the page holds that address,
+    a run of theirs would work on the page's open workspace: refused, with the reason."""
+    import socket
+    conf = _stand_in(tmp_path, monkeypatch)
+    conf.write_text(conf.read_text() + 'setup = "connect it once: stand-in mcp add rhythmock {mcp_url}"\n')
+    from rhythmock import assistants as A
+    [entry] = A.load(conf)
+    assert A.fixed_address(entry)
+    assert not A.fixed_address({**entry, "command": entry["command"] + ["{mcp_url}"]})   # given the address: fine
+    busy = socket.socket()
+    busy.bind(("127.0.0.1", 0))
+    busy.listen()
+    try:
+        with pytest.raises(autorun.RunError, match="fixed address .*in use, normally by the page"):
+            autorun.prompt("anything", assistant="stand", workspace=tmp_path / "ws", assistants_path=str(conf),
+                           ui_port=0, mcp_port=busy.getsockname()[1], timeout_s=30)
+    finally:
+        busy.close()
+    assert not (tmp_path / "ws" / "runs").exists()                  # refused before anything was made

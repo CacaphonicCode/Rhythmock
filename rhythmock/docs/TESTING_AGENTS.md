@@ -153,7 +153,7 @@ programs' own documentation on 2026-11-30; "checked" means tried here.
 
 | program | model | list of models | effort level |
 |---|---|---|---|
-| Claude Code | `--model`; fable, opus, sonnet, haiku (each checked with a one-word run) | no command; the four names are listed | `--effort` low, medium, high, xhigh, max (its `--help`; used in the battery pilot) |
+| Claude Code | `--model`; fable, opus, sonnet, haiku (each checked with a one-word run) | no command; the four names are listed | `--effort` low, medium, high, xhigh, max (its `--help`; used in the test battery pilot) |
 | Codex | `-m` | `codex debug models`, "the raw model catalog Codex sees"; its format is not documented, so one name per line and JSON are both read (not installed here) | no option; `-c model_reasoning_effort="LEVEL"` (`-c` is documented for `codex exec`, the key in its config reference). Levels "such as low, medium, high, xhigh, max, or ultra"; "available levels depend on the model" |
 | Antigravity CLI | `--model` with a slug from `agy models` (e.g. gemini-4-hydrogen-medium) | `agy models` (name and description per line are read) | `--effort` low, medium, high, xhigh, max ("depending on the model") |
 | Gemini CLI | `-m`; aliases auto, pro, flash, flash-lite (or a full name) | no command (only the interactive `/model` dialog) | none per run: thinking is set only in `settings.json` (`thinkingConfig`). Its docs say it was replaced by Antigravity CLI on 2026-06-18 |

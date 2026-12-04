@@ -11,7 +11,7 @@ sequence, that makes an output differ.
   every input sequence is covered, by induction (Yosys `sat -tempinduct`). If the
   induction does not close within `max_steps` cycles, a bounded check is made
   instead: "bounded" means no difference within that many cycles after reset, which
-  is weaker than a proof and is said so. (Of the battery's 28 cases, two counters
+  is weaker than a proof and is said so. (Of the test battery's 28 cases, two counters
   with 8-bit state, accum8 and counter8, end "bounded": the induction does not close
   for them, even at 60 cycles, although each side's memory matches bit for bit. Not
   looked into further, by the owner's wish to keep away from deep technical work.)
