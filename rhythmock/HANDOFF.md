@@ -16,6 +16,23 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.47.0 (2026-12-04): run folders that can be moved and analysed on their own
+
+The owner: every result of an agent's run in its own folder, easy to analyse
+and to move between devices.
+
+* Paths in result files are relative to the file's own folder: test battery
+  `result.json` (`run_folder` ".", `agent_run`, `log`, `reasoning`),
+  `SUMMARY.md` and `RESULTS.md` (now Markdown links), agent runs'
+  `summary.json` / `report.json` (`folder` ".", `workspace_path`, `inputs`;
+  `"paths"` says so). The agent's own tool-call arguments stay as sent (a
+  record). Absolute paths printed to a terminal or the page stay absolute.
+* `Workspace.keep_with_run(folder, since, inputs)`: at the end of every run
+  (autorun.prompt; the page's runs in `Runner`), the run folder gets its
+  lines of activity.jsonl, `designs/<design>/` for the designs it touched
+  (copied as they ended) and `inputs/`; `summary.json` `kept_here`.
+* Test: a finished test battery moved to another folder keeps every link.
+
 ## v0.46.0 (2026-12-04): verify an agent program from the page
 
 The owner: can an agent be verified via the UI?

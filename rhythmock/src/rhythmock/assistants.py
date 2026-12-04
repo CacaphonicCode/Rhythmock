@@ -576,7 +576,15 @@ class Runner:
                   + "".join(f"{stamp(ts)} {kind:<6} {line}\n" for ts, kind, line in events)
                   + f"\n----- end: {end}, {minutes:.1f} min -----\n\n----- summary -----\n" + summary)
         (folder / "report.txt").write_text(report, encoding="utf-8")
-        info = {"run": folder.name, "folder": str(folder), "workspace": ws.name, "workspace_path": str(ws),
+        from .workspaces import Workspace
+        try:                                  # the run's folder gets its tool calls and its designs as they ended
+            kept = Workspace(ws).keep_with_run(folder, t0)
+        except OSError as e:
+            kept = {"designs": [], "problem": f"{type(e).__name__}: {e}"}
+        info = {"run": folder.name, "paths": "relative to this file's folder (the run's folder), so it can be moved",
+                "kept_here": {"activity": "activity.jsonl", "designs": [f"designs/{d}" for d in kept["designs"]],
+                              **({"problem": kept["problem"]} if kept.get("problem") else {})},
+                "folder": ".", "workspace": ws.name, "workspace_path": os.path.relpath(ws, folder),
                 "assistant": a["name"], "model": model, "effort": run.get("effort"), "source": "web page",
                 "prompt": run["request"], "command": a["command"],
                 "minutes": round(minutes, 2), "interrupted": run["stopped"], "exit_code": run["exit_code"],

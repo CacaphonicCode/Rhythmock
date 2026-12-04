@@ -212,6 +212,36 @@ class Workspace:
         return [d.name for d in sorted(self.path.iterdir()) if d.is_dir() and d.name not in RESERVED
                 and ((d / "schematic.json").exists() or (d / "layout.json").exists())]
 
+    def keep_with_run(self, folder: Path, since: float, inputs=()) -> dict:
+        """Copy into a run's own folder what the run did, so that the folder is complete by itself
+        (to analyse, or to move to another computer): its lines of the tool-call log
+        (activity.jsonl, from `since` on), the designs it worked on as they ended (designs/), and
+        the files it was given (inputs/). The workspace itself is not changed."""
+        folder = Path(folder)
+        lines, touched = [], []
+        log = self.path / "activity.jsonl"
+        for line in (log.read_text(encoding="utf-8").splitlines() if log.exists() else []):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if (r.get("ts") or 0) >= since:
+                lines.append(line)
+                if r.get("design") and r["design"] not in touched:
+                    touched.append(r["design"])
+        (folder / "activity.jsonl").write_text("".join(l + "\n" for l in lines), encoding="utf-8")
+        designs = [d for d in touched if d in self.designs()]
+        for d in designs:
+            shutil.copytree(self.path / d, folder / "designs" / d, dirs_exist_ok=True)
+        kept_inputs = []
+        for p in inputs:
+            p = Path(p)
+            if p.is_file():
+                (folder / "inputs").mkdir(exist_ok=True)
+                shutil.copy2(p, folder / "inputs" / p.name)
+                kept_inputs.append(f"inputs/{p.name}")
+        return {"calls": len(lines), "designs": designs, "inputs": kept_inputs}
+
     @property
     def inputs_dir(self) -> Path:
         return self.path / "inputs"

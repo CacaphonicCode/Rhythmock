@@ -113,6 +113,14 @@ design with the helpers takes about a minute and a few hundred thousand tokens
   where to read more: `report.txt` (every step and tool call, in order) and
   `verbose-log.txt` (the agent's reasoning step by step) of its agent run, the
   request it was given, and its workspace (open it in the page).
+* Every agent run's own folder (`runs/<run>/workspace/runs/<its run>/`) also
+  holds its design-tool calls (`activity.jsonl`), its designs as they ended
+  (`designs/`) and the files it was given (`inputs/`).
+* **Moving it**: paths written in `RESULTS.md`, `SUMMARY.md`, `result.json` and
+  the agent runs' `summary.json` are relative to the file's own folder, so a
+  test battery's folder, or one run's, can be copied to another computer and
+  read there with every link working. (The agent's own tool-call arguments in
+  the records are kept as it sent them.)
 * `test-battery.log`: what the runner printed (for one started from the page).
 * `stopped/`: a run that was stopped half-way, kept as it was; carrying on
   starts that run afresh, so it is graded fairly.

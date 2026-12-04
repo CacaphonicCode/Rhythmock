@@ -4,6 +4,7 @@ import http.client
 import json
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -311,6 +312,9 @@ def test_a_task_from_the_page_leaves_a_run_folder(tmp_path):
     assert "agent  ● done: Route the design." in (f / "report.txt").read_text()
     j = json.loads((f / "summary.json").read_text())
     assert j["source"] == "web page" and j["model"] == "m1" and j["tokens"]["total"] == 12 and j["success"]
+    # its folder is complete by itself: paths relative to it, and its own tool-call log
+    assert j["folder"] == "." and (f / j["workspace_path"]).resolve() == Path(ws).resolve()
+    assert (f / "activity.jsonl").exists() and j["kept_here"]["activity"] == "activity.jsonl"
     r.start(a, "anything", None, None, None, test=True)        # the Test button
     wait(r)
     assert len(W.Workspace(ws).runs()) == 1

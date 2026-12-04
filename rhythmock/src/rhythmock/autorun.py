@@ -21,6 +21,10 @@ a workspace it makes a new one.
         summary.txt     the run in a few lines and where each design stands
         summary.json    the same as data
         server.log      rhythmock's own server messages
+        activity.jsonl  its design-tool calls (its lines of the workspace's log)
+        designs/        the designs it worked on, as they ended
+        inputs/         the files it was given
+    Paths written in these files are relative to the folder, so it can be moved.
 
 The agent program runs in the run folder, unless the workspace sits inside a
 folder with instruction files for agents (CLAUDE.md, AGENTS.md, a git
@@ -570,6 +574,12 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         if tmp_cwd:
             shutil.rmtree(tmp_cwd, ignore_errors=True)
 
+    # the run's folder gets what it did (its tool calls, its designs as they ended, its files),
+    # so that it is complete by itself: to analyse, or to move to another computer
+    try:
+        kept = ws.keep_with_run(folder, t0, inputs)
+    except OSError as e:
+        kept = {"calls": None, "designs": [], "inputs": [], "problem": f"{type(e).__name__}: {e}"}
     st = runner.status(since) if runner.run else {"run": None}
     for line in st.get("lines") or []:                           # what came after the last look
         agent_lines.append(line)
@@ -599,12 +609,16 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         ("\n".join("  " + l for l in last) if last else "  (none)") + "\n"
     ok = not interrupted and not limit_hit and run_info.get("exit_code") == 0 and rep["all_done"] \
         and not rep.get("failed")
-    info = {"run": run_name, "folder": str(folder), "workspace": ws.name, "workspace_path": str(ws.path),
+    info = {"run": run_name, "paths": "relative to this file's folder (the run's folder), so it can be moved",
+            "folder": ".", "workspace": ws.name, "workspace_path": os.path.relpath(ws.path, folder),
             "assistant": a["name"], "model": model, "effort": effort, "prompt": prompt_text,
             "command": a["command"],          # as given to the program ({prompt} is the request), effort and model included
             "limits": {"tokens": max_tokens, "calls": max_calls, "minutes": round(timeout_s / 60, 1)},
             "stopped_by_limit": limit_hit, "helpers": not no_helpers, "tokens_used": used_tokens(tokens),
-            "inputs": [str(p) for p in inputs], "snapshot_before": snap["name"] if snap else None,
+            "inputs": kept["inputs"] or [os.path.relpath(p, folder) for p in inputs],
+            "kept_here": {"activity": "activity.jsonl", "designs": [f"designs/{d}" for d in kept["designs"]],
+                          **({"problem": kept["problem"]} if kept.get("problem") else {})},
+            "snapshot_before": snap["name"] if snap else None,
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
             "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
             "untested": [w for w in untested if w.startswith("WARNING")], "notes": untested,
