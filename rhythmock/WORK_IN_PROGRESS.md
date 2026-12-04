@@ -6,14 +6,35 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-12-02, v0.43.0)
+## Goal (2026-12-04): the battery for several agent programs at once, and from the page
 
-The default agent list, and agents set up from the page (`HANDOFF.md`,
-v0.43.0); moving the project needs no maintenance (v0.42.0); Antigravity's
-output is read (v0.41.0; unverified until a real run passes `agent verify`).
-Parasitics work (B12) on hold; for now, no deep or highly technical changes
-(the owner, 2026-11-30). Write the next goal and plan here (template below)
-and commit before starting.
+**Why.** The owner wants to run the whole Verilog battery for chosen models through
+chosen agent programs (Claude Code, Codex, Antigravity, ...) in one go, from a script
+or from the web page. `pixi run battery` did one program per batch, and only from
+the command line.
+
+**Plan** (tick when committed; each step is its own commit):
+
+1. [ ] Guard: a program connected to rhythmock once at the fixed address
+   (8765) is refused a run when something else (normally the page,
+   `pixi run ui`) holds that address: it would work on the page's open
+   workspace instead of the run's.
+2. [ ] Battery library and script: several programs in one batch
+   (`--use "Claude Code: sonnet,opus @ low,high"`, repeatable); the program is
+   part of each run's name and of the results tables; the plan is kept in
+   battery.json so `--resume` needs no guessing.
+3. [ ] The page: a Battery section on the AI agents tab (cases, programs with
+   their models and effort levels, helpers, limits; list the runs, start, stop,
+   progress and results), the same settings as the script; tests.
+4. [ ] Docs (BATTERY.md, README, OWNER_GUIDE, HANDOFF), version 0.44.0, full suite.
+
+**If you pick this up half-way:** `git log` shows which steps are committed. A
+step that is not ticked here and has no commit has not been started, whatever
+files you find; run `git status` and `pixi run test` first.
+
+## Log
+
+(newest first)
 
 ## Template
 
