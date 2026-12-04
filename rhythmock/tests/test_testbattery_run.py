@@ -263,7 +263,9 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
     from test_ui_browser import _browser
     from rhythmock.api import Session
     from rhythmock.ui import serve
-    httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=stand_in)
+    listed = tmp_path / "listed.toml"                    # the program names its models and effort levels
+    listed.write_text(stand_in.read_text() + 'models = ["m1", "m2"]\nefforts = ["low", "high"]\n')
+    httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=listed)
     try:
         with pw.sync_playwright() as p:
             browser = _browser(p)
@@ -280,15 +282,31 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             assert page.eval_on_selector_all("#tbcats input:checked", "xs=>xs.map(x=>x.value)") == ["1-trivial"]
             page.click("#tbadd")
             assert page.locator("#tbuses .tbuse").count() == 2
-            page.fill("#tbuses .tbuse:nth-child(2) .tbm", "m1, m2")
-            page.fill("#tbuses .tbuse:nth-child(2) .tbe", "low")
+            # models and effort levels: dropdowns with a tick per entry, from the program's own list
+            row = "#tbuses .tbuse:nth-child(2)"
+            page.wait_for_selector(f"{row} .tbm input[value=m2]", state="attached")
+            assert page.inner_text(f"{row} .tbm summary") == "(its own)"
+            page.click(f"{row} .tbm summary")
+            assert page.eval_on_selector_all(f"{row} .tbm .mpbox label", "ls=>ls.map(l=>l.textContent.trim())")[:3] == \
+                ["(its own)", "m1", "m2"]
+            page.check(f"{row} .tbm input[value=m1]")
+            page.check(f"{row} .tbm input[value=m2]")
+            assert page.inner_text(f"{row} .tbm summary") == "m1, m2"
+            page.click(f"{row} .tbe summary")                        # opening one menu closes the other
+            assert not page.is_visible(f"{row} .tbm .mpbox") and page.is_visible(f"{row} .tbe .mpbox")
+            assert page.eval_on_selector_all(f"{row} .tbe .mpbox label", "ls=>ls.map(l=>l.textContent.trim())")[:3] == \
+                ["(its own)", "low", "high"]
+            page.check(f"{row} .tbe input[value=low]")
+            page.click("#tbroot")                                    # a click elsewhere closes it
+            assert not page.is_visible(f"{row} .tbe .mpbox") and page.inner_text(f"{row} .tbe summary") == "low"
+            assert page.locator("#tbuses input.tbm, #tbuses input.tbe").count() == 0     # no text fields for them
             page.select_option("#tbhelpers", "on")
             page.click("#tblist")
             page.wait_for_function("document.getElementById('tbplan').textContent.includes('run(s)')")
             assert "18 run(s)" in page.inner_text("#tbplan")       # 6 cases x (1 + 2 models x 1 level), helpers on
             assert "1-trivial__inv__Stand-in__m2__low__helpers" in page.inner_text("#tbplan")
             # just one case, one program: start it, after the question about the allowance
-            page.click("#tbuses .tbuse:nth-child(2) button")
+            page.click("#tbuses .tbuse:nth-child(2) .tbx")
             page.uncheck("#tbcats input[value='1-trivial']")
             page.fill("#tbnames", "inv")
             page.fill("#tbmin", "5")

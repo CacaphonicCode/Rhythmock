@@ -549,6 +549,12 @@ table{border-collapse:collapse;width:100%} td{padding:3px 4px;border-bottom:1px 
 .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:5px 0}
 ol.steps{margin:4px 0 8px;padding-left:20px} ol.steps li{margin:2px 0} #aother code{user-select:all} .lnk{color:var(--accent);cursor:pointer}
 code{background:#eef0f3;padding:0 3px;border-radius:3px}
+.mpick{display:inline-block;position:relative;vertical-align:middle}
+.mpick>summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:4px;background:#fff;padding:2px 22px 2px 8px;min-width:130px;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative}
+.mpick>summary::-webkit-details-marker{display:none} .mpick>summary::after{content:"\25BE";position:absolute;right:7px;color:var(--muted)}
+.mpick.off>summary{color:var(--muted);background:var(--soft)}
+.mpbox{position:absolute;z-index:30;left:0;top:100%;margin-top:2px;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.12);padding:6px 8px;min-width:100%;max-height:280px;overflow:auto;white-space:nowrap}
+.mpbox label{display:block;padding:1px 0}
 .muted{color:var(--muted)} .out{white-space:pre-wrap;word-break:break-all;background:var(--soft);padding:6px;max-height:300px;overflow:auto;margin:4px 0;border-radius:6px}
 .out.okbox{background:var(--okbg);color:var(--ok)} .out.badbox{background:var(--badbg);color:var(--bad)}
 textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6b5;border-radius:6px;padding:5px}
@@ -815,10 +821,10 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <details id="tbnew"><summary><b>New test battery...</b></summary>
   <div class="row"><span class="opt" title="the cases are grouped by size; tick the groups to run">cases</span> <span id="tbcats"></span></div>
   <div class="row"><span class="opt" style="flex:1" title="cases by name, separated by commas (* matches anything); added to the groups ticked above. Nothing ticked and no names: all cases">or by name <input id="tbnames" style="width:100%" placeholder="e.g. inv, adder4, *counter*"></span></div>
-  <div><b>agent programs</b> <span class="muted">models and effort levels separated by commas; empty = the program's own</span></div>
+  <div><b>agent programs</b> <span class="muted">tick one or more models and effort levels in each menu; every one ticked makes runs of its own; nothing ticked = the program's own</span></div>
   <div id="tbuses"></div>
   <div class="row"><button id="tbadd" onclick="tbAddUse()">+ another agent program</button></div>
-  <div class="row"><span class="opt" title="the automatic place-and-route tools: offered (on), not offered (off: the agent draws the layout itself), or each case both ways">helpers <select id="tbhelpers"><option value="both">both: with and without</option><option value="on">on</option><option value="off">off</option></select></span>
+  <div class="row"><span class="opt" title="auto_place, auto_route and add_power_straps: rhythmock's tools that place the cells and draw the wiring automatically. Offered: the test mostly measures whether the agent drives the steps sensibly. Not offered: the agent must place and wire the layout itself, which is far harder. Both: every case is run both ways">automatic layout tools <select id="tbhelpers"><option value="both">both: offered, and not offered</option><option value="on">offered</option><option value="off">not offered (the agent lays out by hand)</option></select></span>
    <span class="opt" title="a run is stopped after this long">minutes per run <input id="tbmin" size="4" value="30"></span>
    <span class="opt" title="a run is stopped when the program reports more tokens than this (empty: no limit)">tokens per run <input id="tbtok" size="8" placeholder="no limit"></span>
    <span class="opt" title="a run is stopped after this many design-tool calls (empty: no limit)">tool calls per run <input id="tbcalls" size="5" placeholder="no limit"></span>
@@ -1399,17 +1405,39 @@ async function loadTestBattery(){let j;try{j=await get('/api/testbattery')}catch
 function tbNames(d){const s=d.querySelector('select'),keep=s.value;
   s.innerHTML=aList.map(a=>`<option value="${esc(a.name)}">${esc(a.name)}${a.found?'':' (not installed)'}</option>`).join('');
   if(aList.some(a=>a.name==keep))s.value=keep;else{const r=aList.find(a=>a.found);if(r)s.value=r.name}}
+// A dropdown with ticks, for several choices at once: the models, or the effort levels, of one
+// program ("" = the program's own). Each choice ticked makes runs of its own.
+function multiPick(cls,title){const d=document.createElement('details');d.className='mpick '+cls;
+  d.innerHTML=`<summary title="${esc(title)}">(its own)</summary><div class="mpbox"></div>`;return d}
+function mpFill(d,items,offNote){const keep=mpValues(d),box=d.querySelector('.mpbox');d.classList.toggle('off',!!offNote);
+  box.innerHTML=offNote?`<div class="muted">${esc(offNote)}</div>`:`<label><input type="checkbox" value=""> (its own)</label>`
+    +items.map(x=>`<label><input type="checkbox" value="${esc(x)}"> ${esc(x)}</label>`).join('')
+    +`<label class="mpother"><input type="checkbox" value="__other"> other: <input class="mpname" size="16" placeholder="a name; several with commas"></label>`;
+  for(const c of box.querySelectorAll('input[type=checkbox]')){if(keep.includes(c.value))c.checked=true;c.onchange=()=>mpShow(d)}
+  const o=box.querySelector('.mpname');if(o)o.oninput=()=>{box.querySelector('input[value=__other]').checked=!!o.value.trim();mpShow(d)};
+  mpShow(d)}
+function mpValues(d){const out=[];for(const c of d.querySelectorAll('.mpbox input[type=checkbox]:checked'))
+  if(c.value==='__other')out.push(...d.querySelector('.mpname').value.split(',').map(x=>x.trim()).filter(x=>x));else out.push(c.value);
+  return out}
+function mpShow(d){const v=mpValues(d);d.querySelector('summary').textContent=v.length?v.map(x=>x||'(its own)').join(', '):'(its own)'}
+function mpText(d){return mpValues(d).map(x=>x||'default').join(', ')}
+document.addEventListener('click',e=>{for(const d of document.querySelectorAll('details.mpick[open]'))if(!d.contains(e.target))d.open=false});
 function tbAddUse(){const d=document.createElement('div');d.className='row tbuse';
-  d.innerHTML=`<select class="tba" title="the agent program"></select> <span class="opt">models <input class="tbm" size="20" placeholder="(its own)"></span>
-   <span class="opt">effort <input class="tbe" size="14" placeholder="(its own)"></span> <button title="leave this program out">&times;</button> <span class="muted tbhint"></span>`;
-  d.querySelector('button').onclick=()=>d.remove();const s=d.querySelector('select');s.onchange=()=>tbHint(d);
-  $('tbuses').appendChild(d);tbNames(d);tbHint(d)}
-async function tbHint(d){const n=d.querySelector('select').value;let m={};try{m=await get('/api/assistant/models?name='+encodeURIComponent(n))}catch(e){}
-  d.querySelector('.tbhint').textContent=[(m.models||[]).length?'models: '+m.models.join(', '):m.choosable===false?'no choice of model':'',
-    (m.efforts||[]).length?'levels: '+m.efforts.join(', '):m.effort_choosable===false?'no choice of effort':''].filter(x=>x).join('; ')}
+  d.innerHTML=`<select class="tba" title="the agent program"></select> <span class="opt">models <span class="tbmslot"></span></span>
+   <span class="opt">effort <span class="tbeslot"></span></span> <button class="tbx" title="leave this program out">&times;</button>`;
+  d.querySelector('.tbmslot').appendChild(multiPick('tbm','the models to try: tick one or more; each makes runs of its own'));
+  d.querySelector('.tbeslot').appendChild(multiPick('tbe','the effort levels to try: tick one or more; each makes runs of its own'));
+  d.querySelector('.tbx').onclick=()=>d.remove();const s=d.querySelector('select');s.onchange=()=>tbChoices(d);
+  $('tbuses').appendChild(d);tbNames(d);tbChoices(d)}
+// The menus' entries: what the chosen program offers (the same list as the task's model menu).
+async function tbChoices(d){const n=d.querySelector('select').value;let m={models:[],choosable:true,efforts:[]};
+  try{m=await get('/api/assistant/models?name='+encodeURIComponent(n))}catch(e){}
+  if(d.querySelector('select').value!==n)return;                  // another program was chosen meanwhile
+  mpFill(d.querySelector('.tbm'),m.models||[],m.choosable===false?(m.note||'this program has no choice of model'):null);
+  mpFill(d.querySelector('.tbe'),m.efforts||[],m.effort_choosable===false?(m.effort_note||'this program has no choice of effort level'):null)}
 function tbForm(){return {cases:[...[...document.querySelectorAll('#tbcats input:checked')].map(x=>x.value),
     ...$('tbnames').value.split(',').map(x=>x.trim()).filter(x=>x)],
-  use:[...document.querySelectorAll('#tbuses .tbuse')].map(d=>({assistant:d.querySelector('.tba').value,models:d.querySelector('.tbm').value,efforts:d.querySelector('.tbe').value})),
+  use:[...document.querySelectorAll('#tbuses .tbuse')].map(d=>({assistant:d.querySelector('.tba').value,models:mpText(d.querySelector('.tbm')),efforts:mpText(d.querySelector('.tbe'))})),
   helpers:$('tbhelpers').value,minutes:$('tbmin').value,max_tokens:$('tbtok').value,max_calls:$('tbcalls').value,name:$('tbname').value}}
 async function tbPlan(){const o=$('tbplan');o.style.display='';
   try{const r=await post('/api/testbattery/plan',tbForm());
