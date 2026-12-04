@@ -1,4 +1,4 @@
-"""The battery of Verilog test cases for agent experiments (rhythmock/battery/).
+"""The test battery of Verilog test cases for agent experiments (rhythmock/test-battery/).
 
 Each case is a folder `cases/<category>/<name>/` with
     design.v    the Verilog: the reference the result is graded against
@@ -7,7 +7,7 @@ Each case is a folder `cases/<category>/<name>/` with
                 sequential one its clock and its reset (synchronous, active when 1)
 
 The categories are plain labels, in order: 1-trivial, 2-simple, 3-moderate, 4-larger.
-`cases(select)` picks cases by category or name, so that a part of the battery can be
+`cases(select)` picks cases by category or name, so that a part of the test battery can be
 run alone.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import fnmatch
 import tomllib
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parents[2] / "battery"
+HERE = Path(__file__).resolve().parents[2] / "test-battery"
 CATEGORIES = ("1-trivial", "2-simple", "3-moderate", "4-larger")
 
 
@@ -54,7 +54,7 @@ def _matches(c: dict, want: str) -> bool:
 
 
 # ====================================================================== running it
-# `pixi run battery` (tools/battery.py) runs an agent on chosen cases, with chosen models,
+# `pixi run test-battery` (tools/run_test_battery.py) runs an agent on chosen cases, with chosen models,
 # effort levels and with or without the automatic helpers; every run is graded here,
 # against the case's own design.v, never against the agent's word or its copy.
 
@@ -286,7 +286,7 @@ def write_results(folder: Path, results: list[dict], settings: dict):
     head = ["case", "category", "model", "effort", "helpers", "result", "minutes", "tokens (k)", "tool calls",
             "DRC runs", "LVS runs", "status checks", "cells", "area um2", "n-well um2", "stopped by"]
     fmt = lambda v: "" if v is None else (f"{v / 1000:.0f}" if isinstance(v, int) and v > 10000 else str(v))
-    lines = [f"# Battery results: {folder.name}", "",
+    lines = [f"# Test battery results: {folder.name}", "",
              f"{len(results)} runs. Settings: limit {settings['minutes']} min per run"
              + (f", {settings['max_tokens']} tokens" if settings.get("max_tokens") else "")
              + (f", {settings['max_calls']} tool calls" if settings.get("max_calls") else "")

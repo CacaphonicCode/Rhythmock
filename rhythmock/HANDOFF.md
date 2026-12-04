@@ -112,7 +112,7 @@ documentation. What each program's documentation says, with sources, is in
 * assistants.toml entries may give `efforts` (the menu's levels) and
   `effort_in_model` (OpenCode: `"#{effort}"` is added to the model's name).
   `autorun.with_model_and_effort()` applies both for the page, `agent prompt`
-  and the battery. `assistants.efforts()`; `/api/assistant/models` carries the
+  and the test battery. `assistants.efforts()`; `/api/assistant/models` carries the
   levels too; the page has an effort menu beside the model menu (disabled for a
   program without one). A web run's summary keeps its effort and command.
 * Entries (example and the owner's file): Claude Code efforts; Codex
@@ -145,7 +145,7 @@ other programs where possible.
   assistants.toml got the same `models` and `models_command` lines.
 * Tests: in `tests/test_assistants.py`.
 
-## v0.38.0 (2026-11-30): the Verilog battery, a layout-vs-Verilog proof, and a runner for agents
+## v0.38.0 (2026-11-30): the Verilog test battery, a layout-vs-Verilog proof, and a runner for agents
 
 The owner asked for (A) Verilog modules from trivial to a decent ALU, with
 testbenches, in categories that can be run alone; (B) a reliable, ideally
@@ -153,13 +153,13 @@ definitive check that a layout does what a Verilog file says, its settings in
 the page, the command line and the MCP tools; (C) a way to run an agent on the
 cases with chosen models, effort levels and limits, with a log and summary per
 run and a table over all. Everything is explained for the owner in
-`rhythmock/docs/BATTERY.md`.
+`rhythmock/docs/TEST_BATTERY.md`.
 
-* **A.** `rhythmock/battery/cases/<category>/<name>/` (design.v, tb.v,
+* **A.** `rhythmock/test-battery/cases/<category>/<name>/` (design.v, tb.v,
   case.toml): 28 cases, 1-trivial to 4-larger (inverter to an 8-bit ALU and a
   6-bit multiplier, 1 to 168 cells). Each testbench passes on its design and
   catches a deliberately broken copy; each design synthesizes
-  (`tests/test_battery_cases.py`). `rhythmock.battery.cases(select)`.
+  (`tests/test_testbattery_cases.py`). `rhythmock.testbattery.cases(select)`.
 * **B.** `verify_against_verilog` (API, MCP tool, Check tab, `rhythmock tool`):
   Yosys proves the schematic equal to the Verilog (`miter` + `sat`; with memory
   by induction from one reset cycle, `sat -tempinduct`), LVS ties the layout to
@@ -175,22 +175,22 @@ run and a table over all. Everything is explained for the owner in
   (`effort_args` in assistants.toml; Claude Code: `--effort`; the owner's own
   assistants.toml got that line). summary.json records the effort, limits,
   whether a limit stopped the run, the token count, and the exact command.
-* **C2.** `pixi run battery` (`tools/battery.py`, logic in `battery.py`): each
+* **C2.** `pixi run test-battery` (`tools/run_test_battery.py`, logic in `testbattery.py`): each
   combination is a subprocess `agent prompt` in its own workspace under
-  `USER-DATA/battery/<time>-<name>/runs/<key>/`, graded by `grade()` against the
+  `USER-DATA/test-battery/<time>-<name>/runs/<key>/`, graded by `grade()` against the
   case's original design.v; `SUMMARY.md` per run, `RESULTS.md` + `results.json`
   over all, with column definitions and the helpers on/off explanation.
   `--resume`, `--dry-run`. One run at a time.
 * **Pilot (real agent, 2026-11-30):** Claude Code, sonnet, effort low, nand2 and
   dff_rst, helpers on and off: 4 of 4 correct. With helpers about 0.5 min and
   220-230k tokens each; dff_rst without helpers 1.3 min, 557k tokens, 25 tool
-  calls. Results in the owner's `USER-DATA/battery/20261130-1558-pilot/`.
+  calls. Results in the owner's `USER-DATA/test-battery/20261130-1558-pilot/`.
   Claude Code's own records confirm the model but do not name the effort level;
   hence the exact command is now kept with each run.
 * `test_parity.py`: the note on agents starting agents no longer calls it a
   rule; the owner said it may be wanted for large designs.
 
-Tests: three new files (`test_battery_cases.py`, `test_battery_run.py`,
+Tests: three new files (`test_testbattery_cases.py`, `test_testbattery_run.py`,
 `test_verify_against_verilog.py`), and more in `test_agent_run.py` and
 `test_ui_browser.py`; the total is in README.md.
 

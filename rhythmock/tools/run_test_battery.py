@@ -1,12 +1,12 @@
-"""Run an AI agent on the Verilog battery (rhythmock/battery/cases) and grade every run.
+"""Run an AI agent on the Verilog test battery (rhythmock/test-battery/cases) and grade every run.
 
-    pixi run battery --cases 1 --models sonnet --dry-run      # what would run; nothing is started
-    pixi run battery --cases 1 2 --models sonnet,opus --effort low,high --helpers both
-    pixi run battery --resume USER-DATA/battery/<folder>      # carry on after a stop
+    pixi run test-battery --cases 1 --models sonnet --dry-run      # what would run; nothing is started
+    pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high --helpers both
+    pixi run test-battery --resume USER-DATA/test-battery/<folder>      # carry on after a stop
 
 Every combination of case x model x effort x helpers on/off is one unattended agent run
 (`rhythmock agent prompt`) in a workspace of its own, then graded by rhythmock against the
-case's design.v (verify_against_verilog). Results: USER-DATA/battery/<time>-<name>/
+case's design.v (verify_against_verilog). Results: USER-DATA/test-battery/<time>-<name>/
 RESULTS.md (a table over all runs, and what the columns mean) and runs/<run>/SUMMARY.md.
 Runs one at a time. Every run uses the agent program's allowance (tokens, money).
 """
@@ -23,7 +23,7 @@ PROJECT = HERE.parents[1]
 
 
 def main(argv=None) -> int:
-    from rhythmock import battery as B
+    from rhythmock import testbattery as B
     from rhythmock.userdata import user_data
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog="Categories: " + ", ".join(B.CATEGORIES))
     ap.add_argument("--cases", nargs="*", help="categories (2-simple, 2, simple), names or patterns; default: all")
@@ -63,7 +63,7 @@ def main(argv=None) -> int:
             sys.exit(str(e))
         helpers = {"on": [True], "off": [False], "both": [True, False]}[a.helpers]
         combos = B.combinations(chosen, _list(a.models), _list(a.effort), helpers)
-        folder = user_data() / "battery" / f"{time.strftime('%Y%m%d-%H%M')}-{a.name}"
+        folder = user_data() / "test-battery" / f"{time.strftime('%Y%m%d-%H%M')}-{a.name}"
     print(f"{len(combos)} run(s), at most {a.minutes:g} min each:")
     for c in combos:
         print("  " + c["key"])

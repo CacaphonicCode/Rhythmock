@@ -1,8 +1,8 @@
-# The Verilog battery
+# The Verilog test battery
 
 Test cases for measuring how well an AI agent turns Verilog into a correct
 layout. How to run them and read the results: `rhythmock/HANDOFF.md`
-(v0.38.0) and the results page each run of `pixi run battery` writes.
+(v0.38.0) and the results page each run of `pixi run test-battery` writes.
 
 Each case is a folder `cases/<category>/<name>/`:
 
@@ -17,12 +17,12 @@ Each case is a folder `cases/<category>/<name>/`:
   when it is 1).
 
 The categories are plain labels, from small to large. Choose a part of the
-battery by category (`2-simple`, or just `2` or `simple`), by name, or by a
+test battery by category (`2-simple`, or just `2` or `simple`), by name, or by a
 pattern such as `*adder*`.
 
 Every testbench is checked to pass on its design and to fail on a deliberately
 broken copy of it, and every design is checked to synthesize on FreePDK45
-(`tests/test_battery_cases.py`).
+(`tests/test_testbattery_cases.py`).
 
 | category | case | what it is | memory |
 |---|---|---|---|

@@ -1,4 +1,4 @@
-"""The battery runner (pixi run battery): every combination is an agent run in its own
+"""The test battery runner (pixi run test-battery): every combination is an agent run in its own
 workspace, graded by rhythmock against the case's design.v; RESULTS.md and each run's
 SUMMARY.md say how it went. A stand-in agent (a Python script, no AI) does the work."""
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from rhythmock import battery as B
+from rhythmock import testbattery as B
 
 pytestmark = pytest.mark.skipif(not (shutil.which("iverilog") and shutil.which("ngspice")),
                                 reason="needs Icarus Verilog and ngspice (both come with pixi)")
@@ -90,7 +90,7 @@ def test_a_stopped_battery_resumes_where_it_stopped(tmp_path, stand_in):
 
 
 def test_the_command_lists_its_runs_without_starting_them(tmp_path):
-    script = Path(__file__).resolve().parents[1] / "tools" / "battery.py"
+    script = Path(__file__).resolve().parents[1] / "tools" / "run_test_battery.py"
     run = subprocess.run([sys.executable, str(script), "--cases", "1", "--models", "sonnet,opus", "--effort", "low",
                           "--helpers", "both", "--dry-run"], capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr

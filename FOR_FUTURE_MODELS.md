@@ -421,7 +421,7 @@ module. `rhythmock/` layout:
 | simulation | `spice.py` | `tests/test_spice.py` |
 | parasitics in simulation | `parasitics.py` and `parasitic_*.py` (values, wiring, resistance, capacitance) | `tests/test_parasitics.py` |
 | parasitics against other programs (Magic, kpex, FasterCap) | `tools/magic/build.py` and `tools/fastercap/build.py` (build, into `.pixi/magic` and `.pixi/fastercap`; shared steps in `tools/build_from_source.py`), `magic.py` and `fastercap.py` (find and run them), the `extract`, `magic-build` and `fastercap-build` environments in `pixi.toml` | `tests/test_second_opinion.py` (each comparison skipped where its program is missing), `tests/test_fastercap.py` (the solver on shapes with known answers), `tests/test_magic_build.py`, `tests/test_fastercap_build.py` |
-| the Verilog battery and the layout-vs-Verilog check | `battery/cases/` (28 cases), `battery.py` (choose, run, grade, results pages), `tools/battery.py` (`pixi run battery`), `equivalence.py` (the Yosys proof), `verify_against_verilog` in `api.py`; `docs/BATTERY.md` | `tests/test_battery_cases.py`, `test_battery_run.py`, `test_verify_against_verilog.py` |
+| the Verilog test battery and the layout-vs-Verilog check | `test-battery/cases/` (28 cases), `testbattery.py` (choose, run, grade, results pages), `tools/run_test_battery.py` (`pixi run test-battery`), `equivalence.py` (the Yosys proof), `verify_against_verilog` in `api.py`; `docs/TEST_BATTERY.md` | `tests/test_testbattery_cases.py`, `test_testbattery_run.py`, `test_verify_against_verilog.py` |
 | a real kit with parametric cells | `USER-DATA/ProcessDesignKit/gf180mcu/`, `pcells.py` | `tests/test_gf180mcu.py`, `test_crosscheck_gf180.py`, `test_pcells.py` |
 | tasks and scoring for agent experiments | `tasks.py`, `tasks/*.json` | `tests/test_tasks.py` |
 | kit bring-up helpers | `doctor.py`, `compare.py` | `tests/test_doctor_compare.py` |
@@ -444,7 +444,7 @@ Useful commands (in `rhythmock/`; `pixi run` finds `../pixi.toml` by itself):
     pixi run -e extract test-extract                                # parasitics against Magic, kpex and FasterCap
     pixi run build-fastercap                                        # once: build FasterCap (into .pixi/fastercap)
     pixi run build-magic                                            # once: build Magic and its GF180MCU technology file (into .pixi/magic)
-    pixi run battery --cases 1 --models sonnet --dry-run            # the agent battery: what would run (drop --dry-run to run; costs tokens)
+    pixi run test-battery --cases 1 --models sonnet --dry-run            # the agent test battery: what would run (drop --dry-run to run; costs tokens)
 
 (`pixi shell` opens a shell with the environment active, so the `pixi run`
 prefix can be left out there.)

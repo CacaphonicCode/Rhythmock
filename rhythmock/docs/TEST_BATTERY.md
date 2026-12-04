@@ -1,22 +1,22 @@
-# The battery: how well do AI agents turn Verilog into a correct layout?
+# The test battery: how well do AI agents turn Verilog into a correct layout?
 
 Three parts, asked for by the owner on 2026-11-30:
 
-* **A. The cases**: 28 Verilog modules in `rhythmock/battery/cases/`, each with a
+* **A. The cases**: 28 Verilog modules in `rhythmock/test-battery/cases/`, each with a
   self-checking testbench, sorted into four plain categories (list:
-  `rhythmock/battery/README.md`).
+  `rhythmock/test-battery/README.md`).
 * **B. The check**: `verify_against_verilog`, which decides whether a layout does
   what a Verilog file says. It is in the page (Check tab), for agents (MCP tool)
   and on the command line (`rhythmock tool verify_against_verilog design=...`).
-* **C. The runner**: `pixi run battery` runs an agent on chosen cases with chosen
+* **C. The runner**: `pixi run test-battery` runs an agent on chosen cases with chosen
   models, effort levels and with or without the automatic helpers, grades every
   run with B, and writes a results page.
 
 ## How to run it
 
-    pixi run battery --cases 1 --models sonnet --effort low --dry-run    # lists the runs; starts nothing
-    pixi run battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on and off: both, by default
-    pixi run battery --resume USER-DATA/battery/<folder>                 # finish a battery that was stopped
+    pixi run test-battery --cases 1 --models sonnet --effort low --dry-run    # lists the runs; starts nothing
+    pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on and off: both, by default
+    pixi run test-battery --resume USER-DATA/test-battery/<folder>                 # finish a test battery that was stopped
 
 Options: `--cases` (categories such as `2-simple`, `2` or `simple`; names; patterns
 such as `*adder*`; default all), `--models`, `--effort`, `--helpers on|off|both`,
@@ -29,7 +29,7 @@ design with the helpers takes about a minute and a few hundred thousand tokens
 (`docs/TESTING_AGENTS.md`); without the helpers it takes far longer. Start with
 `--dry-run`, then a category or two.
 
-**Where the results are**: `USER-DATA/battery/<time>-<name>/` (not in git):
+**Where the results are**: `USER-DATA/test-battery/<time>-<name>/` (not in git):
 
 * `RESULTS.md`: one table row per run, totals per setup (model, effort, helpers),
   and what every column means. `results.json`: the same as data.
@@ -51,7 +51,7 @@ Rhythmock grades after the run, whatever the agent says:
 * **unfinished**: no layout, DRC or LVS fails, or the question cannot be decided.
 
 The agent is given copies of `design.v` and `tb.v` and is told not to change them;
-grading always uses the originals in `rhythmock/battery/cases/`, so a changed
+grading always uses the originals in `rhythmock/test-battery/cases/`, so a changed
 copy cannot help it. It may run `verify_against_verilog` itself.
 
 What is measured, and how: the definitions are at the end of every `RESULTS.md`
@@ -86,7 +86,7 @@ steps (0 skips it) and the seed.
 * The proof needs a schematic of library cells (the kit's Liberty file gives their
   logic). Transistors drawn by hand cannot be read back as logic: then only LVS
   and SPICE are left, and the verdict is "not decided" unless one of them finds a
-  difference. So the battery runs on FreePDK45, which has standard cells; GF180MCU
+  difference. So the test battery runs on FreePDK45, which has standard cells; GF180MCU
   has none yet.
 * One clock, and a synchronous reset that sets every flip-flop. Without a reset a
   design with memory is not proven (both copies could start in different states).
@@ -101,7 +101,7 @@ steps (0 skips it) and the seed.
 ## Decisions made, and why
 
 * **Categories are plain labels** (1-trivial, 2-simple, 3-moderate, 4-larger),
-  chosen by eye, so that a part of the battery can be run alone. No attempt to
+  chosen by eye, so that a part of the test battery can be run alone. No attempt to
   measure complexity exactly.
 * **The agent sees the testbench** and may use it; it must not change it or the
   design, and grading ignores its copies.
@@ -122,7 +122,7 @@ steps (0 skips it) and the seed.
   messages, and for Claude Code its reasoning as summaries (`--thinking-display
   summarized`). A model's full internal reasoning is not available.
 * **Runs go one at a time**: no clashes over the computer or the program's rate
-  limits, and a battery can be stopped and resumed (`--resume`).
+  limits, and a test battery can be stopped and resumed (`--resume`).
 * **No agent-starts-agent here**: no case is large enough to need delegation.
   The owner said that for larger designs it may be wanted; nothing prevents it
   later.

@@ -376,7 +376,7 @@ def test_no_assistants_is_explained_not_a_crash(tmp_path):
         autorun.pick_assistant([], None, tmp_path, empty)
 
 
-# ---------------------------------------------- effort, limits, no helpers (for the battery)
+# ---------------------------------------------- effort, limits, no helpers (for the test battery)
 def test_an_effort_level_is_added_from_effort_args(tmp_path):
     conf = tmp_path / "a.toml"
     conf.write_text('[[assistant]]\nname = "Claude Code"\ncommand = ["claude-x", "{prompt}"]\n'
