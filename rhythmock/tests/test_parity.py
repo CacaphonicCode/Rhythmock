@@ -48,7 +48,9 @@ UI_ENDPOINTS = {
     "/api/testbattery/start": None,
     "/api/testbattery/resume": None,
     "/api/testbattery/stop": None,
-    "/api/assistants/check": None,    # health check of those programs (also `rhythmock assistants`)
+    "/api/assistants/check": None,
+    "/api/assistants/verify": None,   # = rhythmock agent verify --record (started by the page, in the background)
+    "/api/assistants/verify/stop": None,    # health check of those programs (also `rhythmock assistants`)
     # Approving or refusing an agent's change: only the owner, at the page, may answer. An MCP
     # tool for it would let an agent approve its own request, so there deliberately is none.
     "/api/approvals": None,

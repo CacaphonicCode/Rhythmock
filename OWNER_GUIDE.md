@@ -335,8 +335,8 @@ it, **Carry on** finishes it later. In a terminal the same is
 go at the same time ("runs at the same time", `--parallel`), and each run's CPU
 time is counted, with your computer's CPU model. Codex, Gemini, Antigravity,
 OpenCode and Copilot get each run's own address too, but rhythmock trusts that
-only after `pixi run rhythmock agent verify -a NAME --record` has passed for the
-program once (with the page stopped); until then they run one at a time and not
+only after it has passed a verify once (AI agents tab: choose it, **Verify...**;
+a few minutes on its AI allowance); until then they run one at a time and not
 while the page runs. Results: `USER-DATA/test-battery/`, with simple charts (how
 many runs were correct per agent and model, every case against every setup,
 minutes, CPU time and tokens per run),

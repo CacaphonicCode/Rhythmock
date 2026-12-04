@@ -101,6 +101,70 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     apath = lambda: Path(assistants_path) if assistants_path else assistants_file()
     from .userdata import assistants_default, assistants_own
     own_list = lambda: Path(assistants_path) if assistants_path else assistants_own()   # what saving writes
+    verify_job: dict = {}           # Verify on the AI agents tab (= rhythmock agent verify --record), one at a time
+
+    def verifying() -> bool:
+        return bool(verify_job) and verify_job["proc"].poll() is None
+
+    def verify_status() -> dict:
+        from . import agent_pause
+        if not verify_job:
+            return {"job": None}
+        j, running = verify_job, verifying()
+        log = Path(j["log"])
+        tail = log.read_text(errors="replace").splitlines()[-60:] if log.exists() else []
+        refused = agent_pause.refused() if running and j["paused"] else j.get("refused", [])
+        return {"job": {"name": j["name"], "model": j["model"], "running": running,
+                        "code": None if running else j["proc"].returncode, "log": j["log"],
+                        "follow": f'tail -f "{j["log"]}"', "tail": "\n".join(tail), "paused": j["paused"],
+                        "refused": len(refused), "refused_tools": sorted({r["tool"] for r in refused}),
+                        "started": j["started"]}}
+
+    def start_verify(name: str, model: str | None) -> dict:
+        import re as _re
+        import subprocess as _sp
+        import sys as _sys
+        from . import agent_pause
+        from . import autorun as _R
+        from .userdata import PROJECT, user_data
+        if verifying():
+            raise _assist.AssistantError(f'"{verify_job["name"]}" is being verified; wait for it or stop it')
+        if (runner.status().get("run") or {}).get("running"):
+            raise _assist.AssistantError("an agent task from this page is still working; wait for it or stop it")
+        found = {a["name"]: a for a in _assist.load(apath())}
+        if name not in found:
+            raise _assist.AssistantError(f"no agent program called {name!r} in {apath()}")
+        here = agent_pause.serving_port == _assist.FIXED_PORT          # this page holds the fixed address
+        if not here and _assist.fixed_address(found[name]) and _R._listening(_assist.FIXED_PORT):
+            raise _assist.AssistantError(
+                f"another program holds the fixed address (port {_assist.FIXED_PORT}), not this page, so its agent "
+                "calls cannot be turned away during the test; stop it, or verify from a terminal")
+        folder = user_data() / "agents" / "verify"
+        folder.mkdir(parents=True, exist_ok=True)
+        log = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{_re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-')}.log"
+        cmd = [_sys.executable, "-m", "rhythmock", "agent", "verify", "-a", name, "--assistants", str(apath()),
+               "--record", "--ui-port", "0", *(["-m", model] if model else []), *(["--page-paused"] if here else [])]
+        if here:
+            agent_pause.start(f'rhythmock is verifying the agent program "{name}" from its page (a few minutes); '
+                              "agent calls at this address are turned away until it ends, so that the test cannot "
+                              "change the open workspace. Try again in a few minutes.")
+        try:
+            with open(log, "w") as fh:
+                proc = _sp.Popen(cmd, cwd=str(PROJECT), stdout=fh, stderr=_sp.STDOUT, stdin=_sp.DEVNULL,
+                                 start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+        except OSError:
+            if here:
+                agent_pause.stop()
+            raise
+        verify_job.clear()
+        verify_job.update(name=name, model=model, proc=proc, log=str(log), paused=here, started=time.time())
+
+        def finish():
+            proc.wait()
+            if here:
+                verify_job["refused"] = agent_pause.stop()
+        threading.Thread(target=finish, daemon=True).start()
+        return {"name": name, "log": str(log), "follow": f'tail -f "{log}"', "paused": here}
     # agents start in the workspace's runs/web/, or in a temporary folder when the
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
     runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws, record_runs=True)
@@ -233,6 +297,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._json(_tb.progress(q.get("name", "")))
                     except _tb.CaseError as e:
                         return self._json({"error": str(e)}, 404)
+                if u.path == "/api/assistants/verify":       # = rhythmock agent verify --record, started here
+                    return self._json(verify_status())
                 if u.path == "/api/assistants/check":
                     try:
                         found = _assist.load(apath())
@@ -312,6 +378,23 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(n) or b"{}")
+                if u.path == "/api/assistants/verify":
+                    try:
+                        return self._json({"result": start_verify(str(req.get("name", "")), req.get("model") or None)})
+                    except _assist.AssistantError as e:
+                        return self._json({"error": str(e)}, 400)
+                if u.path == "/api/assistants/verify/stop":
+                    if not verifying():
+                        return self._json({"result": {"stopped": False, "why": "no verify is running"}})
+                    import signal as _signal
+                    try:
+                        os.killpg(verify_job["proc"].pid, _signal.SIGINT)
+                    except OSError:
+                        verify_job["proc"].send_signal(_signal.SIGINT)
+                    return self._json({"result": {"stopped": True}})
+                if u.path == "/api/assistant/ask" and verifying():
+                    return self._json({"error": f'"{verify_job["name"]}" is being verified; agent calls at this '
+                                                "page are turned away until it ends: wait for it or stop it"}, 400)
                 if u.path == "/api/assistant/ask":
                     # the command comes from assistants.toml only; the page sends the request text
                     try:
@@ -801,7 +884,9 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <span class="opt" title="the AI model to use, from the ones the agent program offers (its list comes from assistants.toml, or from the program itself); 'other...' for any other name">model <select id="amodel" onchange="modelPicked()"><option value="">(its default)</option></select>
    <input id="amodelother" size="14" placeholder="model name" style="display:none"></span>
   <span class="opt" id="aeffortbox" title="how hard the model thinks, if the agent program lets you choose (the levels its documentation names)">effort <select id="aeffort"><option value="">(its default)</option></select></span>
-  <button id="batest" onclick="testAssistant()" title="runs the chosen agent once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button></div>
+  <button id="batest" onclick="testAssistant()" title="runs the chosen agent once with a tiny request, to see that it reaches rhythmock and may use its tools (uses its AI briefly)">Test</button>
+  <button id="baverify" onclick="verifyAgent()" title="the full test (rhythmock agent verify): the chosen agent designs a small AND gate from start to finish, then rhythmock checks that it ran, reached rhythmock with its run's own address, finished the design, and that its output and token use could be read. A pass is recorded. A few minutes; uses its AI allowance">Verify...</button></div>
+ <div id="averify"></div>
  <div id="auntested"></div>
  <div class="row"><label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label>
   <label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
@@ -1391,7 +1476,7 @@ async function loadAssistants(){try{const j=await get('/api/assistants');$('acon
   $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
     'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';
   if(!(j.running&&j.running.running)){$('bask').disabled=none;$('batest').disabled=none}$('bacheck').disabled=none;
-  if(j.running&&j.running.running&&!aTimer)pollAssistant();loadTestBattery()}catch(e){}}
+  if(j.running&&j.running.running&&!aTimer)pollAssistant();loadTestBattery();if(!vTimer)pollVerify()}catch(e){}}
 // The test battery (= pixi run test-battery): the cases, the agent programs with their models and
 // effort levels, the limits; started in the background by the server; progress read from its folder.
 let tbShown=null,tbTimer=null;
@@ -1511,6 +1596,24 @@ async function checkAssistants(){$('ahealth').innerHTML='<div class="muted">chec
     const first=j.results.find(h=>h.ready);if(first&&!(aHealth[old]||{}).ready)s.value=first.name;showChosenUntested()}
   catch(e){$('ahealth').innerHTML='<span class="pill bad">the check failed</span>'}finally{$('bacheck').disabled=false}}
 function useAgent(n){$('aname').value=n;showChosenUntested();$('areq').focus()}
+// Verify (= rhythmock agent verify --record, started by the server): progress and result.
+let vTimer=null,vRunning=false;
+async function verifyAgent(){const n=$('aname').value;if(!n)return;const m=modelChoice();
+  if(!confirm(`Verify "${n}"${m?' with '+m:''} with rhythmock?\n\nIt designs a small AND gate from start to finish in a new workspace (usually a few minutes), then rhythmock checks that the program ran, reached rhythmock with its run's own address and used its tools, finished the design, and that its output and token use could be read. It uses the program's AI allowance.\n\nWhile it runs, agent tool calls that arrive at this page are turned away, so the test cannot change your open workspace. A pass is recorded: the program then runs from this page and at the same time as others in a test battery.`))return;
+  try{await post('/api/assistants/verify',{name:n,model:m||null});say(`verifying ${n}...`,1)}catch(e){say(String(e.message||e));return}
+  pollVerify()}
+async function stopVerify(){if(!confirm('Stop the verify? The program is stopped and nothing is recorded.'))return;
+  try{await post('/api/assistants/verify/stop')}catch(e){say(String(e.message||e))}pollVerify()}
+async function pollVerify(){clearTimeout(vTimer);let j;try{j=await get('/api/assistants/verify')}catch(e){return}const v=j.job;
+  if(!v){$('averify').innerHTML='';return}
+  const state=v.running?'<span class="pill warn">verifying</span>':v.code===0?'<span class="pill ok">verified</span>':'<span class="pill bad">not verified</span>';
+  const turned=!v.paused?'':`<div class="muted">${v.running?'Agent tool calls at this page are turned away until it ends':'Agent tool calls at this page were turned away during it'}: ${v.refused} so far${v.refused?` (${esc(v.refused_tools.join(', '))}). If no other agent program of yours was working meanwhile, the program under test ignored its run's own address`:''}.</div>`;
+  $('averify').innerHTML=`<div class="card">${state} <b>${esc(v.name)}</b>${v.model?' ('+esc(v.model)+')':''}
+   ${v.running?'<button id="bavstop" onclick="stopVerify()">Stop</button>':v.code===0?' recorded: it now runs from this page and at the same time as others.':' see the checks below; what to do next: rhythmock/docs/TESTING_AGENTS.md'}
+   ${turned}<div class="muted">Follow it in a terminal: <code>${esc(v.follow)}</code></div>
+   <pre class="out" id="averifylog" style="max-height:40vh">${esc(v.tail)}</pre></div>`;
+  if(v.running){vRunning=true;vTimer=setTimeout(pollVerify,2000)}
+  else if(vRunning){vRunning=false;aHealth=null;loadAssistants()}}
 async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:modelChoice()||null,effort:$('aeffort').value||null})});
   const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
 async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}

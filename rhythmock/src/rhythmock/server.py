@@ -166,6 +166,12 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
             if entered is not None:
                 entered[0] = True
             args = {**dict(zip(names, a)), **kw}
+            from . import agent_pause
+            why = agent_pause.refusing()
+            if why:                         # the page is verifying an agent program (agent_pause.py)
+                agent_pause.note(name)
+                S.log_call("mcp", name, args, False, why, 0.0)
+                raise ToolError(why)
             if not _APPROVED.get() and approvals.needs(name) and approvals.asking():
                 # only when the check in front (_guard_arguments) could not be installed
                 ans = approvals.wait(approvals.request(name, args))
@@ -299,6 +305,8 @@ def main(argv: list[str] | None = None):
         threading.Thread(target=watch_parent, daemon=True).start()
     server = build_server(session, a.host, a.port)
     if a.transport != "stdio":
+        from . import agent_pause
+        agent_pause.serving_port = a.port   # the page in this process may pause it while it verifies a program
         path = "/sse" if a.transport == "sse" else "/mcp"
         print(f"rhythmock: MCP server ({a.transport}) at http://{a.host}:{a.port}{path}", file=sys.stderr)
     if a.transport != "stdio" and server._rhythmock_addr_in_run:

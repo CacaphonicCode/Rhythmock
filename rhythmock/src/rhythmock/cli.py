@@ -381,8 +381,9 @@ def _parser() -> argparse.ArgumentParser:
                     help="prompt: copy a file into the workspace's inputs/ first (repeatable)")
     ag.add_argument("--prompt-file", help="prompt: read the request from this file")
     ag.add_argument("--no-snapshot", action="store_true", help="prompt: do not snapshot the workspace first")
+    ag.add_argument("--page-paused", action="store_true", help=argparse.SUPPRESS)   # verify started by the page, which turns agent calls at the fixed address away meanwhile
     ag.add_argument("--record", action="store_true",
-                    help='verify: when it passes, write verified = "..." into its assistants.toml entry')
+                    help='verify: when it passes, record it (USER-DATA/agents/verified.toml, read with whichever agent list is in use)')
     ag.add_argument("--ui-port", type=int, default=8800, help="web UI port, or the next free one (0 = no UI)")
     ag.add_argument("--mcp-port", type=int, default=8765, help="MCP port, or the next free one")
     ag.add_argument("--timeout", type=float, default=3600, help="stop the agent after this many seconds")
@@ -499,7 +500,8 @@ def _agent(a, W, chosen: bool) -> int:
         return R.list_models(a.assistant or a.text, a.assistants, ws)
     if a.action == "verify":
         return R.verify(a.assistant or a.text, a.model, a.assistants, record=a.record,
-                        timeout_s=a.timeout, ui_port=a.ui_port if a.ui_port else 0, mcp_port=a.mcp_port)
+                        timeout_s=a.timeout, ui_port=a.ui_port if a.ui_port else 0, mcp_port=a.mcp_port,
+                        page_paused=a.page_paused)
     text = a.text
     if a.prompt_file:
         from pathlib import Path

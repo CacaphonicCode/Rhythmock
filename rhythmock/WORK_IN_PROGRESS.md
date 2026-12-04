@@ -6,15 +6,14 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-12-04, v0.45.0)
+## Status: nothing is half-finished (2026-12-04, v0.46.0)
 
-Test battery runs at the same time, CPU time per run with the CPU model, and
-each run's own address for every agent program (trusted once `agent verify`
-has passed for it) (`HANDOFF.md`, v0.45.0). Before that: the test battery
-for several programs, from the page, with charts (v0.44.x). Parasitics work
-(B12) on hold; for now, no deep or highly technical changes (the owner,
-2026-11-30). Write the next goal and plan here (template below) and commit
-before starting.
+Verify an agent program from the page, with the page's own agent calls turned
+away meanwhile; passed verifies in `USER-DATA/agents/verified.toml`
+(`HANDOFF.md`, v0.46.0). Before that: test battery runs at the same time, CPU
+time, each run's own address (v0.45.0). Parasitics work (B12) on hold; for
+now, no deep or highly technical changes (the owner, 2026-11-30). Write the
+next goal and plan here (template below) and commit before starting.
 
 ## Template
 

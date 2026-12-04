@@ -129,13 +129,42 @@ def load(path: Path) -> list[dict]:
             raise AssistantError(f'{path}: assistant "{name}": verified must be a string, e.g. '
                                  '"2.1.330 (Claude Code), 2026-11-21"')
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
-                    "output": fmt, "verified": verified,
+                    "output": fmt, "verified": verified or recorded_verifications().get(name),
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs, "effort_args": eargs,
                     "models": list(listed or []), "models_command": mcmd, "efforts": list(levels or []),
                     "effort_in_model": in_model, "files": dict(files), "env": dict(env),
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
     return out
+
+
+def verified_file() -> Path:
+    """Where `rhythmock agent verify --record` (and Verify on the page) keeps what passed:
+    read with whichever agent list is in use, so a result survives going back to the
+    default list and updates of it."""
+    from .userdata import user_data
+    return user_data() / "agents" / "verified.toml"
+
+
+def recorded_verifications() -> dict:
+    try:
+        data = tomllib.loads(verified_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in (data.get("verified") or {}).items() if isinstance(v, str)}
+
+
+def record_verification(name: str, stamp: str) -> Path:
+    found = {**recorded_verifications(), name: stamp}
+    f = verified_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["# Agent programs that passed `rhythmock agent verify` (or Verify on the page), and when.",
+             "# Read with whichever agent list is in use; an entry's own `verified` line comes first.",
+             "[verified]"] + [f"{json.dumps(k)} = {json.dumps(v)}" for k, v in sorted(found.items())]
+    text = "\n".join(lines) + "\n"
+    tomllib.loads(text)                                   # never write a file that does not read
+    f.write_text(text, encoding="utf-8")
+    return f
 
 
 def _fill(text: str, values: dict) -> str:

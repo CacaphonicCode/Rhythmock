@@ -424,7 +424,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
            assistants_path: str | None = None, ui_port: int = 8800, mcp_port: int = 8765,
            timeout_s: float = 3600.0, verbose: bool = False, keep_open: bool = False,
            snapshot: bool = True, out=print, effort: str | None = None, max_tokens: int | None = None,
-           max_calls: int | None = None, no_helpers: bool = False, run_name: str | None = None) -> int:
+           max_calls: int | None = None, no_helpers: bool = False, run_name: str | None = None,
+           page_paused: bool = False) -> int:
     """One unattended run; see the module text. Returns 0 when the agent exited 0, every
     design is done and no stage failed; 1 otherwise; 130 when stopped with Ctrl+C.
     `effort`: the program's effort level (effort_args in assistants.toml). Limits: the
@@ -443,7 +444,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     if not assistant and declared and model is None:
         model = declared.get("model")
     a = with_model_and_effort(a, model, effort, apath)
-    if A.fixed_address(a) and _listening(A.FIXED_PORT):
+    if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused:
         raise RunError(f'"{a["name"]}" is connected to rhythmock once, at a fixed address '
                        f"(http://127.0.0.1:{A.FIXED_PORT}/mcp), and that address is in use, normally by the page "
                        "(pixi run ui). This run would reach that server and work on whatever it has open, not on "
@@ -669,17 +670,18 @@ VERIFY_REQUEST = ("Design a 2-input AND gate: module and2 with inputs a and b an
 
 def verify(assistant: str | None = None, model: str | None = None, assistants_path: str | None = None,
            record: bool = False, timeout_s: float = 1800.0, ui_port: int = 0, mcp_port: int = 8765,
-           out=print) -> int:
+           out=print, page_paused: bool = False) -> int:
     """Tests an agent program with rhythmock (rhythmock/docs/TESTING_AGENTS.md): one small
     whole design in a new workspace, then checks what the run shows. With record, a passing
     program gets `verified = "<version>, <date>"` in its assistants.toml entry. Returns 0
     when every required check passes, 1 otherwise. Uses the program's AI allowance."""
     apath = _assistants_path(assistants_path)
     a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
-    if A.fixed_address(a) and _listening(A.FIXED_PORT):
+    if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused:
         raise RunError(f'"{a["name"]}" reaches rhythmock at the fixed address http://127.0.0.1:{A.FIXED_PORT}/mcp '
                        "(or may, until this test has shown that it uses the run's own address), and something "
-                       "holds that address, normally the page (pixi run ui). Stop the page first, then test.")
+                       "holds that address, normally the page (pixi run ui). Stop the page first, then test; or use "
+                       "Verify on the page's AI agents tab, which turns agent calls at that address away meanwhile.")
     if A.per_run_address(a) and mcp_port == A.FIXED_PORT:
         # deliberately not the fixed address: a program that ignored the run's address would find nothing
         # there, make no rhythmock calls and fail the test, instead of passing by luck
@@ -690,7 +692,7 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
     out(f"Testing {a['name']} ({version or 'version unknown'}) with rhythmock in workspace {name}; "
         f"output format {a.get('output', 'text')}. This uses its AI allowance (a small design).")
     code = prompt(VERIFY_REQUEST, workspace=ws.path, assistant=a["name"], model=model, assistants_path=str(apath),
-                  ui_port=ui_port, mcp_port=mcp_port, timeout_s=timeout_s, out=out)
+                  ui_port=ui_port, mcp_port=mcp_port, timeout_s=timeout_s, out=out, page_paused=page_paused)
     run = ws.runs()[-1] if ws.runs() else None
     if run is None or not (run / "summary.json").exists():
         out("FAILED: the run left no summary; see the run folder and server.log")
@@ -741,30 +743,10 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
         out(f'The reader for "{fmt}" worked on real output: add it to VERIFIED_FORMATS in agentlog.py with a test '
             f"(rhythmock/docs/TESTING_AGENTS.md, step 5).")
     if record:
-        _record_verified(apath, a["name"], stamp)
-        out(f"Recorded in {apath}.")
+        out(f"Recorded in {A.record_verification(a['name'], stamp)} (read with whichever agent list is in use).")
     return 0
 
 
 def describe_tokens_line(tok: dict) -> str:
     from .agentlog import describe_tokens
     return describe_tokens(tok) if tok else "tokens: none"
-
-
-def _record_verified(apath: Path, name: str, stamp: str):
-    """Sets `verified` in the named entry of an assistants.toml, keeping everything else."""
-    import tomllib
-    lines = Path(apath).read_text(encoding="utf-8").splitlines(keepends=True)
-    start = next(i for i, l in enumerate(lines)
-                 if re.match(r'\s*name\s*=\s*"' + re.escape(name) + r'"\s*(#.*)?$', l))
-    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("[[")), len(lines))
-    new = f'verified = "{stamp}"                # by rhythmock agent verify\n'
-    for i in range(start + 1, end):
-        if re.match(r"\s*verified\s*=", lines[i]):
-            lines[i] = new
-            break
-    else:
-        lines.insert(start + 1, new)
-    text = "".join(lines)
-    tomllib.loads(text)                                   # never write a file that does not read
-    Path(apath).write_text(text, encoding="utf-8")

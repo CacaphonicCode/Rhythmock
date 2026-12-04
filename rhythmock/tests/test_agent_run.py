@@ -356,8 +356,9 @@ def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, caps
                   "[pass] its reasoning appears"):
         assert check in out, out
     assert "VERIFIED." in out and "tool calls seen in its output: 7 of 7" in out
-    text = conf.read_text()
-    assert 'verified = "' in text and "by rhythmock agent verify" in text
+    # recorded beside the agent lists, not in them: it survives going back to the default list
+    assert "verified = " not in conf.read_text() and "Stand-in" in A.recorded_verifications()
+    assert "Recorded in " in out and str(A.verified_file()) in out
     assert A.trust(A.load(conf)[0]) == []                                     # no warning any more
     # a program whose output does not match its declared format fails the check
     monkeypatch.setenv("STAND_IN_JSON", "0")
@@ -455,9 +456,10 @@ def test_a_program_connected_at_a_fixed_address_is_not_sent_to_a_busy_one(tmp_pa
     [entry] = A.load(conf)
     assert A.fixed_address(entry)
     assert not A.fixed_address({**entry, "command": entry["command"] + ["{mcp_url}"]})   # given the address: fine
-    busy = socket.socket()
+    busy = socket.socket()                            # "the page", holding the fixed address
     busy.bind(("127.0.0.1", 0))
     busy.listen()
+    monkeypatch.setattr(A, "FIXED_PORT", busy.getsockname()[1])
     try:
         with pytest.raises(autorun.RunError, match="fixed address .*in use, normally by the page"):
             autorun.prompt("anything", assistant="stand", workspace=tmp_path / "ws", assistants_path=str(conf),
@@ -465,3 +467,58 @@ def test_a_program_connected_at_a_fixed_address_is_not_sent_to_a_busy_one(tmp_pa
     finally:
         busy.close()
     assert not (tmp_path / "ws" / "runs").exists()                  # refused before anything was made
+
+
+@needs_sims
+def test_an_agent_program_is_verified_from_the_page(pdk, tmp_path, monkeypatch):
+    """The owner: verify via the UI. The page runs agent verify --record in the background; its
+    own MCP server (the same process under pixi run ui) turns agent calls away meanwhile."""
+    import json
+    import urllib.request
+    pw = pytest.importorskip("playwright.sync_api")
+    from test_ui_browser import _browser
+    from rhythmock import agent_pause
+    from rhythmock.api import Session
+    from rhythmock.ui import serve
+    conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json", verified=None)
+    monkeypatch.setattr(agent_pause, "serving_port", A.FIXED_PORT)     # as under pixi run ui: the page's own server
+    httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=conf)
+    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    try:
+        with pw.sync_playwright() as p:
+            browser = _browser(p)
+            page = browser.new_page(viewport={"width": 1500, "height": 1000})
+            errors, asked = [], []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda d: (asked.append(d.message), d.accept()))
+            page.goto(base)
+            page.click("#tabs [data-tab=assist]")
+            page.wait_for_function("[...document.getElementById('aname').options].some(o => o.value == 'Stand-in')")
+            assert "(untested)" in page.inner_text("#aname")
+            page.click("#baverify")
+            page.wait_for_selector("#averify .pill")
+            assert any("AI allowance" in m and "turned away" in m for m in asked)
+            assert agent_pause.refusing() and "verifying the agent program" in agent_pause.refusing()
+            # meanwhile the page's own agent task waits: it would use the paused server
+            req = urllib.request.Request(base + "/api/assistant/ask", method="POST",
+                                         data=json.dumps({"name": "Stand-in", "request": "hi"}).encode())
+            try:
+                urllib.request.urlopen(req)
+                raise AssertionError("an agent task started during the verify")
+            except urllib.error.HTTPError as e:
+                assert "is being verified" in json.loads(e.read())["error"]
+            page.wait_for_function("document.querySelector('#averify .pill') && "
+                                   "document.querySelector('#averify .pill').textContent != 'verifying'", timeout=240_000)
+            card = page.inner_text("#averify")
+            assert "verified" in card and "not verified" not in card, card
+            assert "VERIFIED." in page.inner_text("#averifylog") and "turned away during it: 0" in card
+            assert "tail -f" in card
+            assert agent_pause.refusing() is None                       # the pause ended with the test
+            assert "Stand-in" in A.recorded_verifications()
+            page.wait_for_function("![...document.getElementById('aname').options].some(o => o.text.includes('untested'))")
+            assert not errors
+            browser.close()
+    finally:
+        if agent_pause.refusing():
+            agent_pause.stop()
+        httpd.shutdown()
