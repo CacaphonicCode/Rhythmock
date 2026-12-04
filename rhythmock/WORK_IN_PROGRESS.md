@@ -19,7 +19,7 @@ workspace).
 1. [x] Paths written into result files are relative to the folder they are in
    (test battery: result.json, SUMMARY.md, RESULTS.md; agent runs:
    summary.json, report.json); older absolute ones still read.
-2. [ ] At the end of every agent run, its own folder gets the run's tool-call
+2. [x] At the end of every agent run, its own folder gets the run's tool-call
    log (activity.jsonl, this run's lines), the designs it worked on, as they
    ended, and the files it was given.
 3. [ ] Docs, version 0.47.0, full suite.

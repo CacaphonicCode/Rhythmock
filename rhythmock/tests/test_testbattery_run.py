@@ -451,3 +451,9 @@ def test_a_test_battery_folder_can_be_moved_and_its_links_still_work(tmp_path, s
     s = json.loads(summary.read_text())
     assert s["folder"] == "." and (summary.parent / s["workspace_path"]).resolve() == (run / "workspace").resolve()
     assert all((summary.parent / p).exists() for p in s["inputs"]) and s["inputs"]
+    # the agent run's own folder has everything it did: its tool calls, its design as it ended, its files
+    agent_run = summary.parent
+    calls = [json.loads(l) for l in (agent_run / "activity.jsonl").read_text().splitlines()]
+    assert {"synthesize", "auto_place", "auto_route", "design_status"} <= {c["tool"] for c in calls}
+    assert s["kept_here"]["designs"] == ["designs/inv"] and (agent_run / "designs" / "inv" / "schematic.json").exists()
+    assert sorted(s["inputs"]) == ["inputs/design.v", "inputs/tb.v"]
