@@ -13,12 +13,12 @@ CPU time each run used, with the computer's CPU model, in the summaries.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] `--parallel N` (script) and "runs at the same time" (page). Programs
+1. [x] `--parallel N` (script) and "runs at the same time" (page). Programs
    connected at the fixed address (Codex, Antigravity, OpenCode, Copilot)
    still run one at a time (they share that address); each other run gets
    its own port range; the grading after a run is one at a time. A stop
    stops every running run and grades none of them half-way.
-2. [ ] CPU time per run (the agent program, rhythmock's server and the tools
+2. [x] CPU time per run (the agent program, rhythmock's server and the tools
    it ran, on this computer, from the operating system's account of the
    finished process tree; not the AI model's computing at the provider),
    and the CPU model with its core count, in SUMMARY.md, RESULTS.md (a

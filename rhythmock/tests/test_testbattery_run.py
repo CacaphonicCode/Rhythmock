@@ -349,3 +349,76 @@ def test_a_run_s_server_does_not_outlive_the_run_that_started_it(tmp_path):
         parent.kill()
         for line in _processes_mentioning(f"--port {port} "):
             os.kill(int(line.split(":")[0]), 9)
+
+
+# ------------------------------------------------- runs at the same time; CPU time per run
+
+def test_the_cpu_model_is_named():
+    c = B.computer()
+    assert c["cpu"] and c["cpu"] != "unknown" and c["cores"] >= 1 and c["system"]
+    assert B.computer_text(c).startswith(c["cpu"]) and "logical cores" in B.computer_text(c)
+
+
+@pytest.mark.skipif(not hasattr(os, "wait4"), reason="the operating system gives no CPU account (Windows)")
+def test_cpu_time_counts_what_a_run_started_too(tmp_path):
+    """The run's own CPU and that of the programs it started (the agent program, rhythmock's
+    server and its tools) are counted; a run that only waits uses almost none."""
+    burn = "import time\nt = time.process_time()\nwhile time.process_time() - t < 1.0: pass\n"
+    starter = ("import subprocess, sys\n"
+               f"subprocess.run([sys.executable, '-c', {burn!r}])\n")       # the CPU is used by its child
+    p = subprocess.Popen([sys.executable, "-c", starter])
+    code, cpu, stopped = B._wait_and_count(p, 1e12, None)
+    assert code == 0 and not stopped and cpu["total"] >= 0.9          # user + system: how it is split varies
+    idle = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1)"])
+    assert B._wait_and_count(idle, 1e12, None)[1]["total"] < 0.5
+
+
+def test_runs_at_the_same_time_and_their_cpu_time_in_the_results(tmp_path, stand_in):
+    slowish = tmp_path / "slowish.toml"                    # the stand-in, after a pause, so that runs overlap
+    slowish.write_text(stand_in.read_text().replace(
+        f'command = {json.dumps([sys.executable, str(tmp_path / "stand_in.py")])}',
+        f'command = {json.dumps([sys.executable, "-c", "import runpy, time; time.sleep(4); runpy.run_path(" + repr(str(tmp_path / "stand_in.py")) + ", run_name=chr(95)*2+chr(109)+chr(97)+chr(105)+chr(110)+chr(95)*2)"])}'))
+    combos = B.combinations(B.cases(["inv", "nand2"]), [None], [None], [True], assistant="Stand-in")
+    folder = tmp_path / "tb"
+    printed = []
+    t0 = __import__("time").time()
+    B.run_battery(folder, combos, assistant=None, assistants_path=str(slowish), minutes=5, max_tokens=None,
+                  max_calls=None, spice_vectors=0, out=printed.append, parallel=2)
+    res = json.loads((folder / "results.json").read_text())
+    assert [r["outcome"] for r in res] == ["correct", "correct"], printed
+    starts = [l for l in printed if ": running (log:" in l]
+    assert len(starts) == 2
+    assert all(r["cpu_seconds"] > 0 and r["cpu"]["user"] > 0 for r in res)
+    assert all(r["computer"]["cpu"] == B.computer()["cpu"] for r in res)
+    # overlapping: the two runs together took less than one after the other would
+    assert __import__("time").time() - t0 < sum(r["minutes"] for r in res) * 60
+    results = (folder / "RESULTS.md").read_text()
+    assert "2 run(s) at the same time" in results and f"Computer: {B.computer()['cpu']}" in results
+    assert "| median CPU s |" in results and "| CPU s |" in results and "**CPU s**" in results
+    assert (folder / "charts" / "cpu.png").exists()
+    page = (folder / "runs" / combos[0]["key"] / "SUMMARY.md").read_text()
+    assert "CPU time on this computer (s)" in page and "logical cores" in page
+
+
+def test_programs_at_the_fixed_address_take_turns(tmp_path, stand_in):
+    conf = tmp_path / "fixed.toml"                     # the stand-in, as if connected once at the fixed address
+    conf.write_text(stand_in.read_text() + 'setup = "connect it once: stand-in mcp add rhythmock {mcp_url}"\n')
+    combos = B.combinations(B.cases(["inv"]), [None], [None], [True], assistant="Stand-in")
+    assert B._fixed_address_programs(combos, None, str(conf)) == {"Stand-in"}
+    assert B._fixed_address_programs(combos, None, str(stand_in)) == set()
+
+
+def test_a_stop_with_several_runs_stops_them_all_and_grades_none(tmp_path, stand_in):
+    slow = tmp_path / "slow.toml"
+    slow.write_text(f'[[assistant]]\nname = "Slow"\ncommand = {json.dumps([sys.executable, "-c", "import time; time.sleep(300)"])}\n'
+                    'verified = "the stand-in"\n')
+    started = B.start({"cases": ["inv", "nand2", "xor2"], "use": [{"assistant": "Slow"}], "helpers": "on",
+                       "minutes": 5, "parallel": 2}, str(slow))
+    folder = Path(started["folder"])
+    now = lambda: [r["state"] for r in B.progress(folder.name)["runs"]]
+    assert _wait_until(lambda: now() == ["running", "running", "waiting"], 60), now()
+    B.stop(folder.name)
+    assert _wait_until(lambda: not B.running(folder), 150), "it did not stop"
+    assert [b["done"] for b in B.overview()] == [0] and not list((folder / "runs").glob("*/result.json"))
+    assert not (folder / "runs" / "1-trivial__xor2__Slow__default__default__helpers").exists()   # never started
+    assert _wait_until(lambda: not _processes_mentioning(folder), 20), _processes_mentioning(folder)
