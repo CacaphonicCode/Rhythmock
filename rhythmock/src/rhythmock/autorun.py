@@ -442,6 +442,12 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     if not assistant and declared and model is None:
         model = declared.get("model")
     a = with_model_and_effort(a, model, effort, apath)
+    if A.fixed_address(a) and _listening(mcp_port):
+        raise RunError(f'"{a["name"]}" is connected to rhythmock once, at a fixed address '
+                       f"(http://127.0.0.1:{mcp_port}/mcp), and that address is in use, normally by the page "
+                       "(pixi run ui). This run would reach that server and work on whatever it has open, not on "
+                       "the run's own workspace. Stop the page first (Ctrl+C where pixi run ui runs), then run "
+                       "again. Programs given the address on each run (Claude Code) are not affected.")
     untested = A.trust(a, A.program_version(a))          # warnings for an untested program (TESTING_AGENTS.md)
     missing = [f for f in files if not Path(f).expanduser().is_file()]
     if missing:

@@ -18,7 +18,7 @@ the command line.
 0. [x] Rename "battery" to "test battery" everywhere (the owner: the bare word is confusing):
    `pixi run test-battery`, `rhythmock/test-battery/`, `docs/TEST_BATTERY.md`,
    `USER-DATA/test-battery/`, `testbattery.py`, `tools/run_test_battery.py`.
-1. [ ] Guard: a program connected to rhythmock once at the fixed address
+1. [x] Guard: a program connected to rhythmock once at the fixed address
    (8765) is refused a run when something else (normally the page,
    `pixi run ui`) holds that address: it would work on the page's open
    workspace instead of the run's.
