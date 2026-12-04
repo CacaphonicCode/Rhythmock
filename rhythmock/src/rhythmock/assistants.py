@@ -16,8 +16,12 @@ any agent: its edits appear live, count as an agent's, and can be undone.
     # check = ["my-agent", "mcp", "list"]   health check: is it connected to rhythmock?
     # setup = "my-agent mcp add rhythmock {mcp_url}"   shown when that check fails
     # install = "https://example.com/my-agent"         shown when the program is missing
+    # files = { ".my-agent/mcp.json" = '{"rhythmock": {"url": "{mcp_url}"}}' }
+    #                           written into the program's working folder before each run
+    # env = { MY_AGENT_FLAG = "1" }                     set for the program
 
-Placeholders in `command` (and `check`, `setup`): {prompt}, {design}, {mcp_url}. The same
+Placeholders in `command` (and `check`, `setup`): {prompt}, {design}, {mcp_url}; in
+`files` and `env`: {mcp_url}. The same
 values are in the environment as RHYTHMOCK_PROMPT, RHYTHMOCK_DESIGN, RHYTHMOCK_MCP_URL.
 
 Health check (`health`): is the program on PATH, does it start (`--version`), and is it
@@ -109,6 +113,17 @@ def load(path: Path) -> list[dict]:
         if eargs is not None and not (isinstance(eargs, list) and all(isinstance(c, str) for c in eargs)):
             raise AssistantError(f'{path}: assistant "{name}": effort_args must be a list of strings, '
                                  'e.g. ["--effort", "{effort}"]')
+        files, env = a.get("files") or {}, a.get("env") or {}
+        if not (isinstance(files, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items())):
+            raise AssistantError(f'{path}: assistant "{name}": files must name each file and its text, '
+                                 'e.g. files = {{ "opencode.json" = \'{{...}}\' }}')
+        for f in files:
+            if Path(f).is_absolute() or ".." in Path(f).parts:
+                raise AssistantError(f'{path}: assistant "{name}": files: {f!r} must be a path inside the working '
+                                     'folder, e.g. ".gemini/settings.json"')
+        if not (isinstance(env, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in env.items())):
+            raise AssistantError(f'{path}: assistant "{name}": env must name each setting and its text, '
+                                 'e.g. env = {{ MY_FLAG = "1" }}')
         verified = a.get("verified")
         if verified is not None and not isinstance(verified, str):
             raise AssistantError(f'{path}: assistant "{name}": verified must be a string, e.g. '
@@ -117,7 +132,7 @@ def load(path: Path) -> list[dict]:
                     "output": fmt, "verified": verified,
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs, "effort_args": eargs,
                     "models": list(listed or []), "models_command": mcmd, "efforts": list(levels or []),
-                    "effort_in_model": in_model,
+                    "effort_in_model": in_model, "files": dict(files), "env": dict(env),
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
                     "found": bool(shutil.which(cmd[0]) or Path(cmd[0]).is_file())})
     return out
@@ -261,11 +276,25 @@ def program_version(a: dict) -> str | None:
     return (text.splitlines() or [""])[0][:120] if code == 0 else None
 
 
+FIXED_PORT = 8765          # where programs connected once reach rhythmock (`pixi run ui` holds it)
+
+
+def per_run_address(a: dict) -> bool:
+    """Does each run give the program rhythmock's address itself (in its command, or in a
+    file or setting written for the run), instead of the one it was connected to once?"""
+    return (any("{mcp_url}" in c for c in a["command"]) or any("{mcp_url}" in v for v in (a.get("files") or {}).values())
+            or any("{mcp_url}" in v for v in (a.get("env") or {}).values()))
+
+
 def fixed_address(a: dict) -> bool:
-    """True for a program that is connected to rhythmock once, at a fixed address (its
-    `setup` names {mcp_url}, its command does not): every run of it reaches whatever
-    server holds that address, not necessarily the run's own."""
-    return "{mcp_url}" in (a.get("setup") or "") and not any("{mcp_url}" in c for c in a["command"])
+    """True for a program that reaches rhythmock at the fixed address it was connected to
+    once (its `setup` names {mcp_url}), so every run of it reaches whatever server holds that
+    address, not necessarily the run's own. A program given the address per run counts as
+    fixed until `agent verify` has shown that it really uses it (`verified`): until then, if
+    it ignored the run's address it would reach the fixed one."""
+    if "{mcp_url}" not in (a.get("setup") or ""):
+        return False
+    return not (per_run_address(a) and a.get("verified"))
 
 
 def health(a: dict, mcp_url: str | None, workdir: Path) -> dict:
@@ -288,8 +317,12 @@ def health(a: dict, mcp_url: str | None, workdir: Path) -> dict:
     if code != 0:
         out["hint"] = f"it is installed but `{a['command'][0]} --version` failed: {text.splitlines()[-1][:200] if text else code}"
         return out
-    if any("{mcp_url}" in c for c in a["command"]):
-        out.update(connected=True, connection="the command passes rhythmock's address itself")
+    if per_run_address(a):
+        where = [*(["its command"] if any("{mcp_url}" in c for c in a["command"]) else []),
+                 *(a.get("files") or {}), *(a.get("env") or {})]
+        out.update(connected=True, connection="each run gives it rhythmock's address (" + ", ".join(where) + ")"
+                   + ("" if a.get("verified") or "{mcp_url}" not in (a.get("setup") or "")
+                      else "; not yet confirmed by `rhythmock agent verify`"))
     elif a.get("check"):
         argv = [_fill(c, values) for c in a["check"]]
         code, text = _run_quietly(argv, cwd)
@@ -362,7 +395,7 @@ class Runner:
             request, design, selected, a = TEST_REQUEST, None, None, {**a, "context": True}
         if not request.strip():
             raise AssistantError("the request is empty")
-        if not mcp_url and any("{mcp_url}" in c for c in a["command"]):
+        if not mcp_url and per_run_address(a):
             raise AssistantError("rhythmock's MCP server is not running, and this assistant's command needs its "
                                  "address: start rhythmock with `pixi run ui`")
         with self.lock:
@@ -374,11 +407,16 @@ class Runner:
             argv = [c.replace("{prompt}", values["prompt"]).replace("{design}", values["design"])
                      .replace("{mcp_url}", values["mcp_url"]) for c in a["command"]]
             env = {**os.environ, "RHYTHMOCK_PROMPT": prompt, "RHYTHMOCK_DESIGN": values["design"],
-                   "RHYTHMOCK_MCP_URL": values["mcp_url"]}
+                   "RHYTHMOCK_MCP_URL": values["mcp_url"],
+                   **{k: v.replace("{mcp_url}", values["mcp_url"]) for k, v in (a.get("env") or {}).items()}}
             kw = {"start_new_session": True} if os.name != "nt" else \
                 {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
             if not a.get("cwd"):
                 Path(self.workdir).mkdir(parents=True, exist_ok=True)
+                for rel, text in (a.get("files") or {}).items():     # e.g. its MCP settings, with this run's address
+                    f = Path(self.workdir) / rel
+                    f.parent.mkdir(parents=True, exist_ok=True)
+                    f.write_text(text.replace("{mcp_url}", values["mcp_url"]), encoding="utf-8")
             try:
                 proc = subprocess.Popen(argv, cwd=a.get("cwd") or self.workdir, env=env,
                                         stdin=subprocess.PIPE if not uses_prompt else subprocess.DEVNULL,

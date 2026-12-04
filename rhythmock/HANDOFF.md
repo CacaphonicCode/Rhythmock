@@ -16,6 +16,35 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.45.0 (2026-12-04): test battery runs at the same time, CPU time per run, each run's own address
+
+The owner: a setting for how many runs at the same time; the CPU time of each
+run with the CPU model; and can the other programs not get their own address
+per run?
+
+* `run_battery(..., parallel=N)` (`--parallel`, the page's "runs at the same
+  time"): a thread pool. Programs at the fixed address take turns (one lock);
+  others get `--mcp-port 9100 + 20 * slot`; grading under one lock. A stop sets
+  an event: running runs get time to stop (SIGINT again after 30 s, killed
+  after 120 s), none is graded, nothing new starts.
+* CPU time: `_wait_and_count()` reaps the run with `os.wait4`, whose account
+  includes every process the run waited for (agent program, rhythmock's server,
+  Yosys, ngspice, KLayout); `cpu_seconds` and user/system in result.json.
+  `computer()` (CPU model from /proc/cpuinfo or sysctl, cores, system) in
+  battery.json settings and every result; columns in both tables; cpu.png.
+* Each run's own address: entries may have `files` (written into the agent's
+  working folder before each run) and `env`, with `{mcp_url}`.
+  `assistants.per_run_address()`. `fixed_address()` stays true for a program
+  connected once until it is `verified`. `agent verify` refuses while 8765 is in
+  use for such a program and uses 8766, so a program ignoring the run's address
+  fails. Default list: Codex `-c mcp_servers.rhythmock.url=...` and
+  `default_tools_approval_mode="approve"`; Gemini `.gemini/settings.json`;
+  Antigravity `.agents/mcp_config.json`; OpenCode `opencode.json` and
+  `--standalone` (its background service would not read the run's folder);
+  Copilot `.mcp.json` and GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP. From their
+  documentation (2026-12-04); OpenCode's file checked to be read. None
+  verified by a real run yet.
+
 ## v0.44.1 (2026-12-04): an agent run's server never outlives the run
 
 Found when the owner's `pixi run ui` could not start: port 8765 was held by

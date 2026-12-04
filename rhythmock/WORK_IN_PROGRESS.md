@@ -6,15 +6,13 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-12-04, v0.44.0)
+## Status: nothing is half-finished (2026-12-04, v0.45.0)
 
-The test battery (renamed from "battery"): several agent programs in one
-batch, run from the page's AI agents tab or `pixi run test-battery`, with
-charts and a list of where every result is (`HANDOFF.md`, v0.44.0); a run
-of a program connected at a fixed address is refused while the page holds
-that address. The default agent list and agents set up from the page
-(v0.43.0); moving the project needs no maintenance (v0.42.0). Parasitics
-work (B12) on hold; for now, no deep or highly technical changes (the owner,
+Test battery runs at the same time, CPU time per run with the CPU model, and
+each run's own address for every agent program (trusted once `agent verify`
+has passed for it) (`HANDOFF.md`, v0.45.0). Before that: the test battery
+for several programs, from the page, with charts (v0.44.x). Parasitics work
+(B12) on hold; for now, no deep or highly technical changes (the owner,
 2026-11-30). Write the next goal and plan here (template below) and commit
 before starting.
 

@@ -62,6 +62,7 @@ import itertools
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -83,8 +84,16 @@ DEFINITIONS = """\
   them shows a difference; *unfinished* = no layout, or DRC or LVS fails, so the question
   cannot be decided. Graded by rhythmock after the run, whatever the agent said.
 * **DRC clean / LVS**: the design's state when the run ended (`design_status`).
-* **minutes**: the whole run, start to end. **tokens**: as the agent program reports
-  them, input (cache reads included) + output; blank when the program reports none.
+* **minutes**: the whole run, start to end. With several runs at the same time they
+  share the computer, so minutes stretch; CPU time does not.
+* **CPU s**: processor time the run used on this computer, in seconds (user + system,
+  from the operating system's account of the finished run): the agent program,
+  rhythmock's server and the tools it ran (Yosys, ngspice, KLayout). Not the AI
+  model's own computing, which happens at the provider, and not rhythmock's grading
+  afterwards. The CPU model is at the top of this page. Blank where the system does
+  not give it (Windows).
+* **tokens**: as the agent program reports them, input (cache reads included) +
+  output; blank when the program reports none.
 * **tool calls**: calls of rhythmock's design tools by the agent (failed ones in
   brackets). **DRC runs / LVS runs**: calls of `run_drc` / `run_lvs`; **status
   checks**: calls of `design_status`, which runs both.
@@ -188,36 +197,127 @@ def check_programs(combos: list[dict], assistants_path: str | None = None) -> li
     return problems
 
 
+def computer() -> dict:
+    """This computer, for the summaries: its CPU model, logical cores and system."""
+    import platform
+    model = None
+    try:
+        with open("/proc/cpuinfo") as f:
+            model = next((l.split(":", 1)[1].strip() for l in f if l.startswith("model name")), None)
+    except OSError:
+        pass
+    if not model and sys.platform == "darwin":
+        try:
+            model = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                                   text=True, timeout=5).stdout.strip() or None
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return {"cpu": model or platform.processor() or platform.machine() or "unknown",
+            "cores": os.cpu_count(), "system": f"{platform.system()} {platform.release()}"}
+
+
+def computer_text(c: dict | None) -> str:
+    return f"{c['cpu']}, {c['cores']} logical cores ({c['system']})" if c else "not recorded"
+
+
+def _fixed_address_programs(combos: list[dict], assistant: str | None, assistants_path: str | None) -> set:
+    """The programs of these runs that are connected once at the fixed address: they cannot
+    run at the same time as each other (they would all reach the same server)."""
+    from . import assistants as A
+    from . import autorun
+    names = {c.get("assistant") or assistant for c in combos}
+    try:
+        path = autorun._assistants_path(assistants_path)
+        found = A.load(path)
+    except Exception:
+        return names                                   # unknown: the safe side, one at a time
+    fixed = set()
+    for name in names:
+        try:
+            if A.fixed_address(autorun.pick_assistant(found, name, Path.home(), path)):
+                fixed.add(name)
+        except Exception:
+            fixed.add(name)
+    return fixed
+
+
 def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assistants_path: str | None,
                 minutes: float, max_tokens: int | None, max_calls: int | None, spice_vectors: int,
-                pdk: str | None = None, out=print) -> dict:
-    """Run every combination not done yet in `folder` (so a stopped battery resumes), grade
-    each, and write RESULTS.md / results.json over all runs."""
+                pdk: str | None = None, out=print, parallel: int = 1) -> dict:
+    """Run every combination not done yet in `folder` (so a stopped test battery resumes),
+    `parallel` at the same time, grade each, and write RESULTS.md / results.json over all runs.
+    Programs connected at the fixed address run one at a time whatever `parallel` says; the
+    grading is one at a time. A stop (Ctrl+C, the page's Stop) stops every running run; none
+    of them is graded, so carrying on runs them again."""
+    import threading
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    parallel = max(1, int(parallel or 1))
     folder.mkdir(parents=True, exist_ok=True)
     meta = folder / "battery.json"
     settings = {"assistant": assistant, "assistants": assistants_path, "minutes": minutes, "max_tokens": max_tokens,
-                "max_calls": max_calls, "spice_vectors": spice_vectors, "pdk": pdk}
+                "max_calls": max_calls, "spice_vectors": spice_vectors, "pdk": pdk, "parallel": parallel,
+                "computer": computer()}
     if not meta.exists():
         meta.write_text(json.dumps({"started": time.strftime("%Y-%m-%d %H:%M:%S"), "settings": settings,
                                     "runs": [c["key"] for c in combos],
                                     "plan": [{**c, "case": c["case"]["name"]} for c in combos]}, indent=1))
-    try:
-        for k, c in enumerate(combos, 1):
-            run_dir = folder / "runs" / c["key"]
-            if (run_dir / "result.json").exists():
-                out(f"[{k}/{len(combos)}] {c['key']}: done before, kept")
-                continue
-            if run_dir.exists():                      # stopped half-way before: start that run afresh, keep the old
-                aside = folder / "stopped" / f"{c['key']}-{time.strftime('%Y%m%d-%H%M%S')}"
-                aside.parent.mkdir(exist_ok=True)
-                run_dir.rename(aside)
-                out(f"[{k}/{len(combos)}] {c['key']}: stopped half-way before; that attempt is kept in {aside}")
+    fixed = _fixed_address_programs(combos, assistant, assistants_path) if parallel > 1 else set()
+    stopping, fixed_turn, grading = threading.Event(), threading.Lock(), threading.Lock()
+    slots = list(range(parallel))
+    slot_lock = threading.Lock()
+
+    def work(k: int, c: dict):
+        if stopping.is_set():
+            return
+        run_dir = folder / "runs" / c["key"]
+        if (run_dir / "result.json").exists():
+            out(f"[{k}/{len(combos)}] {c['key']}: done before, kept")
+            return
+        if run_dir.exists():                          # stopped half-way before: start that run afresh, keep the old
+            aside = folder / "stopped" / f"{c['key']}-{time.strftime('%Y%m%d-%H%M%S')}"
+            aside.parent.mkdir(exist_ok=True)
+            run_dir.rename(aside)
+            out(f"[{k}/{len(combos)}] {c['key']}: stopped half-way before; that attempt is kept in {aside}")
+        program = c.get("assistant") or assistant
+        turn = fixed_turn if program in fixed else None
+        with slot_lock:
+            slot = slots.pop()
+        try:
+            if turn:
+                turn.acquire()
+            if stopping.is_set():
+                return
             out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
-            res = run_one(run_dir, c, assistant=c.get("assistant") or assistant, assistants_path=assistants_path,
-                          minutes=minutes, max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors,
-                          pdk=pdk)
-            out(f"    {res['gist']}")
+            res = run_one(run_dir, c, assistant=program, assistants_path=assistants_path, minutes=minutes,
+                          max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk,
+                          stopping=stopping, grading=grading, release=turn,
+                          mcp_port=None if (turn or parallel == 1) else 9100 + 20 * slot,
+                          computer_info=settings["computer"])
+            if res:
+                out(f"    {res['gist']}")
+        finally:
+            if turn and turn.locked():
+                try:
+                    turn.release()
+                except RuntimeError:
+                    pass
+            with slot_lock:
+                slots.append(slot)
+
+    pool = ThreadPoolExecutor(max_workers=parallel)
+    try:
+        pending = {pool.submit(work, k, c) for k, c in enumerate(combos, 1)}
+        while pending:
+            done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            for f in done:
+                f.result()                            # a failure in rhythmock itself ends the test battery
+    except BaseException:
+        stopping.set()
+        out("stopping: the running agent runs are being stopped (each writes its report); nothing new starts")
+        pool.shutdown(wait=True, cancel_futures=True)
+        raise
     finally:                                          # also when stopped: the results page covers what finished
+        pool.shutdown(wait=True)
         results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
                    if (folder / "runs" / c["key"] / "result.json").exists()]
         charts = write_results(folder, results, settings)
@@ -238,7 +338,8 @@ def where_text(folder: Path) -> str:
 
 
 def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_tokens, max_calls, spice_vectors,
-            pdk=None) -> dict:
+            pdk=None, stopping=None, grading=None, release=None, mcp_port=None, computer_info=None) -> dict | None:
+    """One agent run and its grading. None when it was stopped (then it is not graded)."""
     case = c["case"]
     ws = run_dir / "workspace"
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -249,7 +350,7 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
            "prompt", "--prompt-file", str(run_dir / "prompt.txt"), "-f", str(case["design"]), "-f", str(case["tb"]),
            "--ui-port", "0", "--no-snapshot", "--timeout", str(minutes * 60)]
     for flag, value in (("-a", assistant), ("-m", c["model"]), ("-e", c["effort"]), ("--assistants", assistants_path),
-                        ("--max-tokens", max_tokens), ("--max-calls", max_calls)):
+                        ("--max-tokens", max_tokens), ("--max-calls", max_calls), ("--mcp-port", mcp_port)):
         if value:
             cmd += [flag, str(value)]
     if not c["helpers"]:
@@ -257,25 +358,67 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
     t0 = time.time()
     with open(run_dir / "agent.log", "w") as log:
         p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+        code, cpu, stopped = _wait_and_count(p, t0 + minutes * 60 + 600, stopping)
+    if release is not None and release.locked():      # the next program at the fixed address may start
         try:
-            code = p.wait(timeout=minutes * 60 + 600)
-        except subprocess.TimeoutExpired:
-            p.kill()
-            p.wait()
-            code = None
-        except KeyboardInterrupt:                     # stopped (Ctrl+C, or Stop on the page): the run got the
-            try:                                      # same signal; let it stop its agent and write its report
-                p.wait(timeout=90)
-            except subprocess.TimeoutExpired:
-                p.kill()
-            raise
-    res = grade(run_dir, c, ws, code, time.time() - t0, spice_vectors, pdk)
+            release.release()
+        except RuntimeError:
+            pass
+    if stopped:
+        return None
+    with grading if grading is not None else _nothing():
+        res = grade(run_dir, c, ws, code, time.time() - t0, spice_vectors, pdk, cpu=cpu, computer_info=computer_info)
     (run_dir / "result.json").write_text(json.dumps(res, indent=1, default=str))
     (run_dir / "SUMMARY.md").write_text(summary_page(res))
     return res
 
 
-def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors: int, pdk=None) -> dict:
+class _nothing:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+def _wait_and_count(p: subprocess.Popen, deadline: float, stopping) -> tuple:
+    """Wait for the agent run; (exit code, CPU time, stopped). The CPU time is the operating
+    system's account of the finished run and everything it started and waited for: the agent
+    program, rhythmock's server and the tools it ran (Yosys, ngspice, KLayout). None where the
+    system does not give it (Windows)."""
+    stop_seen, asked_again, timed_out, cpu = None, False, False, None
+    while True:
+        if hasattr(os, "wait4"):
+            pid, status, use = os.wait4(p.pid, os.WNOHANG)
+            if pid == p.pid:
+                p.returncode = os.waitstatus_to_exitcode(status)
+                cpu = {"user": round(use.ru_utime, 2), "system": round(use.ru_stime, 2),
+                       "total": round(use.ru_utime + use.ru_stime, 1)}
+                break
+        elif p.poll() is not None:
+            break
+        now = time.time()
+        if stopping is not None and stopping.is_set():
+            # it got the stop signal too (Ctrl+C, the page's Stop): time to stop its agent and write
+            # its report; after 30 s it is asked once more, after 120 s it is ended
+            stop_seen = stop_seen or now
+            if now - stop_seen > 120:
+                p.kill()
+            elif now - stop_seen > 30 and not asked_again:
+                asked_again = True
+                try:
+                    p.send_signal(signal.SIGINT)
+                except OSError:
+                    pass
+        elif now > deadline and not timed_out:
+            timed_out = True
+            p.kill()
+        time.sleep(0.5)
+    return (None if timed_out else p.returncode), cpu, bool(stopping is not None and stopping.is_set())
+
+
+def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors: int, pdk=None, cpu=None,
+          computer_info=None) -> dict:
     """What the run achieved, checked by rhythmock: the design against the case's design.v."""
     from . import kits
     from .api import Session
@@ -283,7 +426,8 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
     res = {"key": c["key"], "case": case["name"], "category": case["category"], "title": case["title"],
            "chosen_agent": c.get("assistant"), "assistant": c.get("assistant") or "default",
            "model": c["model"] or "default", "effort": c["effort"] or "default", "helpers": c["helpers"],
-           "exit_code": code, "minutes": round(seconds / 60, 1), "run_folder": str(run_dir)}
+           "exit_code": code, "minutes": round(seconds / 60, 1), "run_folder": str(run_dir),
+           "cpu_seconds": cpu["total"] if cpu else None, "cpu": cpu, "computer": computer_info}
     runs = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
     if runs:
         s = json.loads(runs[-1].read_text())
@@ -351,7 +495,7 @@ def _gist(res: dict) -> dict:
             f"{res.get('outcome', 'unfinished').upper()}"]
     if res.get("why") and not res.get("outcome", "").startswith("correct"):
         bits.append(res["why"])
-    facts = [f"{res['minutes']} min"]
+    facts = [f"{res['minutes']} min"] + ([f"{res['cpu_seconds']:g} s CPU"] if res.get("cpu_seconds") is not None else [])
     if res.get("tokens") is not None:
         facts.append(f"{res['tokens'] / 1000:.0f}k tokens")
     if res.get("tool_calls") is not None:
@@ -372,7 +516,10 @@ def summary_page(res: dict) -> str:
     rows = [("case", f"{res['case']} ({res['category']}): {res['title']}"), ("agent", res.get("assistant") or "?"),
             ("model / effort", f"{res['model']} / {res['effort']}"), ("helpers", "on" if res["helpers"] else "off"),
             ("result", res.get("outcome", "unfinished")), ("why", res.get("why", "")),
-            ("minutes", res["minutes"]), ("tokens", res.get("tokens")),
+            ("minutes", res["minutes"]),
+            ("CPU time on this computer (s)", "" if res.get("cpu_seconds") is None else
+             f"{res['cpu_seconds']:g} ({res['cpu']['user']:g} user + {res['cpu']['system']:g} system)"),
+            ("computer", computer_text(res.get("computer"))), ("tokens", res.get("tokens")),
             ("tool calls (failed)", f"{res.get('tool_calls')} ({res.get('failed_calls')})"),
             ("DRC runs / LVS runs / status checks", f"{res.get('drc_runs')} / {res.get('lvs_runs')} / {res.get('status_checks')}"),
             ("automatic helpers used", res.get("helper_calls")),
@@ -393,7 +540,7 @@ def summary_page(res: dict) -> str:
 
 def write_results(folder: Path, results: list[dict], settings: dict):
     (folder / "results.json").write_text(json.dumps(results, indent=1, default=str))
-    head = ["case", "category", "agent", "model", "effort", "helpers", "result", "minutes", "tokens (k)", "tool calls",
+    head = ["case", "category", "agent", "model", "effort", "helpers", "result", "minutes", "CPU s", "tokens (k)", "tool calls",
             "DRC runs", "LVS runs", "status checks", "cells", "area um2", "n-well um2", "stopped by"]
     fmt = lambda v: "" if v is None else (f"{v / 1000:.0f}" if isinstance(v, int) and v > 10000 else str(v))
     try:
@@ -407,12 +554,14 @@ def write_results(folder: Path, results: list[dict], settings: dict):
              f"{len(results)} runs. Settings: limit {settings['minutes']} min per run"
              + (f", {settings['max_tokens']} tokens" if settings.get("max_tokens") else "")
              + (f", {settings['max_calls']} tool calls" if settings.get("max_calls") else "")
-             + f"; SPICE check on {settings['spice_vectors']} steps.", "",
+             + f"; SPICE check on {settings['spice_vectors']} steps"
+             + f"; {settings.get('parallel') or 1} run(s) at the same time.",
+             f"Computer: {computer_text(settings.get('computer'))}.", "",
              *([f"![{p.stem}](charts/{p.name})" for p in charts] + [""] if charts else
                [f"(No charts: {chart_problem})", ""] if chart_problem else []),
              "## By setup", "",
-             "| agent | model | effort | helpers | runs | correct | wrong | unfinished | median minutes |",
-             "|---|---|---|---|---|---|---|---|---|"]
+             "| agent | model | effort | helpers | runs | correct | wrong | unfinished | median minutes | median CPU s |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     groups: dict = {}
     for r in results:
         groups.setdefault((r.get("assistant") or "default", r["model"], r["effort"], r["helpers"]), []).append(r)
@@ -420,14 +569,15 @@ def write_results(folder: Path, results: list[dict], settings: dict):
         ok = sum(r.get("outcome", "").startswith("correct") for r in rs)
         wrong = sum(r.get("outcome") == "wrong" for r in rs)
         mins = sorted(r["minutes"] for r in rs)
+        cpus = sorted(r["cpu_seconds"] for r in rs if r.get("cpu_seconds") is not None)
         lines.append(f"| {a} | {m} | {e} | {'on' if h else 'off'} | {len(rs)} | {ok} | {wrong} | {len(rs) - ok - wrong} | "
-                     f"{mins[len(mins) // 2]} |")
+                     f"{mins[len(mins) // 2]} | {cpus[len(cpus) // 2] if cpus else ''} |")
     lines += ["", "## Every run", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in sorted(results, key=lambda r: (r["category"], r["case"], r.get("assistant") or "", r["model"], r["effort"],
                                             not r["helpers"])):
         tok = r.get("tokens")
         cells = [f"[{r['case']}](runs/{r['key']}/SUMMARY.md)", r["category"], r.get("assistant") or "default", r["model"], r["effort"],
-                 "on" if r["helpers"] else "off", r.get("outcome", "unfinished"), r["minutes"],
+                 "on" if r["helpers"] else "off", r.get("outcome", "unfinished"), r["minutes"], r.get("cpu_seconds"),
                  f"{tok / 1000:.0f}" if tok is not None else "", f"{r.get('tool_calls', '')} ({r.get('failed_calls', '')})",
                  r.get("drc_runs"), r.get("lvs_runs"), r.get("status_checks"), r.get("cells"), r.get("area_um2"),
                  r.get("nwell_area_um2"), r.get("stopped_by") or ""]
@@ -450,8 +600,6 @@ def write_results(folder: Path, results: list[dict], settings: dict):
 # The page's "Test battery" section (AI agents tab) starts the same script in the
 # background (tools/run_test_battery.py, as `pixi run test-battery` does), with the same
 # options, and reads its folder for progress. The script keeps running if the page closes.
-
-import signal
 
 SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "run_test_battery.py"
 _STARTED: dict[int, subprocess.Popen] = {}           # this server's own, so finished ones are reaped
@@ -476,7 +624,8 @@ def form_options(form: dict) -> list[str]:
     for row in form.get("use") or []:
         args += ["--use", use_text(row)]
     args += ["--helpers", form.get("helpers") or "both"]
-    for opt, key in (("--minutes", "minutes"), ("--max-tokens", "max_tokens"), ("--max-calls", "max_calls")):
+    for opt, key in (("--minutes", "minutes"), ("--max-tokens", "max_tokens"), ("--max-calls", "max_calls"),
+                     ("--parallel", "parallel")):
         if form.get(key) not in (None, ""):
             args += [opt, str(form[key])]
     return args
@@ -599,22 +748,21 @@ def progress(name: str) -> dict:
     except (OSError, ValueError, KeyError):
         combos, settings = [], {}
     is_running = running(folder)
-    runs, current = [], None
+    runs = []
     for c in combos:
         f = folder / "runs" / c["key"] / "result.json"
         if f.exists():
             r = json.loads(f.read_text())
             runs.append({"key": c["key"], "state": "done", "outcome": r.get("outcome", "unfinished"), "gist": r.get("gist")})
         else:
-            state = "waiting"
-            if is_running and current is None and (folder / "runs" / c["key"]).exists():
-                state = current = "running"
+            state = "running" if is_running and (folder / "runs" / c["key"]).exists() else "waiting"
             runs.append({"key": c["key"], "state": state, "outcome": None, "gist": None,
                          "log": str(folder / "runs" / c["key"] / "agent.log") if state == "running" else None})
     log = folder / "test-battery.log"
     tail = log.read_text(errors="replace").splitlines()[-25:] if log.exists() else []
     page = folder / "RESULTS.md"
     return {"name": name, "folder": str(folder), "running": is_running, "settings": settings, "runs": runs,
+            "computer": computer_text((settings or {}).get("computer")) if (settings or {}).get("computer") else None,
             "log": str(log), "follow": f'tail -f "{log}"', "log_tail": "\n".join(tail),
             "results_page": str(page) if page.exists() else None,
             "results": page.read_text() if page.exists() else None,

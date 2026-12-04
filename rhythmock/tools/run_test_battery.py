@@ -39,6 +39,8 @@ def main(argv=None) -> int:
     ap.add_argument("-a", "--assistant", help="one agent program, by its name in the agent list (default: the first that is ready)")
     ap.add_argument("--assistants", help="the assistants.toml to use (default: USER-DATA/agents/assistants.toml)")
     ap.add_argument("--minutes", type=float, default=30, help="time limit per run (default 30)")
+    ap.add_argument("--parallel", type=int, help="how many runs at the same time (default 1). Programs connected "
+                    "at the fixed address (Codex, Antigravity, OpenCode, Copilot) still run one at a time")
     ap.add_argument("--max-tokens", type=int, help="token limit per run (as the program reports them)")
     ap.add_argument("--max-calls", type=int, help="design-tool call limit per run")
     ap.add_argument("--spice-vectors", type=int, default=24, help="steps of the SPICE second opinion when grading (0: skip)")
@@ -55,6 +57,7 @@ def main(argv=None) -> int:
         a.assistant, a.minutes, a.max_tokens = saved["assistant"], saved["minutes"], saved["max_tokens"]
         a.max_calls, a.spice_vectors, a.pdk = saved["max_calls"], saved["spice_vectors"], saved.get("pdk")
         a.assistants = a.assistants or saved.get("assistants")
+        a.parallel = a.parallel or saved.get("parallel")
     else:
         try:
             chosen = B.cases(a.cases or None)
@@ -68,7 +71,7 @@ def main(argv=None) -> int:
                   B.combinations(chosen, _list(a.models), _list(a.effort), helpers, assistant=a.assistant))
         folder = Path(a.folder).resolve() if a.folder else \
             user_data() / "test-battery" / f"{time.strftime('%Y%m%d-%H%M')}-{a.name}"
-    print(f"{len(combos)} run(s), at most {a.minutes:g} min each:")
+    print(f"{len(combos)} run(s), at most {a.minutes:g} min each, {a.parallel or 1} at the same time:")
     for c in combos:
         print("  " + c["key"])
     if a.dry_run:
@@ -79,7 +82,8 @@ def main(argv=None) -> int:
     print(f"\nResults: {folder}/RESULTS.md (written at the end; each run's SUMMARY.md as it finishes)")
     try:
         done = B.run_battery(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
-                             max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk)
+                             max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk,
+                             parallel=a.parallel or 1)
     except KeyboardInterrupt:
         finished = sum((folder / "runs" / c["key"] / "result.json").exists() for c in combos)
         print(f"\nStopped: {finished} of {len(combos)} run(s) finished. "

@@ -4,6 +4,7 @@
                           were correct, wrong or unfinished
     charts/cases.png      every case against every setup: the result of that run
     charts/minutes.png    per setup: the median minutes of a run
+    charts/cpu.png        per setup: the median CPU time of a run on this computer
     charts/tokens.png     per setup: the median tokens of a run (when the program reports them)
 
 Colours follow their meaning (green correct, red wrong, amber unfinished) and every
@@ -122,6 +123,8 @@ def write_charts(folder: Path, results: list[dict]) -> list[Path]:
 
     for name, title, unit, value in (
             ("minutes.png", "Minutes per run", "the median run, start to end", lambda r: r.get("minutes")),
+            ("cpu.png", "CPU time per run", "the median run, in seconds of processor time on this computer",
+             lambda r: r.get("cpu_seconds")),
             ("tokens.png", "Tokens per run", "the median run, in thousands, as the agent program reports them",
              lambda r: r.get("tokens") / 1000 if r.get("tokens") is not None else None)):
         values = [median(value(r) for r in by[s]) for s in setups]

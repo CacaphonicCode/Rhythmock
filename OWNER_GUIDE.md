@@ -331,11 +331,15 @@ press **List the runs** to see what would run, then **Start...**. It runs in the
 background (also when the page is closed); **Show** follows it, **Stop** stops
 it, **Carry on** finishes it later. In a terminal the same is
 `pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --dry-run`
-(drop `--dry-run` to run it). Every run uses your AI allowance. Codex,
-Antigravity, OpenCode and Copilot can run it only from a terminal with the page
-stopped (they are connected to the page's own address). Results:
-`USER-DATA/test-battery/`, with simple charts (how many runs were correct per
-agent and model, every case against every setup, minutes and tokens per run),
+(drop `--dry-run` to run it). Every run uses your AI allowance. Several runs can
+go at the same time ("runs at the same time", `--parallel`), and each run's CPU
+time is counted, with your computer's CPU model. Codex, Gemini, Antigravity,
+OpenCode and Copilot get each run's own address too, but rhythmock trusts that
+only after `pixi run rhythmock agent verify -a NAME --record` has passed for the
+program once (with the page stopped); until then they run one at a time and not
+while the page runs. Results: `USER-DATA/test-battery/`, with simple charts (how
+many runs were correct per agent and model, every case against every setup,
+minutes, CPU time and tokens per run),
 which **Show** also displays, together with where every file is. Everything about it, in plain words:
 `rhythmock/docs/TEST_BATTERY.md`.
 

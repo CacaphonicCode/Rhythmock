@@ -825,6 +825,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <div id="tbuses"></div>
   <div class="row"><button id="tbadd" onclick="tbAddUse()">+ another agent program</button></div>
   <div class="row"><span class="opt" title="auto_place, auto_route and add_power_straps: rhythmock's tools that place the cells and draw the wiring automatically. Offered: the test mostly measures whether the agent drives the steps sensibly. Not offered: the agent must place and wire the layout itself, which is far harder. Both: every case is run both ways">automatic layout tools <select id="tbhelpers"><option value="both">both: offered, and not offered</option><option value="on">offered</option><option value="off">not offered (the agent lays out by hand)</option></select></span>
+   <span class="opt" title="how many agent runs go at the same time. Codex, Antigravity, OpenCode and Copilot still run one at a time (they all reach rhythmock at the same fixed address); the grading after each run is one at a time. More at once finishes sooner but uses the AI allowance faster, and the runs share this computer">runs at the same time <input id="tbpar" type="number" min="1" max="16" value="1" style="width:4em"></span>
    <span class="opt" title="a run is stopped after this long">minutes per run <input id="tbmin" size="4" value="30"></span>
    <span class="opt" title="a run is stopped when the program reports more tokens than this (empty: no limit)">tokens per run <input id="tbtok" size="8" placeholder="no limit"></span>
    <span class="opt" title="a run is stopped after this many design-tool calls (empty: no limit)">tool calls per run <input id="tbcalls" size="5" placeholder="no limit"></span>
@@ -1438,13 +1439,13 @@ async function tbChoices(d){const n=d.querySelector('select').value;let m={model
 function tbForm(){return {cases:[...[...document.querySelectorAll('#tbcats input:checked')].map(x=>x.value),
     ...$('tbnames').value.split(',').map(x=>x.trim()).filter(x=>x)],
   use:[...document.querySelectorAll('#tbuses .tbuse')].map(d=>({assistant:d.querySelector('.tba').value,models:mpText(d.querySelector('.tbm')),efforts:mpText(d.querySelector('.tbe'))})),
-  helpers:$('tbhelpers').value,minutes:$('tbmin').value,max_tokens:$('tbtok').value,max_calls:$('tbcalls').value,name:$('tbname').value}}
+  helpers:$('tbhelpers').value,parallel:$('tbpar').value,minutes:$('tbmin').value,max_tokens:$('tbtok').value,max_calls:$('tbcalls').value,name:$('tbname').value}}
 async function tbPlan(){const o=$('tbplan');o.style.display='';
   try{const r=await post('/api/testbattery/plan',tbForm());
     o.textContent=(r.problems.length?'These cannot run now:\n  '+r.problems.join('\n  ')+'\n\n':'')+`${r.runs.length} run(s), one after another:\n  `+r.runs.join('\n  ');return r}
   catch(e){o.textContent=String(e.message||e);return null}}
 async function tbStart(){const r=await tbPlan();if(!r)return;if(r.problems.length){say('not started: see the list below the buttons');return}
-  const f=tbForm();if(!confirm(`Start ${r.runs.length} agent run(s), one after another, up to ${f.minutes||30} minutes each?\n\nEvery run uses the agent program's AI allowance (tokens, money). You can stop it here at any time.`))return;
+  const f=tbForm();if(!confirm(`Start ${r.runs.length} agent run(s), ${(+f.parallel||1)>1?(+f.parallel)+' at the same time':'one after another'}, up to ${f.minutes||30} minutes each?\n\nEvery run uses the agent program's AI allowance (tokens, money). You can stop it here at any time.`))return;
   try{const s=await post('/api/testbattery/start',f);say(`test battery ${s.name} started: ${s.runs} run(s)`,1);$('tbnew').open=false;tbShown=s.name;await loadTestBattery();tbShow(s.name)}
   catch(e){say(String(e.message||e))}}
 function tbList(all){$('tball').innerHTML=!all.length?'':`<table class="runs"><tr><th>test battery</th><th>state</th><th>runs done</th><th></th></tr>`+all.map(b=>
@@ -1461,7 +1462,7 @@ async function tbShow(name){tbShown=name;clearTimeout(tbTimer);let p;try{p=await
   if(tbShown!==name)return;const done=p.runs.filter(r=>r.state=='done').length;
   const pill=o=>!o?'':o.startsWith('correct')?`<span class="pill ok">${esc(o)}</span>`:o=='wrong'?`<span class="pill bad">wrong</span>`:`<span class="pill warn">${esc(o)}</span>`;
   $('tbshow').innerHTML=`<div class="card"><b>${esc(name)}</b>: ${p.running?'running':'not running'}, ${done} of ${p.runs.length} run(s) done.
-   Follow it in a terminal: <code>${esc(p.follow)}</code>${p.results_page?`<br>Results page: <code>${esc(p.results_page)}</code>`:''}
+   ${p.computer?`Computer: ${esc(p.computer)}.<br>`:''}Follow it in a terminal: <code>${esc(p.follow)}</code>${p.results_page?`<br>Results page: <code>${esc(p.results_page)}</code>`:''}
    <table class="runs">${p.runs.map(r=>`<tr><td>${esc(r.key)}</td><td>${r.state=='done'?pill(r.outcome):r.state=='running'?'<span class="pill warn">running</span>':'<span class="muted">waiting</span>'}</td>
     <td class="muted">${esc(r.gist||(r.log?'its log: tail -f "'+r.log+'"':''))}</td></tr>`).join('')}</table>
    ${p.charts.length?`<div class="tbcharts">${p.charts.map(c=>`<img alt="${esc(c)}" title="${esc(c)}" style="max-width:100%;display:block;margin:6px 0" src="/api/testbattery/chart?name=${encodeURIComponent(name)}&file=${encodeURIComponent(c)}&t=${done}">`).join('')}</div>`:''}

@@ -58,15 +58,38 @@ list), `--models`, `--effort`; for several, `--use "PROGRAM: MODELS @ EFFORTS"`
 once per program (`"Codex @ high"`, or just `"Antigravity"` for its own model and
 effort; `default` in a list means the program's own); `--helpers on|off|both`,
 `--minutes` (per run, default 30), `--max-tokens`, `--max-calls`,
-`--spice-vectors` (default 24), `--name`. Every combination is one run; the runs
+`--spice-vectors` (default 24), `--name`, `--parallel` (runs at the same time). Every combination is one run; the runs
 go one after the other. Ctrl+C stops it the same way as Stop on the page.
 
-**Programs connected once (Codex, Antigravity, OpenCode, Copilot).** They reach
-rhythmock at a fixed address (`http://127.0.0.1:8765/mcp`), which the page itself
-holds while `pixi run ui` runs. A run of theirs would then work on the page's open
-workspace instead of its own, so rhythmock refuses to start it and says why. Run
-their test batteries from a terminal with the page stopped. Claude Code is given
-the address on every run, so it runs from the page too.
+**Runs at the same time** (`--parallel N`, or "runs at the same time" on the
+page; default 1). Each run has its own workspace and its own rhythmock server.
+The grading after each run is one at a time. A stop stops every running run;
+none of them is graded half-way, and carrying on runs them again.
+
+**Each run's own address.** Every run gives its agent program that run's own
+rhythmock address: Claude Code and Codex in their command, Gemini CLI,
+Antigravity, OpenCode and Copilot in a settings file written into the run's
+working folder (the entry's `files`). A program counts as using it only once
+`rhythmock agent verify` has passed for it, because if it ignored the run's
+address it would reach the fixed one (`http://127.0.0.1:8765/mcp`, which the page
+holds while `pixi run ui` runs) and work on the page's open workspace. Until
+then such a program runs one at a time and not while the page runs (rhythmock
+refuses and says why). So, once per program, with the page stopped:
+
+    pixi run rhythmock agent verify -a "Codex" --record
+
+(`docs/TESTING_AGENTS.md`). For this test verify deliberately uses another
+address, so a program that ignores the run's address fails it instead of passing
+by luck. Claude Code is verified: it runs from the page and at the same time as
+other runs already.
+
+**CPU time.** Every run's processor time on this computer is counted (the agent
+program, rhythmock's server and the tools it ran) and shown with the computer's
+CPU model and core count: in `SUMMARY.md`, both tables of `RESULTS.md`,
+`charts/cpu.png` and on the page. The AI model's own computing happens at the
+provider and cannot be counted here. With several runs at the same time,
+minutes stretch (they share the computer) but CPU time does not, so compare CPU
+time across such runs.
 
 **Cost.** Every run is a full agent run on your allowance. Measured so far: a small
 design with the helpers takes about a minute and a few hundred thousand tokens
@@ -77,8 +100,8 @@ design with the helpers takes about a minute and a few hundred thousand tokens
 
 * `charts/`: simple pictures, linked at the top of `RESULTS.md` and shown on the
   page (**Show**): `outcomes.png` (per setup: how many runs were correct, wrong or
-  unfinished), `cases.png` (every case against every setup), `minutes.png` and
-  `tokens.png` (the median run per setup). Drawn with matplotlib whenever the
+  unfinished), `cases.png` (every case against every setup), `minutes.png`,
+  `cpu.png` and `tokens.png` (the median run per setup). Drawn with matplotlib whenever the
   results page is written, also after a stop.
 * At the end (and after a stop) the runner prints where everything is: the
   results folder, `RESULTS.md`, each chart, `runs/` and `stopped/`; the page shows

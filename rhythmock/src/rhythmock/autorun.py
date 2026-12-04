@@ -443,12 +443,16 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     if not assistant and declared and model is None:
         model = declared.get("model")
     a = with_model_and_effort(a, model, effort, apath)
-    if A.fixed_address(a) and _listening(mcp_port):
+    if A.fixed_address(a) and _listening(A.FIXED_PORT):
         raise RunError(f'"{a["name"]}" is connected to rhythmock once, at a fixed address '
-                       f"(http://127.0.0.1:{mcp_port}/mcp), and that address is in use, normally by the page "
+                       f"(http://127.0.0.1:{A.FIXED_PORT}/mcp), and that address is in use, normally by the page "
                        "(pixi run ui). This run would reach that server and work on whatever it has open, not on "
                        "the run's own workspace. Stop the page first (Ctrl+C where pixi run ui runs), then run "
-                       "again. Programs given the address on each run (Claude Code) are not affected.")
+                       "again." + (f" Its entry gives it the run's own address, but that is not confirmed yet: "
+                                   f'confirm it once with the page stopped (rhythmock agent verify -a "{a["name"]}" '
+                                   "--record); after that it runs from the page and at the same time as others."
+                                   if A.per_run_address(a) else
+                                   " Programs given the address on each run (Claude Code) are not affected."))
     untested = A.trust(a, A.program_version(a))          # warnings for an untested program (TESTING_AGENTS.md)
     missing = [f for f in files if not Path(f).expanduser().is_file()]
     if missing:
@@ -672,6 +676,14 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
     when every required check passes, 1 otherwise. Uses the program's AI allowance."""
     apath = _assistants_path(assistants_path)
     a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
+    if A.fixed_address(a) and _listening(A.FIXED_PORT):
+        raise RunError(f'"{a["name"]}" reaches rhythmock at the fixed address http://127.0.0.1:{A.FIXED_PORT}/mcp '
+                       "(or may, until this test has shown that it uses the run's own address), and something "
+                       "holds that address, normally the page (pixi run ui). Stop the page first, then test.")
+    if A.per_run_address(a) and mcp_port == A.FIXED_PORT:
+        # deliberately not the fixed address: a program that ignored the run's address would find nothing
+        # there, make no rhythmock calls and fail the test, instead of passing by luck
+        mcp_port = A.FIXED_PORT + 1
     version = A.program_version(a)
     name = f"verify-{_slug(a['name'])}-{time.strftime('%m%d-%H%M%S')}"
     ws = W.create(name)
