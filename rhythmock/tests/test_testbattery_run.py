@@ -2,6 +2,7 @@
 workspace, graded by rhythmock against the case's design.v; RESULTS.md and each run's
 SUMMARY.md say how it went. A stand-in agent (a Python script, no AI) does the work."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -178,6 +179,19 @@ def test_the_command_takes_several_programs(tmp_path):
 
 # ------------------------------------------------- started from the web page (in the background)
 
+def _processes_mentioning(text) -> list[str]:
+    """Processes of this user whose command line names `text` (Linux)."""
+    found = []
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            cmd = (proc / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue
+        if str(text) in cmd:
+            found.append(f"{proc.name}: {cmd[:160]}")
+    return found
+
+
 def _wait_until(test, seconds=180):
     import time
     end = time.time() + seconds
@@ -233,6 +247,8 @@ def test_a_test_battery_can_be_stopped_and_carried_on(tmp_path, stand_in):
     assert (b["state"], b["done"]) == ("stopped", 0)
     assert "Stopped: 0 of 1 run(s) finished" in B.progress(folder.name)["log_tail"]
     assert B.stop(folder.name) == {"stopped": False, "why": "it is not running"}
+    assert _wait_until(lambda: not _processes_mentioning(folder), 20), \
+        f"left running after the stop: {_processes_mentioning(folder)}"       # e.g. the run's server, holding its port
     # carry on with a program that finishes: the half-made attempt is put aside, the run starts afresh
     (folder / "battery.json").write_text((folder / "battery.json").read_text().replace('"Slow"', '"Stand-in"'))
     B.resume(folder.name, str(stand_in))
@@ -289,3 +305,29 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             browser.close()
     finally:
         httpd.shutdown()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_a_run_s_server_does_not_outlive_the_run_that_started_it(tmp_path):
+    """Found 2026-12-04: a run stopped at an awkward moment left its server holding port
+    8765, so the owner's `pixi run ui` could not start. The server now ends with its run."""
+    import socket
+    import time
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    ws = tmp_path / "ws"
+    starter = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-m', 'rhythmock.server', '--workspace', "
+               f"{str(ws)!r}, '--transport', 'streamable-http', '--port', '{port}', '--ui-port', '0', "
+               "'--fixed-workspace', '--exit-with-parent'], start_new_session=True); time.sleep(300)")
+    parent = subprocess.Popen([sys.executable, "-c", starter])
+    try:
+        assert _wait_until(lambda: socket.socket().connect_ex(("127.0.0.1", port)) == 0, 60), "the server did not start"
+        parent.kill()                                   # the run is killed outright: no chance to stop its server
+        parent.wait()
+        assert _wait_until(lambda: not _processes_mentioning(f"--port {port} "), 15), \
+            f"the server outlived its run: {_processes_mentioning(f'--port {port} ')}"
+    finally:
+        parent.kill()
+        for line in _processes_mentioning(f"--port {port} "):
+            os.kill(int(line.split(":")[0]), 9)

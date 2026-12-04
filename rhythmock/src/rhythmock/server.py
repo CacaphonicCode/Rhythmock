@@ -10,6 +10,7 @@ import atexit
 import contextvars
 import functools
 import inspect
+import os
 import sys
 import threading
 import time
@@ -240,6 +241,9 @@ def main(argv: list[str] | None = None):
                          "UI opened earlier with `rhythmock ui`, the server runs without its own UI")
     ap.add_argument("--fixed-workspace", action="store_true",
                     help="the web UI may not switch to another workspace or kit (used by `agent prompt` runs)")
+    ap.add_argument("--exit-with-parent", action="store_true",
+                    help="stop when the program that started this one is gone (an agent run's own server, so that "
+                         "it never outlives its run and keeps its port)")
     ap.add_argument("--no-auto", action="store_true",
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
@@ -281,6 +285,18 @@ def main(argv: list[str] | None = None):
             except OSError:
                 pass
     threading.Thread(target=heartbeat, daemon=True).start()
+    if a.exit_with_parent:
+        parent = os.getppid()
+
+        def watch_parent():                     # the run that started this server ended without stopping it
+            while os.getppid() == parent:       # (killed, or interrupted at an awkward moment): end too
+                time.sleep(1)
+            print("rhythmock: the agent run that started this server is gone; stopping", file=sys.stderr)
+            try:
+                session.withdraw_agent_server()
+            finally:
+                os._exit(0)
+        threading.Thread(target=watch_parent, daemon=True).start()
     server = build_server(session, a.host, a.port)
     if a.transport != "stdio":
         path = "/sse" if a.transport == "sse" else "/mcp"
