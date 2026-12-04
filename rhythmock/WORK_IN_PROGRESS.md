@@ -26,7 +26,7 @@ the command line.
    (`--use "Claude Code: sonnet,opus @ low,high"`, repeatable); the program is
    part of each run's name and of the results tables; the plan is kept in
    battery.json so `--resume` needs no guessing.
-3. [ ] The page: a Test battery section on the AI agents tab (cases, programs with
+3. [x] The page: a Test battery section on the AI agents tab (cases, programs with
    their models and effort levels, helpers, limits; list the runs, start, stop,
    progress and results), the same settings as the script; tests.
 4. [ ] Docs (TEST_BATTERY.md, README, OWNER_GUIDE, HANDOFF), version 0.44.0, full suite.

@@ -39,6 +39,14 @@ UI_ENDPOINTS = {
     "/api/assistants/list": None,     # the owner's agent list: read / save (= editing the file)
     "/api/assistants/add": None,      # = `rhythmock assistants add`
     "/api/assistants/reset": None,    # = `rhythmock assistants reset`    # the models an agent program offers (= `rhythmock agent models`)
+    # The test battery: = pixi run test-battery (its --dry-run, a run, --resume, Ctrl+C). It
+    # starts agent programs in the background, so it is a page and command-line feature.
+    "/api/testbattery": None,
+    "/api/testbattery/runs": None,
+    "/api/testbattery/plan": None,
+    "/api/testbattery/start": None,
+    "/api/testbattery/resume": None,
+    "/api/testbattery/stop": None,
     "/api/assistants/check": None,    # health check of those programs (also `rhythmock assistants`)
     # Approving or refusing an agent's change: only the owner, at the page, may answer. An MCP
     # tool for it would let an agent approve its own request, so there deliberately is none.

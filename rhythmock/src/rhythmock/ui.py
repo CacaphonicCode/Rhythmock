@@ -93,6 +93,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
     """restart(name): restarts the process in the named workspace (restart.restart_in);
     None when this process may not switch, with restart_refusal saying why."""
     from . import assistants as _assist
+    from . import testbattery as _tb
     from . import workspaces as _ws
     tools = tool_table(S)
     from .userdata import assistants_file
@@ -216,6 +217,17 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     if q.get("name") not in found:
                         return self._json({"error": f"no assistant called {q.get('name')!r}"}, 404)
                     return self._json(_assist.models(found[q["name"]], Path.home()))
+                # the test battery (= pixi run test-battery; started in the background, not an MCP tool)
+                if u.path == "/api/testbattery":
+                    return self._json({"cases": [{"name": c["name"], "category": c["category"], "title": c["title"]}
+                                                 for c in _tb.cases()],
+                                       "categories": list(_tb.CATEGORIES), "folder": str(_tb.results_root()),
+                                       "batteries": _tb.overview()})
+                if u.path == "/api/testbattery/runs":
+                    try:
+                        return self._json(_tb.progress(q.get("name", "")))
+                    except _tb.CaseError as e:
+                        return self._json({"error": str(e)}, 404)
                 if u.path == "/api/assistants/check":
                     try:
                         found = _assist.load(apath())
@@ -318,6 +330,20 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                                                                   effort=(req.get("effort") or None))})
                     except _assist.AssistantError as e:
                         return self._json({"error": str(e)}, 400)
+                # the test battery (= pixi run test-battery --dry-run / a run / --resume / Ctrl+C)
+                try:
+                    if u.path == "/api/testbattery/plan":
+                        combos = _tb.form_plan(req)
+                        return self._json({"result": {"runs": [c["key"] for c in combos],
+                                                      "problems": _tb.check_programs(combos, str(apath()))}})
+                    if u.path == "/api/testbattery/start":
+                        return self._json({"result": _tb.start(req, str(apath()))})
+                    if u.path == "/api/testbattery/resume":
+                        return self._json({"result": _tb.resume(str(req.get("name", "")), str(apath()))})
+                    if u.path == "/api/testbattery/stop":
+                        return self._json({"result": _tb.stop(str(req.get("name", "")))})
+                except _tb.CaseError as e:
+                    return self._json({"error": str(e)}, 400)
                 # the owner's agent list (= rhythmock assistants add | reset, or editing the file)
                 try:
                     if u.path == "/api/assistants/list":
@@ -776,6 +802,28 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div id="awarn"></div>
  <pre id="aout" class="out" style="max-height:55vh;min-height:120px"></pre>
  <div id="acalls" class="muted"></div>
+ <h3>Test battery</h3>
+ <div class="muted">Runs the Verilog test cases (<code>rhythmock/test-battery</code>) with the agent programs, models and
+  effort levels you choose, one run after another, each in a workspace of its own, and grades every result against the
+  original Verilog. Every run uses the agent program's AI allowance. The same as <code>pixi run test-battery</code> in a
+  terminal; it keeps running if you close the page. Results: <code id="tbroot">USER-DATA/test-battery</code>.</div>
+ <details id="tbnew"><summary><b>New test battery...</b></summary>
+  <div class="row"><span class="opt" title="the cases are grouped by size; tick the groups to run">cases</span> <span id="tbcats"></span></div>
+  <div class="row"><span class="opt" style="flex:1" title="cases by name, separated by commas (* matches anything); added to the groups ticked above. Nothing ticked and no names: all cases">or by name <input id="tbnames" style="width:100%" placeholder="e.g. inv, adder4, *counter*"></span></div>
+  <div><b>agent programs</b> <span class="muted">models and effort levels separated by commas; empty = the program's own</span></div>
+  <div id="tbuses"></div>
+  <div class="row"><button id="tbadd" onclick="tbAddUse()">+ another agent program</button></div>
+  <div class="row"><span class="opt" title="the automatic place-and-route tools: offered (on), not offered (off: the agent draws the layout itself), or each case both ways">helpers <select id="tbhelpers"><option value="both">both: with and without</option><option value="on">on</option><option value="off">off</option></select></span>
+   <span class="opt" title="a run is stopped after this long">minutes per run <input id="tbmin" size="4" value="30"></span>
+   <span class="opt" title="a run is stopped when the program reports more tokens than this (empty: no limit)">tokens per run <input id="tbtok" size="8" placeholder="no limit"></span>
+   <span class="opt" title="a run is stopped after this many design-tool calls (empty: no limit)">tool calls per run <input id="tbcalls" size="5" placeholder="no limit"></span>
+   <span class="opt" title="a word for the results folder">name <input id="tbname" size="10" value="test"></span></div>
+  <div class="row"><button id="tblist" onclick="tbPlan()" title="what would run; starts nothing">List the runs</button>
+   <button id="tbstart" class="primary" onclick="tbStart()">Start...</button></div>
+  <pre id="tbplan" class="out" style="display:none;max-height:30vh"></pre>
+ </details>
+ <div id="tball"></div>
+ <div id="tbshow"></div>
  <h3>Other ways to use an agent</h3>
  <div id="aother" class="muted"></div>
  <div id="amcp" class="muted"></div>
@@ -1331,7 +1379,61 @@ async function loadAssistants(){try{const j=await get('/api/assistants');$('acon
   $('amcp').textContent=j.mcp_url?`Assistants reach the design tools at ${j.mcp_url}.`:
     'No MCP server reachable by address: start rhythmock with "pixi run ui" so that assistants can use the design tools.';
   if(!(j.running&&j.running.running)){$('bask').disabled=none;$('batest').disabled=none}$('bacheck').disabled=none;
-  if(j.running&&j.running.running&&!aTimer)pollAssistant()}catch(e){}}
+  if(j.running&&j.running.running&&!aTimer)pollAssistant();loadTestBattery()}catch(e){}}
+// The test battery (= pixi run test-battery): the cases, the agent programs with their models and
+// effort levels, the limits; started in the background by the server; progress read from its folder.
+let tbShown=null,tbTimer=null;
+async function loadTestBattery(){let j;try{j=await get('/api/testbattery')}catch(e){return}
+  $('tbroot').textContent=j.folder;
+  if(!$('tbcats').dataset.done){$('tbcats').dataset.done=1;
+    $('tbcats').innerHTML=j.categories.map((c,i)=>{const n=j.cases.filter(x=>x.category==c).length;
+      return `<label title="${esc(j.cases.filter(x=>x.category==c).map(x=>x.name).join(', '))}"><input type="checkbox" value="${esc(c)}"${i==0?' checked':''}> ${esc(c)} (${n})</label>`}).join(' ')}
+  if(!document.querySelector('#tbuses .tbuse'))tbAddUse();
+  for(const d of document.querySelectorAll('#tbuses .tbuse'))tbNames(d);
+  tbList(j.batteries)}
+function tbNames(d){const s=d.querySelector('select'),keep=s.value;
+  s.innerHTML=aList.map(a=>`<option value="${esc(a.name)}">${esc(a.name)}${a.found?'':' (not installed)'}</option>`).join('');
+  if(aList.some(a=>a.name==keep))s.value=keep;else{const r=aList.find(a=>a.found);if(r)s.value=r.name}}
+function tbAddUse(){const d=document.createElement('div');d.className='row tbuse';
+  d.innerHTML=`<select class="tba" title="the agent program"></select> <span class="opt">models <input class="tbm" size="20" placeholder="(its own)"></span>
+   <span class="opt">effort <input class="tbe" size="14" placeholder="(its own)"></span> <button title="leave this program out">&times;</button> <span class="muted tbhint"></span>`;
+  d.querySelector('button').onclick=()=>d.remove();const s=d.querySelector('select');s.onchange=()=>tbHint(d);
+  $('tbuses').appendChild(d);tbNames(d);tbHint(d)}
+async function tbHint(d){const n=d.querySelector('select').value;let m={};try{m=await get('/api/assistant/models?name='+encodeURIComponent(n))}catch(e){}
+  d.querySelector('.tbhint').textContent=[(m.models||[]).length?'models: '+m.models.join(', '):m.choosable===false?'no choice of model':'',
+    (m.efforts||[]).length?'levels: '+m.efforts.join(', '):m.effort_choosable===false?'no choice of effort':''].filter(x=>x).join('; ')}
+function tbForm(){return {cases:[...[...document.querySelectorAll('#tbcats input:checked')].map(x=>x.value),
+    ...$('tbnames').value.split(',').map(x=>x.trim()).filter(x=>x)],
+  use:[...document.querySelectorAll('#tbuses .tbuse')].map(d=>({assistant:d.querySelector('.tba').value,models:d.querySelector('.tbm').value,efforts:d.querySelector('.tbe').value})),
+  helpers:$('tbhelpers').value,minutes:$('tbmin').value,max_tokens:$('tbtok').value,max_calls:$('tbcalls').value,name:$('tbname').value}}
+async function tbPlan(){const o=$('tbplan');o.style.display='';
+  try{const r=await post('/api/testbattery/plan',tbForm());
+    o.textContent=(r.problems.length?'These cannot run now:\n  '+r.problems.join('\n  ')+'\n\n':'')+`${r.runs.length} run(s), one after another:\n  `+r.runs.join('\n  ');return r}
+  catch(e){o.textContent=String(e.message||e);return null}}
+async function tbStart(){const r=await tbPlan();if(!r)return;if(r.problems.length){say('not started: see the list below the buttons');return}
+  const f=tbForm();if(!confirm(`Start ${r.runs.length} agent run(s), one after another, up to ${f.minutes||30} minutes each?\n\nEvery run uses the agent program's AI allowance (tokens, money). You can stop it here at any time.`))return;
+  try{const s=await post('/api/testbattery/start',f);say(`test battery ${s.name} started: ${s.runs} run(s)`,1);$('tbnew').open=false;tbShown=s.name;await loadTestBattery();tbShow(s.name)}
+  catch(e){say(String(e.message||e))}}
+function tbList(all){$('tball').innerHTML=!all.length?'':`<table class="runs"><tr><th>test battery</th><th>state</th><th>runs done</th><th></th></tr>`+all.map(b=>
+  `<tr><td>${esc(b.name)}</td><td>${b.state=='running'?'<span class="pill warn">running</span>':b.state=='finished'?'<span class="pill ok">finished</span>':'<span class="pill">stopped</span>'}</td>
+   <td>${b.done} of ${b.runs}</td><td><button data-tb="show" data-name="${esc(b.name)}">Show</button>
+   ${b.running?`<button data-tb="stop" data-name="${esc(b.name)}" title="stops the current run's agent (its results are still graded later when you carry on) and starts nothing more">Stop</button>`:''}
+   ${!b.running&&b.state=='stopped'?`<button data-tb="resume" data-name="${esc(b.name)}" title="runs what it has not finished, with the same settings">Carry on</button>`:''}</td></tr>`).join('')+'</table>';
+  for(const b of document.querySelectorAll('#tball button'))b.onclick=()=>({show:tbShow,stop:tbStop,resume:tbResume})[b.dataset.tb](b.dataset.name)}
+async function tbStop(name){if(!confirm(`Stop the test battery ${name}? The agent working now is stopped; what is finished is kept, and Carry on runs the rest later.`))return;
+  try{const r=await post('/api/testbattery/stop',{name});say(r.stopped?`stopping ${name} ${r.how}`:r.why,1)}catch(e){say(String(e.message||e))}tbShow(name)}
+async function tbResume(name){if(!confirm(`Carry on with ${name}: run what it has not finished, with the same settings? Every run uses the agent program's AI allowance.`))return;
+  try{await post('/api/testbattery/resume',{name});say(`${name}: carrying on`,1)}catch(e){say(String(e.message||e))}tbShow(name)}
+async function tbShow(name){tbShown=name;clearTimeout(tbTimer);let p;try{p=await get('/api/testbattery/runs?name='+encodeURIComponent(name))}catch(e){$('tbshow').textContent=String(e.message||e);return}
+  if(tbShown!==name)return;const done=p.runs.filter(r=>r.state=='done').length;
+  const pill=o=>!o?'':o.startsWith('correct')?`<span class="pill ok">${esc(o)}</span>`:o=='wrong'?`<span class="pill bad">wrong</span>`:`<span class="pill warn">${esc(o)}</span>`;
+  $('tbshow').innerHTML=`<div class="card"><b>${esc(name)}</b>: ${p.running?'running':'not running'}, ${done} of ${p.runs.length} run(s) done.
+   Follow it in a terminal: <code>${esc(p.follow)}</code>${p.results_page?`<br>Results page: <code>${esc(p.results_page)}</code>`:''}
+   <table class="runs">${p.runs.map(r=>`<tr><td>${esc(r.key)}</td><td>${r.state=='done'?pill(r.outcome):r.state=='running'?'<span class="pill warn">running</span>':'<span class="muted">waiting</span>'}</td>
+    <td class="muted">${esc(r.gist||(r.log?'its log: tail -f "'+r.log+'"':''))}</td></tr>`).join('')}</table>
+   <pre class="out" style="max-height:25vh">${esc(p.log_tail)}</pre>${p.results?`<details><summary>RESULTS.md</summary><pre class="out" style="max-height:50vh">${esc(p.results)}</pre></details>`:''}</div>`;
+  try{tbList((await get('/api/testbattery')).batteries)}catch(e){}
+  if(p.running&&$('pane-assist').classList.contains('on'))tbTimer=setTimeout(()=>tbShow(name),3000)}
 // Setting up agents on the page: a form for one more, the whole list to edit, or back to the
 // default list. Everything is checked by the server before it is saved (to the owner's own list).
 async function post(u,body){const r=await fetch(u,{method:'POST',body:JSON.stringify(body||{})});const j=await r.json();if(j.error)throw new Error(j.error);return j.result}

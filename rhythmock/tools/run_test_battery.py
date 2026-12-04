@@ -77,8 +77,14 @@ def main(argv=None) -> int:
     if problems:
         sys.exit("Not started:\n  " + "\n  ".join(problems))
     print(f"\nResults: {folder}/RESULTS.md (written at the end; each run's SUMMARY.md as it finishes)")
-    done = B.run_battery(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
-                         max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk)
+    try:
+        done = B.run_battery(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
+                             max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk)
+    except KeyboardInterrupt:
+        finished = sum((folder / "runs" / c["key"] / "result.json").exists() for c in combos)
+        print(f"\nStopped: {finished} of {len(combos)} run(s) finished (results so far: {folder}/RESULTS.md). "
+              f"Carry on later: pixi run test-battery --resume \"{folder}\"")
+        return 130
     print(f"\n{done['runs']} run(s) graded. Results: {done['results_page']}")
     return 0
 

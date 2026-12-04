@@ -201,18 +201,26 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
         meta.write_text(json.dumps({"started": time.strftime("%Y-%m-%d %H:%M:%S"), "settings": settings,
                                     "runs": [c["key"] for c in combos],
                                     "plan": [{**c, "case": c["case"]["name"]} for c in combos]}, indent=1))
-    for k, c in enumerate(combos, 1):
-        run_dir = folder / "runs" / c["key"]
-        if (run_dir / "result.json").exists():
-            out(f"[{k}/{len(combos)}] {c['key']}: done before, kept")
-            continue
-        out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
-        res = run_one(run_dir, c, assistant=c.get("assistant") or assistant, assistants_path=assistants_path, minutes=minutes,
-                      max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk)
-        out(f"    {res['gist']}")
-    results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
-               if (folder / "runs" / c["key"] / "result.json").exists()]
-    write_results(folder, results, settings)
+    try:
+        for k, c in enumerate(combos, 1):
+            run_dir = folder / "runs" / c["key"]
+            if (run_dir / "result.json").exists():
+                out(f"[{k}/{len(combos)}] {c['key']}: done before, kept")
+                continue
+            if run_dir.exists():                      # stopped half-way before: start that run afresh, keep the old
+                aside = folder / "stopped" / f"{c['key']}-{time.strftime('%Y%m%d-%H%M%S')}"
+                aside.parent.mkdir(exist_ok=True)
+                run_dir.rename(aside)
+                out(f"[{k}/{len(combos)}] {c['key']}: stopped half-way before; that attempt is kept in {aside}")
+            out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
+            res = run_one(run_dir, c, assistant=c.get("assistant") or assistant, assistants_path=assistants_path,
+                          minutes=minutes, max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors,
+                          pdk=pdk)
+            out(f"    {res['gist']}")
+    finally:                                          # also when stopped: the results page covers what finished
+        results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
+                   if (folder / "runs" / c["key"] / "result.json").exists()]
+        write_results(folder, results, settings)
     return {"folder": str(folder), "runs": len(results), "results_page": str(folder / "RESULTS.md")}
 
 
@@ -235,11 +243,19 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
         cmd.append("--no-helpers")
     t0 = time.time()
     with open(run_dir / "agent.log", "w") as log:
+        p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
         try:
-            p = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, timeout=minutes * 60 + 600)
-            code = p.returncode
+            code = p.wait(timeout=minutes * 60 + 600)
         except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
             code = None
+        except KeyboardInterrupt:                     # stopped (Ctrl+C, or Stop on the page): the run got the
+            try:                                      # same signal; let it stop its agent and write its report
+                p.wait(timeout=90)
+            except subprocess.TimeoutExpired:
+                p.kill()
+            raise
     res = grade(run_dir, c, ws, code, time.time() - t0, spice_vectors, pdk)
     (run_dir / "result.json").write_text(json.dumps(res, indent=1, default=str))
     (run_dir / "SUMMARY.md").write_text(summary_page(res))
@@ -398,3 +414,177 @@ def write_results(folder: Path, results: list[dict], settings: dict):
               "Each run's own page (the case name above) has its summary, the check's full answer, and where its "
               "complete log and the agent's step-by-step reasoning are."]
     (folder / "RESULTS.md").write_text("\n".join(lines) + "\n")
+
+
+# ====================================================================== from the web page
+# The page's "Test battery" section (AI agents tab) starts the same script in the
+# background (tools/run_test_battery.py, as `pixi run test-battery` does), with the same
+# options, and reads its folder for progress. The script keeps running if the page closes.
+
+import signal
+
+SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "run_test_battery.py"
+_STARTED: dict[int, subprocess.Popen] = {}           # this server's own, so finished ones are reaped
+
+
+def results_root() -> Path:
+    from .userdata import user_data
+    return user_data() / "test-battery"
+
+
+def use_text(row: dict) -> str:
+    """One program row of the page's form, as --use writes it."""
+    models, efforts = (row.get("models") or "").strip(), (row.get("efforts") or "").strip()
+    return f"{row.get('assistant', '').strip()}: {models} @ {efforts}"
+
+
+def form_options(form: dict) -> list[str]:
+    """The page's form as the script's options (the same names)."""
+    args = []
+    if form.get("cases"):
+        args += ["--cases", *[str(c) for c in form["cases"]]]
+    for row in form.get("use") or []:
+        args += ["--use", use_text(row)]
+    args += ["--helpers", form.get("helpers") or "both"]
+    for opt, key in (("--minutes", "minutes"), ("--max-tokens", "max_tokens"), ("--max-calls", "max_calls")):
+        if form.get(key) not in (None, ""):
+            args += [opt, str(form[key])]
+    return args
+
+
+def form_plan(form: dict) -> list[dict]:
+    uses = [parse_use(use_text(r)) for r in form.get("use") or []]
+    if not uses:
+        raise CaseError("choose at least one agent program")
+    helpers = {"on": [True], "off": [False], "both": [True, False]}[form.get("helpers") or "both"]
+    return plan(cases(form.get("cases") or None), uses, helpers)
+
+
+def folder_of(name: str) -> Path:
+    folder = results_root() / str(name)
+    if "/" in str(name) or "\\" in str(name) or str(name).startswith(".") or not (folder / "battery.json").exists() \
+            and not (folder / "process.json").exists():
+        raise CaseError(f"no test battery called {name!r} in {results_root()}")
+    return folder
+
+
+def start(form: dict, assistants_path: str | None = None) -> dict:
+    """Start a test battery in the background; refused (CaseError) when a chosen program
+    cannot run. Returns its folder and the complete command to follow it."""
+    combos = form_plan(form)
+    problems = check_programs(combos, assistants_path)
+    if problems:
+        raise CaseError("Not started:\n" + "\n".join(problems))
+    word = _safe(str(form.get("name") or "test"))
+    folder = results_root() / f"{time.strftime('%Y%m%d-%H%M')}-{word}"
+    k = 2
+    while folder.exists():
+        folder = results_root() / f"{time.strftime('%Y%m%d-%H%M')}-{word}-{k}"
+        k += 1
+    args = form_options(form) + ["--name", word, "--folder", str(folder)]
+    return _launch(folder, args, assistants_path, len(combos))
+
+
+def resume(name: str, assistants_path: str | None = None) -> dict:
+    """Carry on with a test battery that was stopped: the runs it has not finished."""
+    folder = folder_of(name)
+    if running(folder):
+        raise CaseError(f"{name} is still running")
+    combos, _ = saved_plan(folder)
+    return _launch(folder, ["--resume", str(folder)], assistants_path, len(combos))
+
+
+def _launch(folder: Path, args: list[str], assistants_path: str | None, n: int) -> dict:
+    folder.mkdir(parents=True, exist_ok=True)
+    if assistants_path:                               # the page's agent list, also when carrying on
+        args += ["--assistants", str(assistants_path)]
+    log = folder / "test-battery.log"
+    with open(log, "a") as fh:
+        fh.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}: started from the web page =====\n")
+        fh.flush()
+        p = subprocess.Popen([sys.executable, str(SCRIPT), *args], cwd=str(SCRIPT.parents[2]), stdout=fh,
+                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
+                             env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    _STARTED[p.pid] = p
+    (folder / "process.json").write_text(json.dumps({"pid": p.pid, "started": time.time()}))
+    return {"name": folder.name, "folder": str(folder), "runs": n, "log": str(log),
+            "follow": f'tail -f "{log}"'}
+
+
+def running(folder: Path) -> bool:
+    try:
+        pid = json.loads((folder / "process.json").read_text())["pid"]
+    except (OSError, ValueError, KeyError):
+        return False
+    if pid in _STARTED:
+        return _STARTED[pid].poll() is None
+    try:                                              # started by an earlier server: is it still that script?
+        return "run_test_battery" in Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace")
+    except OSError:
+        return False
+
+
+def stop(name: str) -> dict:
+    """Stop a running test battery: the agent of the current run is stopped (as with Ctrl+C)
+    and nothing more starts. A second stop ends it at once."""
+    folder = folder_of(name)
+    if not running(folder):
+        return {"stopped": False, "why": "it is not running"}
+    info = json.loads((folder / "process.json").read_text())
+    sig = signal.SIGTERM if info.get("stop_asked") else signal.SIGINT
+    try:
+        os.killpg(info["pid"], sig)
+    except OSError:
+        os.kill(info["pid"], sig)
+    info["stop_asked"] = time.time()
+    (folder / "process.json").write_text(json.dumps(info))
+    return {"stopped": True, "how": "at once" if sig == signal.SIGTERM else "after the current agent stops"}
+
+
+def overview() -> list[dict]:
+    """The test batteries in USER-DATA/test-battery, newest first, with their progress."""
+    root = results_root()
+    out = []
+    for folder in sorted((f for f in root.glob("*") if f.is_dir()), reverse=True) if root.exists() else []:
+        try:
+            saved = json.loads((folder / "battery.json").read_text())
+        except (OSError, ValueError):
+            if not (folder / "process.json").exists():
+                continue
+            saved = {"runs": []}
+        done = sum((folder / "runs" / k / "result.json").exists() for k in saved["runs"])
+        is_running = running(folder)
+        out.append({"name": folder.name, "started": saved.get("started"), "runs": len(saved["runs"]), "done": done,
+                    "running": is_running, "state": "running" if is_running else
+                    ("finished" if saved["runs"] and done == len(saved["runs"]) else "stopped")})
+    return out
+
+
+def progress(name: str) -> dict:
+    """One test battery: every run with its result so far, the end of its log, and its
+    results page once written."""
+    folder = folder_of(name)
+    try:
+        combos, settings = saved_plan(folder)
+    except (OSError, ValueError, KeyError):
+        combos, settings = [], {}
+    is_running = running(folder)
+    runs, current = [], None
+    for c in combos:
+        f = folder / "runs" / c["key"] / "result.json"
+        if f.exists():
+            r = json.loads(f.read_text())
+            runs.append({"key": c["key"], "state": "done", "outcome": r.get("outcome", "unfinished"), "gist": r.get("gist")})
+        else:
+            state = "waiting"
+            if is_running and current is None and (folder / "runs" / c["key"]).exists():
+                state = current = "running"
+            runs.append({"key": c["key"], "state": state, "outcome": None, "gist": None,
+                         "log": str(folder / "runs" / c["key"] / "agent.log") if state == "running" else None})
+    log = folder / "test-battery.log"
+    tail = log.read_text(errors="replace").splitlines()[-25:] if log.exists() else []
+    page = folder / "RESULTS.md"
+    return {"name": name, "folder": str(folder), "running": is_running, "settings": settings, "runs": runs,
+            "log": str(log), "follow": f'tail -f "{log}"', "log_tail": "\n".join(tail),
+            "results_page": str(page) if page.exists() else None,
+            "results": page.read_text() if page.exists() else None}
