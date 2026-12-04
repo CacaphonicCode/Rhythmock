@@ -8,21 +8,60 @@ Three parts, asked for by the owner on 2026-11-30:
 * **B. The check**: `verify_against_verilog`, which decides whether a layout does
   what a Verilog file says. It is in the page (Check tab), for agents (MCP tool)
   and on the command line (`rhythmock tool verify_against_verilog design=...`).
-* **C. The runner**: `pixi run test-battery` runs an agent on chosen cases with chosen
-  models, effort levels and with or without the automatic helpers, grades every
-  run with B, and writes a results page.
+* **C. The runner**: `pixi run test-battery` (or the page: AI agents tab, "Test
+  battery") runs agent programs on chosen cases with chosen models, effort levels
+  and with or without the automatic helpers, grades every run with B, and writes
+  a results page. Several agent programs can be in one test battery, each with
+  its own models and effort levels (2026-12-04).
+
+(Called "the battery" until 2026-12-04; renamed because the bare word was confusing.)
 
 ## How to run it
 
+### From the page
+
+AI agents tab, **Test battery**, **New test battery...**:
+
+1. Tick the groups of cases (hover over one to see its cases), or type case names.
+   Nothing ticked and no names: all 28.
+2. One row per agent program: choose it, and type the models and effort levels to
+   try, separated by commas (empty: the program's own). The row shows the models
+   and levels the program offers. **+ another agent program** adds a row; the
+   cross leaves one out.
+3. Helpers (with, without, or both), the limits per run, a name for the folder.
+4. **List the runs** shows every run and anything that would stop one (a program
+   not installed, for example). **Start...** asks first (it uses the AI
+   allowance), then runs the test battery in the background: it keeps going if you
+   close the page, and shows up again when you open it.
+
+The list below shows every test battery: running, stopped or finished, and how
+many runs are done. **Show** gives each run's result as it finishes, the complete
+`tail -f` command to follow it in a terminal, and the results page once written.
+**Stop** stops the agent working now (cleanly: its report is written) and starts
+nothing more; **Carry on** later runs what is not finished, with the same settings.
+
+### From a terminal
+
     pixi run test-battery --cases 1 --models sonnet --effort low --dry-run    # lists the runs; starts nothing
     pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on and off: both, by default
-    pixi run test-battery --resume USER-DATA/test-battery/<folder>                 # finish a test battery that was stopped
+    pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
+    pixi run test-battery --resume USER-DATA/test-battery/<folder>            # finish a test battery that was stopped
 
 Options: `--cases` (categories such as `2-simple`, `2` or `simple`; names; patterns
-such as `*adder*`; default all), `--models`, `--effort`, `--helpers on|off|both`,
-`-a` (which agent program in `USER-DATA/agents/assistants.toml`), `--minutes`
-(per run, default 30), `--max-tokens`, `--max-calls`, `--spice-vectors` (default
-24), `--name`. Every combination is one run; the runs go one after the other.
+such as `*adder*`; default all); for one agent program `-a` (its name in the agent
+list), `--models`, `--effort`; for several, `--use "PROGRAM: MODELS @ EFFORTS"`
+once per program (`"Codex @ high"`, or just `"Antigravity"` for its own model and
+effort; `default` in a list means the program's own); `--helpers on|off|both`,
+`--minutes` (per run, default 30), `--max-tokens`, `--max-calls`,
+`--spice-vectors` (default 24), `--name`. Every combination is one run; the runs
+go one after the other. Ctrl+C stops it the same way as Stop on the page.
+
+**Programs connected once (Codex, Antigravity, OpenCode, Copilot).** They reach
+rhythmock at a fixed address (`http://127.0.0.1:8765/mcp`), which the page itself
+holds while `pixi run ui` runs. A run of theirs would then work on the page's open
+workspace instead of its own, so rhythmock refuses to start it and says why. Run
+their test batteries from a terminal with the page stopped. Claude Code is given
+the address on every run, so it runs from the page too.
 
 **Cost.** Every run is a full agent run on your allowance. Measured so far: a small
 design with the helpers takes about a minute and a few hundred thousand tokens
@@ -31,12 +70,23 @@ design with the helpers takes about a minute and a few hundred thousand tokens
 
 **Where the results are**: `USER-DATA/test-battery/<time>-<name>/` (not in git):
 
-* `RESULTS.md`: one table row per run, totals per setup (model, effort, helpers),
+* `charts/`: simple pictures, linked at the top of `RESULTS.md` and shown on the
+  page (**Show**): `outcomes.png` (per setup: how many runs were correct, wrong or
+  unfinished), `cases.png` (every case against every setup), `minutes.png` and
+  `tokens.png` (the median run per setup). Drawn with matplotlib whenever the
+  results page is written, also after a stop.
+* At the end (and after a stop) the runner prints where everything is: the
+  results folder, `RESULTS.md`, each chart, `runs/` and `stopped/`; the page shows
+  the same under **Show**.
+* `RESULTS.md`: one table row per run, totals per setup (agent program, model, effort, helpers),
   and what every column means. `results.json`: the same as data.
 * `runs/<run>/SUMMARY.md`: that run in a few lines, the check's full answer, and
   where to read more: `report.txt` (every step and tool call, in order) and
   `verbose-log.txt` (the agent's reasoning step by step) of its agent run, the
   request it was given, and its workspace (open it in the page).
+* `test-battery.log`: what the runner printed (for one started from the page).
+* `stopped/`: a run that was stopped half-way, kept as it was; carrying on
+  starts that run afresh, so it is graded fairly.
 
 ## How a run is graded
 
@@ -122,7 +172,15 @@ steps (0 skips it) and the seed.
   messages, and for Claude Code its reasoning as summaries (`--thinking-display
   summarized`). A model's full internal reasoning is not available.
 * **Runs go one at a time**: no clashes over the computer or the program's rate
-  limits, and a test battery can be stopped and resumed (`--resume`).
+  limits, and a test battery can be stopped and resumed (`--resume`, or Carry on).
+* **Several programs in one test battery** (2026-12-04): the program is part of each
+  run's name (`<category>__<case>__<program>__<model>__<effort>__<helpers>`) and of both
+  results tables. Programs that cannot run are named before anything starts, instead
+  of failing run after run. Test batteries from before keep their run names and
+  still resume.
+* **From the page, the same script**: the page starts `tools/run_test_battery.py` in
+  the background with the same options, so the two cannot drift apart. It is not an
+  MCP tool: an agent can start one with that command if it is ever wanted.
 * **No agent-starts-agent here**: no case is large enough to need delegation.
   The owner said that for larger designs it may be wanted; nothing prevents it
   later.

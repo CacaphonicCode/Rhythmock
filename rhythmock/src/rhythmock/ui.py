@@ -223,6 +223,11 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                                                  for c in _tb.cases()],
                                        "categories": list(_tb.CATEGORIES), "folder": str(_tb.results_root()),
                                        "batteries": _tb.overview()})
+                if u.path == "/api/testbattery/chart":
+                    try:
+                        return self._send(200, _tb.chart(q.get("name", ""), q.get("file", "")), "image/png")
+                    except _tb.CaseError as e:
+                        return self._json({"error": str(e)}, 404)
                 if u.path == "/api/testbattery/runs":
                     try:
                         return self._json(_tb.progress(q.get("name", "")))
@@ -1431,7 +1436,9 @@ async function tbShow(name){tbShown=name;clearTimeout(tbTimer);let p;try{p=await
    Follow it in a terminal: <code>${esc(p.follow)}</code>${p.results_page?`<br>Results page: <code>${esc(p.results_page)}</code>`:''}
    <table class="runs">${p.runs.map(r=>`<tr><td>${esc(r.key)}</td><td>${r.state=='done'?pill(r.outcome):r.state=='running'?'<span class="pill warn">running</span>':'<span class="muted">waiting</span>'}</td>
     <td class="muted">${esc(r.gist||(r.log?'its log: tail -f "'+r.log+'"':''))}</td></tr>`).join('')}</table>
-   <pre class="out" style="max-height:25vh">${esc(p.log_tail)}</pre>${p.results?`<details><summary>RESULTS.md</summary><pre class="out" style="max-height:50vh">${esc(p.results)}</pre></details>`:''}</div>`;
+   ${p.charts.length?`<div class="tbcharts">${p.charts.map(c=>`<img alt="${esc(c)}" title="${esc(c)}" style="max-width:100%;display:block;margin:6px 0" src="/api/testbattery/chart?name=${encodeURIComponent(name)}&file=${encodeURIComponent(c)}&t=${done}">`).join('')}</div>`:''}
+   ${p.where?`<pre class="out" id="tbwhere">${esc(p.where)}</pre>`:''}
+   <details><summary>what the runner printed</summary><pre class="out" style="max-height:25vh">${esc(p.log_tail)}</pre></details>${p.results?`<details><summary>RESULTS.md</summary><pre class="out" style="max-height:50vh">${esc(p.results)}</pre></details>`:''}</div>`;
   try{tbList((await get('/api/testbattery')).batteries)}catch(e){}
   if(p.running&&$('pane-assist').classList.contains('on'))tbTimer=setTimeout(()=>tbShow(name),3000)}
 // Setting up agents on the page: a form for one more, the whole list to edit, or back to the

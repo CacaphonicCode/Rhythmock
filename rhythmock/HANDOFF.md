@@ -16,6 +16,54 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.44.0 (2026-12-04): the test battery for several agent programs, and from the page
+
+The owner: run the whole test battery for specific models via specific agent
+programs, with a script or from the page; and "battery" alone is a confusing
+name.
+
+* **Renamed** to the test battery: `pixi run test-battery`, cases in
+  `rhythmock/test-battery/`, `docs/TEST_BATTERY.md`, results in
+  `USER-DATA/test-battery/` (the owner's pilot moved there), code in
+  `testbattery.py` and `tools/run_test_battery.py`, tests
+  `test_testbattery_*.py`. The results folder's own `battery.json` kept its name.
+* **Several programs in one test battery**: `--use "PROGRAM: MODELS @ EFFORTS"`
+  (repeatable; `parse_use`, `plan`). `combinations(..., assistant=)` puts the
+  program in the run's name; without one the old names stay. battery.json keeps
+  the whole plan (`saved_plan()` reads it, and old ones by their run names).
+  `check_programs()` names programs that cannot run before anything starts.
+  Both results tables have an agent column.
+* **The page**: AI agents tab, "Test battery". Endpoints `/api/testbattery`
+  (cases, test batteries), `/runs` (progress), POST `/plan`, `/start`,
+  `/resume`, `/stop`; in test_parity as page-and-command-line only. `start()`
+  runs the same script in the background (`start_new_session`, output in
+  `test-battery.log`, pid in `process.json`); Stop sends SIGINT to its process
+  group (a second Stop SIGTERM). The page's agent list is passed on, also when
+  carrying on.
+* **Stopping**: `run_one` waits up to 90 s for a stopped agent run to write its
+  report; `run_battery` writes RESULTS.md in a `finally`; the script says how to
+  carry on (exit 130). A run stopped half-way is moved to `stopped/` and run
+  afresh when carried on.
+* **Charts** (the owner's "bonus points"): `testbattery_charts.write_charts()`
+  (matplotlib, a new dependency in pyproject; THIRD_PARTY.md) draws
+  `charts/outcomes.png`, `cases.png`, `minutes.png`, `tokens.png` whenever
+  `write_results` runs (a failure only leaves a note in RESULTS.md). Status
+  colours with words or numbers on every mark. `where_text()` lists where
+  everything is; printed at the end and after a stop, shown on the page with the
+  charts (`/api/testbattery/chart`, PNGs in charts/ only).
+* **Guard** (`assistants.fixed_address()`, in `autorun.prompt`): a program
+  connected once at the fixed address (its `setup` names `{mcp_url}`, its
+  command does not) is refused a run while that address is in use, normally
+  by the page: it would have worked on the page's open workspace. So Codex,
+  Antigravity, OpenCode and Copilot test batteries run from a terminal with the
+  page stopped. Giving them the address per run (e.g. Codex `-c
+  mcp_servers.rhythmock.url=...`) would lift this; not done (unchecked
+  against the programs).
+
+Tests: test_testbattery_run.py (several programs, the plan, resume of old and
+new, programs that cannot run, background start/progress, stop and carry on,
+the page in a real browser), test_agent_run.py (the guard), test_parity.py.
+
 ## v0.43.0 (2026-12-02): a default agent list, and agents set up from the page
 
 The owner: the agent template should simply be the default configuration

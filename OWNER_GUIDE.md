@@ -323,9 +323,20 @@ cases named in `rhythmock/docs/TEST_BATTERY.md`. Agents have the same check
 (`verify_against_verilog`).
 
 **How do I measure how well AI agents do across many designs?** With the
-test battery: `pixi run test-battery --cases 1 --models sonnet --dry-run` lists what
-would run; drop `--dry-run` to run it. Every run uses your AI allowance. The
-results page is in `USER-DATA/test-battery/`. Everything about it, in plain words:
+test battery: 28 Verilog test cases, each run by the agent programs and models
+you choose and graded by rhythmock against the original Verilog. In the web
+page: AI agents tab, **Test battery**, **New test battery...**: tick the groups
+of cases, add one row per agent program with its models and effort levels,
+press **List the runs** to see what would run, then **Start...**. It runs in the
+background (also when the page is closed); **Show** follows it, **Stop** stops
+it, **Carry on** finishes it later. In a terminal the same is
+`pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --dry-run`
+(drop `--dry-run` to run it). Every run uses your AI allowance. Codex,
+Antigravity, OpenCode and Copilot can run it only from a terminal with the page
+stopped (they are connected to the page's own address). Results:
+`USER-DATA/test-battery/`, with simple charts (how many runs were correct per
+agent and model, every case against every setup, minutes and tokens per run),
+which **Show** also displays, together with where every file is. Everything about it, in plain words:
 `rhythmock/docs/TEST_BATTERY.md`.
 
 **Can I move or rename the project folder?** Yes, any time, with nothing to

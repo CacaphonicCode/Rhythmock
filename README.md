@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.43.0, 439
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.44.0, 450
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -111,6 +111,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
 | `pixi run rhythmock agent prompt "design a 4-bit adder" -a claude` | **Lets an AI do a design by itself**, unattended, in a new workspace (see "Letting an AI work alone" below). Prints one line per design step and, at the end, a summary of what passes and what does not. |
+| `pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --dry-run` | **Tests how well AI agents do**, on the 28 Verilog test cases: every case with every agent program, model and effort level you name (`--use` once per program), each run graded by rhythmock against the original Verilog, with a results page and simple charts. `--dry-run` lists the runs; without it they run, one after another, on your AI allowance. The same from the web UI: AI agents tab, **Test battery**. See `rhythmock/docs/TEST_BATTERY.md`. |
 | `pixi run rhythmock workspace new NAME` | **Makes a named workspace** for one piece of work; `-w NAME` before any command works in it. Snapshots, input files and agents per workspace: see "Workspaces, snapshots and scripts" below. |
 | `pixi run rhythmock task list` | Lists the graded layout tasks that agents are tested on. |
 | `pixi run rhythmock --help` | Lists every rhythmock command. |

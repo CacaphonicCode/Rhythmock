@@ -82,10 +82,10 @@ def main(argv=None) -> int:
                              max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk)
     except KeyboardInterrupt:
         finished = sum((folder / "runs" / c["key"] / "result.json").exists() for c in combos)
-        print(f"\nStopped: {finished} of {len(combos)} run(s) finished (results so far: {folder}/RESULTS.md). "
-              f"Carry on later: pixi run test-battery --resume \"{folder}\"")
+        print(f"\nStopped: {finished} of {len(combos)} run(s) finished. "
+              f"Carry on later: pixi run test-battery --resume \"{folder}\"\n" + B.where_text(folder))
         return 130
-    print(f"\n{done['runs']} run(s) graded. Results: {done['results_page']}")
+    print(f"\n{done['runs']} run(s) graded.\n" + B.where_text(folder))
     return 0
 
 

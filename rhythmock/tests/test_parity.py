@@ -43,6 +43,7 @@ UI_ENDPOINTS = {
     # starts agent programs in the background, so it is a page and command-line feature.
     "/api/testbattery": None,
     "/api/testbattery/runs": None,
+    "/api/testbattery/chart": None,   # its charts (PNG files in the results folder)
     "/api/testbattery/plan": None,
     "/api/testbattery/start": None,
     "/api/testbattery/resume": None,

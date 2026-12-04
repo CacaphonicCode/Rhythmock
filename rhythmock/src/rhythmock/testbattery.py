@@ -220,8 +220,21 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
     finally:                                          # also when stopped: the results page covers what finished
         results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
                    if (folder / "runs" / c["key"] / "result.json").exists()]
-        write_results(folder, results, settings)
-    return {"folder": str(folder), "runs": len(results), "results_page": str(folder / "RESULTS.md")}
+        charts = write_results(folder, results, settings)
+    return {"folder": str(folder), "runs": len(results), "results_page": str(folder / "RESULTS.md"),
+            "charts": [str(p) for p in charts]}
+
+
+def where_text(folder: Path) -> str:
+    """Where a test battery's results are, for the end of a run (printed and shown on the page)."""
+    charts = sorted((folder / "charts").glob("*.png")) if (folder / "charts").exists() else []
+    lines = [f"Results folder: {folder}",
+             f"  RESULTS.md     the tables, the charts and what every column means: {folder / 'RESULTS.md'}"]
+    lines += [f"  charts/        {p.name}: {p}" for p in charts]
+    lines += [f"  runs/          one folder per run (SUMMARY.md, agent.log, its workspace): {folder / 'runs'}"]
+    if (folder / "stopped").exists():
+        lines += [f"  stopped/       runs stopped half-way, as they were: {folder / 'stopped'}"]
+    return "\n".join(lines)
 
 
 def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_tokens, max_calls, spice_vectors,
@@ -383,11 +396,20 @@ def write_results(folder: Path, results: list[dict], settings: dict):
     head = ["case", "category", "agent", "model", "effort", "helpers", "result", "minutes", "tokens (k)", "tool calls",
             "DRC runs", "LVS runs", "status checks", "cells", "area um2", "n-well um2", "stopped by"]
     fmt = lambda v: "" if v is None else (f"{v / 1000:.0f}" if isinstance(v, int) and v > 10000 else str(v))
+    try:
+        from .testbattery_charts import write_charts
+        charts = write_charts(folder, results)
+    except Exception as e:                            # charts are a bonus: the tables never depend on them
+        charts, chart_problem = [], f"{type(e).__name__}: {e}"
+    else:
+        chart_problem = None
     lines = [f"# Test battery results: {folder.name}", "",
              f"{len(results)} runs. Settings: limit {settings['minutes']} min per run"
              + (f", {settings['max_tokens']} tokens" if settings.get("max_tokens") else "")
              + (f", {settings['max_calls']} tool calls" if settings.get("max_calls") else "")
              + f"; SPICE check on {settings['spice_vectors']} steps.", "",
+             *([f"![{p.stem}](charts/{p.name})" for p in charts] + [""] if charts else
+               [f"(No charts: {chart_problem})", ""] if chart_problem else []),
              "## By setup", "",
              "| agent | model | effort | helpers | runs | correct | wrong | unfinished | median minutes |",
              "|---|---|---|---|---|---|---|---|---|"]
@@ -413,7 +435,15 @@ def write_results(folder: Path, results: list[dict], settings: dict):
     lines += ["", "## What the columns mean", "", DEFINITIONS,
               "Each run's own page (the case name above) has its summary, the check's full answer, and where its "
               "complete log and the agent's step-by-step reasoning are."]
+    lines += ["", "## Where everything is", "",
+              f"* this page: `{folder / 'RESULTS.md'}`; the same as data: `{folder / 'results.json'}`",
+              *([f"* the charts: `{folder / 'charts'}/` ({', '.join(p.name for p in charts)})"] if charts else []),
+              f"* every run: `{folder / 'runs'}/<run>/`: `SUMMARY.md`, `agent.log`, `prompt.txt`, and its "
+              "workspace with the agent's full log (`report.txt`) and reasoning (`verbose-log.txt`)",
+              *([f"* runs stopped half-way, kept as they were: `{folder / 'stopped'}/`"]
+                if (folder / "stopped").exists() else [])]
     (folder / "RESULTS.md").write_text("\n".join(lines) + "\n")
+    return charts
 
 
 # ====================================================================== from the web page
@@ -587,4 +617,16 @@ def progress(name: str) -> dict:
     return {"name": name, "folder": str(folder), "running": is_running, "settings": settings, "runs": runs,
             "log": str(log), "follow": f'tail -f "{log}"', "log_tail": "\n".join(tail),
             "results_page": str(page) if page.exists() else None,
-            "results": page.read_text() if page.exists() else None}
+            "results": page.read_text() if page.exists() else None,
+            "charts": sorted(p.name for p in (folder / "charts").glob("*.png")) if (folder / "charts").exists() else [],
+            "where": where_text(folder) if page.exists() else None}
+
+
+def chart(name: str, file: str) -> bytes:
+    """One chart of a test battery (only the PNG files in its charts/ folder)."""
+    if not re.fullmatch(r"[a-z]+\.png", file or ""):
+        raise CaseError(f"no chart called {file!r}")
+    path = folder_of(name) / "charts" / file
+    if not path.is_file():
+        raise CaseError(f"no chart called {file!r} in {name}")
+    return path.read_bytes()

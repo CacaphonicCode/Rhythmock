@@ -393,6 +393,13 @@ entry or reader if a check fails, add a hand-written test and the format to
 **Done when** `agent verify` passes for each and the example entries carry
 `verified`.
 
+**Also (v0.44.0):** programs connected once at the fixed address (all but
+Claude Code) are refused a run while the page holds that address, so their
+test batteries run only from a terminal with the page stopped. Lifting that:
+give each the address per run, as Claude Code's entry does, if the program
+allows it (Codex: possibly `-c mcp_servers.rhythmock.url="{mcp_url}"`; the
+others: see their documentation). Check it with a real run before relying on it.
+
 ### B12. Parasitics: beyond the rule-based model — ANY
 
 **On hold (owner's decision, 2026-11-30):** no changes to the capacitance

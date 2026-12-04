@@ -21,7 +21,7 @@ FreePDK45 distribution (NCSU EDA wiki) and in
 https://github.com/mflowgen/freepdk-45nm for reference under those terms.
 
 Python dependencies (installed from PyPI, not bundled): klayout (GPL-3.0),
-yowasp-yosys (ISC), mcp (MIT), pytest (MIT). Optional external programs: ngspice (BSD), Icarus Verilog (GPL), KLayout (GPL), Playwright (Apache 2.0) with Chrome or Chromium.
+yowasp-yosys (ISC), mcp (MIT), matplotlib (Matplotlib License, BSD-style; the test battery's charts), pytest (MIT). Optional external programs: ngspice (BSD), Icarus Verilog (GPL), KLayout (GPL), Playwright (Apache 2.0) with Chrome or Chromium.
 
 Optional second opinions on the parasitics, only in the pixi environment
 `extract` (not installed by default, not bundled): kpex 0.12.0

@@ -76,6 +76,12 @@ def test_a_battery_runs_grades_and_writes_its_results(tmp_path, stand_in):
     assert results.count("](runs/") == 4 and "| default | default | on | 2 | 2 | 0 | 0 |" in results
     assert "| default | default | off | 2 | 0 | 0 | 2 |" in results and "## What the columns mean" in results
     assert "helpers**: *on*" in results
+    # simple charts next to it, linked at its top, and where everything is at its end
+    charts = sorted(p.name for p in (folder / "charts").iterdir())
+    assert {"outcomes.png", "cases.png", "minutes.png"} <= set(charts)
+    assert all((folder / "charts" / c).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" for c in charts)
+    assert "![outcomes](charts/outcomes.png)" in results and "## Where everything is" in results
+    assert str(folder / "runs") in B.where_text(folder) and "outcomes.png" in B.where_text(folder)
 
 
 def test_a_stopped_battery_resumes_where_it_stopped(tmp_path, stand_in):
@@ -196,6 +202,11 @@ def test_a_test_battery_started_in_the_background_reports_its_progress(tmp_path,
     p = B.progress(folder.name)
     assert p["runs"][0]["outcome"] == "correct" and "inv (Stand-in" in p["runs"][0]["gist"]
     assert "| Stand-in |" in p["results"] and "1 run(s) graded" in p["log_tail"]
+    assert {"outcomes.png", "cases.png"} <= set(p["charts"]) and "Results folder: " in p["where"]
+    assert "RESULTS.md" in p["log_tail"] and "charts/" in p["log_tail"]          # printed at the end, too
+    assert B.chart(folder.name, "outcomes.png")[:4] == b"\x89PNG"
+    with pytest.raises(B.CaseError, match="no chart called"):
+        B.chart(folder.name, "../results.json")
     with pytest.raises(B.CaseError, match="no test battery called"):
         B.progress("../elsewhere")
 
@@ -271,6 +282,9 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             assert any("Start 1 agent run(s)" in m and "AI allowance" in m for m in asked)
             shown = page.inner_text("#tbshow")
             assert "correct" in shown and "tail -f" in shown and "RESULTS.md" in shown
+            page.wait_for_function("[...document.querySelectorAll('.tbcharts img')].length >= 3 && "
+                                   "[...document.querySelectorAll('.tbcharts img')].every(i => i.complete && i.naturalWidth > 0)")
+            assert "Results folder: " in page.inner_text("#tbwhere")
             assert "finished" in page.inner_text("#tball") and not errors
             browser.close()
     finally:
