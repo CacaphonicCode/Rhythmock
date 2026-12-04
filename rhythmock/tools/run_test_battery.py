@@ -1,14 +1,16 @@
-"""Run an AI agent on the Verilog test battery (rhythmock/test-battery/cases) and grade every run.
+"""Run AI agents on the Verilog test battery (rhythmock/test-battery/cases) and grade every run.
 
     pixi run test-battery --cases 1 --models sonnet --dry-run      # what would run; nothing is started
     pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high --helpers both
+    pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>      # carry on after a stop
 
-Every combination of case x model x effort x helpers on/off is one unattended agent run
-(`rhythmock agent prompt`) in a workspace of its own, then graded by rhythmock against the
-case's design.v (verify_against_verilog). Results: USER-DATA/test-battery/<time>-<name>/
+Every combination of case x agent program x model x effort x helpers on/off is one unattended
+agent run (`rhythmock agent prompt`) in a workspace of its own, then graded by rhythmock against
+the case's design.v (verify_against_verilog). Results: USER-DATA/test-battery/<time>-<name>/
 RESULTS.md (a table over all runs, and what the columns mean) and runs/<run>/SUMMARY.md.
 Runs one at a time. Every run uses the agent program's allowance (tokens, money).
+The same can be started from the web page (AI agents tab, "Test battery").
 """
 from __future__ import annotations
 
@@ -31,7 +33,10 @@ def main(argv=None) -> int:
     ap.add_argument("--effort", default="", help="comma-separated effort levels, e.g. low,high; default: the program's own")
     ap.add_argument("--helpers", choices=["on", "off", "both"], default="both",
                     help="the automatic place-and-route tools: offered, not offered, or both (default)")
-    ap.add_argument("-a", "--assistant", help="which entry of assistants.toml (default: the first, normally Claude Code)")
+    ap.add_argument("--use", action="append", default=[], metavar='"PROGRAM: MODELS @ EFFORTS"',
+                    help='an agent program and what to try with it, e.g. "Claude Code: sonnet, opus @ low, high", '
+                         '"Codex @ high" or "Antigravity"; give --use once per program. Instead of -a, --models, --effort')
+    ap.add_argument("-a", "--assistant", help="one agent program, by its name in the agent list (default: the first that is ready)")
     ap.add_argument("--assistants", help="the assistants.toml to use (default: USER-DATA/agents/assistants.toml)")
     ap.add_argument("--minutes", type=float, default=30, help="time limit per run (default 30)")
     ap.add_argument("--max-tokens", type=int, help="token limit per run (as the program reports them)")
@@ -40,35 +45,37 @@ def main(argv=None) -> int:
     ap.add_argument("--name", default="battery", help="a word for the results folder")
     ap.add_argument("--resume", help="a results folder of an earlier battery: run what it has not finished")
     ap.add_argument("--pdk", help="kit (default: freepdk45, the one the cases are checked on)")
+    ap.add_argument("--folder", help="the results folder (default: USER-DATA/test-battery/<time>-<name>)")
     ap.add_argument("--dry-run", action="store_true", help="list the runs and stop")
     a = ap.parse_args(argv)
 
     if a.resume:
         folder = Path(a.resume).resolve()
-        saved = json.loads((folder / "battery.json").read_text())
-        keys = saved["runs"]
-        s = saved["settings"]
-        a.assistant, a.minutes, a.max_tokens = s["assistant"], s["minutes"], s["max_tokens"]
-        a.max_calls, a.spice_vectors, a.pdk = s["max_calls"], s["spice_vectors"], s.get("pdk")
-        everything = B.combinations(B.cases(), _list(",".join(sorted({k.split("__")[2] for k in keys}))),
-                                    _list(",".join(sorted({k.split("__")[3] for k in keys}))), [True, False])
-        combos = [c for c in everything if c["key"] in keys]
-        for c in combos:
-            c["model"] = None if c["model"] == "default" else c["model"]
-            c["effort"] = None if c["effort"] == "default" else c["effort"]
+        combos, saved = B.saved_plan(folder)
+        a.assistant, a.minutes, a.max_tokens = saved["assistant"], saved["minutes"], saved["max_tokens"]
+        a.max_calls, a.spice_vectors, a.pdk = saved["max_calls"], saved["spice_vectors"], saved.get("pdk")
+        a.assistants = a.assistants or saved.get("assistants")
     else:
         try:
             chosen = B.cases(a.cases or None)
+            uses = [B.parse_use(u) for u in a.use]
         except B.CaseError as e:
             sys.exit(str(e))
+        if uses and (a.assistant or a.models or a.effort):
+            sys.exit("give either --use (one per program) or -a / --models / --effort, not both")
         helpers = {"on": [True], "off": [False], "both": [True, False]}[a.helpers]
-        combos = B.combinations(chosen, _list(a.models), _list(a.effort), helpers)
-        folder = user_data() / "test-battery" / f"{time.strftime('%Y%m%d-%H%M')}-{a.name}"
+        combos = (B.plan(chosen, uses, helpers) if uses else
+                  B.combinations(chosen, _list(a.models), _list(a.effort), helpers, assistant=a.assistant))
+        folder = Path(a.folder).resolve() if a.folder else \
+            user_data() / "test-battery" / f"{time.strftime('%Y%m%d-%H%M')}-{a.name}"
     print(f"{len(combos)} run(s), at most {a.minutes:g} min each:")
     for c in combos:
         print("  " + c["key"])
     if a.dry_run:
         return 0
+    problems = B.check_programs(combos, a.assistants)
+    if problems:
+        sys.exit("Not started:\n  " + "\n  ".join(problems))
     print(f"\nResults: {folder}/RESULTS.md (written at the end; each run's SUMMARY.md as it finishes)")
     done = B.run_battery(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
                          max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk)

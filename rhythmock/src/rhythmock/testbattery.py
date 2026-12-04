@@ -100,13 +100,92 @@ DEFINITIONS = """\
 
 
 def combinations(selected: list[dict], models: list[str | None], efforts: list[str | None],
-                 helpers: list[bool]) -> list[dict]:
+                 helpers: list[bool], assistant: str | None = None) -> list[dict]:
+    """Every case x model x effort x helpers, for one agent program (`assistant`, a name in
+    the agent list; None = the first one that is ready). The program's name is part of
+    the run's name when it is given."""
     out = []
     for case, model, effort, h in itertools.product(selected, models, efforts, helpers):
-        key = "__".join([case["category"], case["name"], model or "default", effort or "default",
-                         "helpers" if h else "no-helpers"])
-        out.append({"key": key, "case": case, "model": model, "effort": effort, "helpers": h})
+        key = "__".join([case["category"], case["name"], *([_safe(assistant)] if assistant else []),
+                         _safe(model or "default"), _safe(effort or "default"), "helpers" if h else "no-helpers"])
+        out.append({"key": key, "case": case, "assistant": assistant, "model": model, "effort": effort, "helpers": h})
     return out
+
+
+def _safe(text: str) -> str:
+    """A part of a folder name: model names such as provider/model#high keep their letters."""
+    return re.sub(r"[^A-Za-z0-9._+-]+", "-", text).strip("-") or "x"
+
+
+def parse_use(text: str) -> dict:
+    """One agent program and what to try with it, as the owner writes it:
+    "Claude Code: sonnet, opus @ low, high", "Codex @ high", "Antigravity" (its own model
+    and effort). "default" (or nothing) is the program's own choice."""
+    name, _, rest = text.partition(":")
+    if "@" in name:
+        name, _, efforts = name.partition("@")
+        models = ""
+    else:
+        models, _, efforts = rest.partition("@")
+    if not name.strip():
+        raise CaseError(f"no agent program named in {text!r}; e.g. \"Claude Code: sonnet, opus @ low, high\"")
+    split = lambda t: [None if x.strip() == "default" else x.strip() for x in t.split(",") if x.strip()] or [None]
+    return {"assistant": name.strip(), "models": split(models), "efforts": split(efforts)}
+
+
+def plan(selected: list[dict], uses: list[dict], helpers: list[bool]) -> list[dict]:
+    """All runs of a test battery over several agent programs (`uses`: parse_use results),
+    each with its own models and effort levels."""
+    out, seen = [], set()
+    for u in uses:
+        for c in combinations(selected, u["models"], u["efforts"], helpers, assistant=u["assistant"]):
+            if c["key"] not in seen:
+                seen.add(c["key"])
+                out.append(c)
+    return out
+
+
+def saved_plan(folder: Path) -> tuple[list[dict], dict]:
+    """The runs and settings of a test battery started earlier (to resume it)."""
+    saved = json.loads((folder / "battery.json").read_text())
+    by_name = {c["name"]: c for c in cases()}
+    if "plan" in saved:
+        combos = [{**p, "case": by_name[p["case"]]} for p in saved["plan"]]
+    else:                                             # written before v0.44.0: category__case__model__effort__helpers
+        combos = []
+        for k in saved["runs"]:
+            _, name, model, effort, h = k.split("__")
+            combos.append({"key": k, "case": by_name[name], "assistant": None, "helpers": h == "helpers",
+                           "model": None if model == "default" else model,
+                           "effort": None if effort == "default" else effort})
+    return combos, saved["settings"]
+
+
+def check_programs(combos: list[dict], assistants_path: str | None = None) -> list[str]:
+    """What would stop runs before they start: a program not in the list, not installed,
+    or connected at a fixed address that something else holds (normally the page)."""
+    from . import assistants as A
+    from . import autorun
+    path = autorun._assistants_path(assistants_path)
+    try:
+        found = A.load(path)
+    except A.AssistantError as e:
+        return [str(e)]
+    problems = []
+    for name in dict.fromkeys(c.get("assistant") for c in combos if c.get("assistant")):
+        try:
+            a = autorun.pick_assistant(found, name, Path.home(), path)
+        except autorun.RunError as e:
+            problems.append(str(e))
+            continue
+        if not a["found"]:
+            problems.append(f'"{a["name"]}" is not installed here' + (f" ({a['install']})" if a.get("install") else ""))
+        elif A.fixed_address(a) and autorun._listening(8765):
+            problems.append(f'"{a["name"]}" is connected to rhythmock once, at http://127.0.0.1:8765/mcp, and that '
+                            "address is in use (normally by the page, pixi run ui): its runs would work on the "
+                            "page's open workspace. Run its test battery from the command line with the page "
+                            "stopped. (Claude Code is given the address on each run and can run from the page.)")
+    return problems
 
 
 def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assistants_path: str | None,
@@ -116,18 +195,19 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
     each, and write RESULTS.md / results.json over all runs."""
     folder.mkdir(parents=True, exist_ok=True)
     meta = folder / "battery.json"
-    settings = {"assistant": assistant, "minutes": minutes, "max_tokens": max_tokens, "max_calls": max_calls,
-                "spice_vectors": spice_vectors, "pdk": pdk}
+    settings = {"assistant": assistant, "assistants": assistants_path, "minutes": minutes, "max_tokens": max_tokens,
+                "max_calls": max_calls, "spice_vectors": spice_vectors, "pdk": pdk}
     if not meta.exists():
         meta.write_text(json.dumps({"started": time.strftime("%Y-%m-%d %H:%M:%S"), "settings": settings,
-                                    "runs": [c["key"] for c in combos]}, indent=1))
+                                    "runs": [c["key"] for c in combos],
+                                    "plan": [{**c, "case": c["case"]["name"]} for c in combos]}, indent=1))
     for k, c in enumerate(combos, 1):
         run_dir = folder / "runs" / c["key"]
         if (run_dir / "result.json").exists():
             out(f"[{k}/{len(combos)}] {c['key']}: done before, kept")
             continue
         out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
-        res = run_one(run_dir, c, assistant=assistant, assistants_path=assistants_path, minutes=minutes,
+        res = run_one(run_dir, c, assistant=c.get("assistant") or assistant, assistants_path=assistants_path, minutes=minutes,
                       max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk)
         out(f"    {res['gist']}")
     results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
@@ -172,6 +252,7 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
     from .api import Session
     case = c["case"]
     res = {"key": c["key"], "case": case["name"], "category": case["category"], "title": case["title"],
+           "chosen_agent": c.get("assistant"), "assistant": c.get("assistant") or "default",
            "model": c["model"] or "default", "effort": c["effort"] or "default", "helpers": c["helpers"],
            "exit_code": code, "minutes": round(seconds / 60, 1), "run_folder": str(run_dir)}
     runs = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
@@ -237,7 +318,7 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
 
 
 def _gist(res: dict) -> dict:
-    bits = [f"{res['case']} ({res['model']}, effort {res['effort']}, helpers {'on' if res['helpers'] else 'off'}): "
+    bits = [f"{res['case']} ({res['chosen_agent'] + ', ' if res.get('chosen_agent') else ''}{res['model']}, effort {res['effort']}, helpers {'on' if res['helpers'] else 'off'}): "
             f"{res.get('outcome', 'unfinished').upper()}"]
     if res.get("why") and not res.get("outcome", "").startswith("correct"):
         bits.append(res["why"])
@@ -283,7 +364,7 @@ def summary_page(res: dict) -> str:
 
 def write_results(folder: Path, results: list[dict], settings: dict):
     (folder / "results.json").write_text(json.dumps(results, indent=1, default=str))
-    head = ["case", "category", "model", "effort", "helpers", "result", "minutes", "tokens (k)", "tool calls",
+    head = ["case", "category", "agent", "model", "effort", "helpers", "result", "minutes", "tokens (k)", "tool calls",
             "DRC runs", "LVS runs", "status checks", "cells", "area um2", "n-well um2", "stopped by"]
     fmt = lambda v: "" if v is None else (f"{v / 1000:.0f}" if isinstance(v, int) and v > 10000 else str(v))
     lines = [f"# Test battery results: {folder.name}", "",
@@ -291,21 +372,23 @@ def write_results(folder: Path, results: list[dict], settings: dict):
              + (f", {settings['max_tokens']} tokens" if settings.get("max_tokens") else "")
              + (f", {settings['max_calls']} tool calls" if settings.get("max_calls") else "")
              + f"; SPICE check on {settings['spice_vectors']} steps.", "",
-             "## By setup", "", "| model | effort | helpers | runs | correct | wrong | unfinished | median minutes |",
-             "|---|---|---|---|---|---|---|---|"]
+             "## By setup", "",
+             "| agent | model | effort | helpers | runs | correct | wrong | unfinished | median minutes |",
+             "|---|---|---|---|---|---|---|---|---|"]
     groups: dict = {}
     for r in results:
-        groups.setdefault((r["model"], r["effort"], r["helpers"]), []).append(r)
-    for (m, e, h), rs in sorted(groups.items(), key=lambda x: (x[0][0], x[0][1], not x[0][2])):
+        groups.setdefault((r.get("assistant") or "default", r["model"], r["effort"], r["helpers"]), []).append(r)
+    for (a, m, e, h), rs in sorted(groups.items(), key=lambda x: (x[0][0], x[0][1], x[0][2], not x[0][3])):
         ok = sum(r.get("outcome", "").startswith("correct") for r in rs)
         wrong = sum(r.get("outcome") == "wrong" for r in rs)
         mins = sorted(r["minutes"] for r in rs)
-        lines.append(f"| {m} | {e} | {'on' if h else 'off'} | {len(rs)} | {ok} | {wrong} | {len(rs) - ok - wrong} | "
+        lines.append(f"| {a} | {m} | {e} | {'on' if h else 'off'} | {len(rs)} | {ok} | {wrong} | {len(rs) - ok - wrong} | "
                      f"{mins[len(mins) // 2]} |")
     lines += ["", "## Every run", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    for r in sorted(results, key=lambda r: (r["category"], r["case"], r["model"], r["effort"], not r["helpers"])):
+    for r in sorted(results, key=lambda r: (r["category"], r["case"], r.get("assistant") or "", r["model"], r["effort"],
+                                            not r["helpers"])):
         tok = r.get("tokens")
-        cells = [f"[{r['case']}](runs/{r['key']}/SUMMARY.md)", r["category"], r["model"], r["effort"],
+        cells = [f"[{r['case']}](runs/{r['key']}/SUMMARY.md)", r["category"], r.get("assistant") or "default", r["model"], r["effort"],
                  "on" if r["helpers"] else "off", r.get("outcome", "unfinished"), r["minutes"],
                  f"{tok / 1000:.0f}" if tok is not None else "", f"{r.get('tool_calls', '')} ({r.get('failed_calls', '')})",
                  r.get("drc_runs"), r.get("lvs_runs"), r.get("status_checks"), r.get("cells"), r.get("area_um2"),

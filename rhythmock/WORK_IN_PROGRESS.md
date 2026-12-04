@@ -22,7 +22,7 @@ the command line.
    (8765) is refused a run when something else (normally the page,
    `pixi run ui`) holds that address: it would work on the page's open
    workspace instead of the run's.
-2. [ ] Test battery library and script: several programs in one batch
+2. [x] Test battery library and script: several programs in one batch
    (`--use "Claude Code: sonnet,opus @ low,high"`, repeatable); the program is
    part of each run's name and of the results tables; the plan is kept in
    battery.json so `--resume` needs no guessing.
