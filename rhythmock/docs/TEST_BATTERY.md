@@ -24,11 +24,16 @@ AI agents tab, **Test battery**, **New test battery...**:
 
 1. Tick the groups of cases (hover over one to see its cases), or type case names.
    Nothing ticked and no names: all 28.
-2. One row per agent program: choose it, and type the models and effort levels to
-   try, separated by commas (empty: the program's own). The row shows the models
-   and levels the program offers. **+ another agent program** adds a row; the
-   cross leaves one out.
-3. Helpers (with, without, or both), the limits per run, a name for the folder.
+2. One row per agent program: choose it, then tick the models and the effort
+   levels to try in its two menus. The menus list what the program offers (the
+   same list as the task's model menu), "(its own)" for its default, and
+   "other:" for a name that is not listed. Every model and level ticked makes
+   runs of its own; nothing ticked means the program's own choice. A menu is
+   greyed out, with the reason, when the program has no such choice.
+   **+ another agent program** adds a row; the cross leaves one out.
+3. The automatic layout tools (`auto_place`, `auto_route`, `add_power_straps`,
+   called "helpers" in run names and results): offered, not offered, or both;
+   the limits per run; a name for the folder.
 4. **List the runs** shows every run and anything that would stop one (a program
    not installed, for example). **Start...** asks first (it uses the AI
    allowance), then runs the test battery in the background: it keeps going if you
