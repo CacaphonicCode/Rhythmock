@@ -483,6 +483,11 @@ def _parser() -> argparse.ArgumentParser:
 def _agent(a, W, chosen: bool) -> int:
     """Run, set up or verify an AI agent on the workspace."""
     from . import autorun as R
+    if a.action in ("verify", "prompt") and sys.platform != "win32":
+        import signal                       # a SIGTERM (the page's second Stop of a test battery) ends the run
+        def _as_interrupt(*_):              # like Ctrl+C: the agent and rhythmock's server are stopped cleanly
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, _as_interrupt)
     ws = W.Workspace(a.workspace)
     if a.action == "init":
         if not a.text:

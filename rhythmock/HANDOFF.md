@@ -16,6 +16,18 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.44.1 (2026-12-04): an agent run's server never outlives the run
+
+Found when the owner's `pixi run ui` could not start: port 8765 was held by
+the server of a test run that had been stopped while starting up (it runs in
+a process group of its own, so only the run's own end stopped it). Now:
+`autorun.prompt` registers `_stop(server)` with atexit; `rhythmock agent
+prompt|verify` turn a SIGTERM into a Ctrl+C (the page's second Stop); and the
+server, started with `--exit-with-parent`, ends itself within a second when
+the run that started it is gone (also when killed outright). Tests:
+`test_a_run_s_server_does_not_outlive_the_run_that_started_it`, and the
+stop test checks that nothing of the stopped runs is left running.
+
 ## v0.44.0 (2026-12-04): the test battery for several agent programs, and from the page
 
 The owner: run the whole test battery for specific models via specific agent

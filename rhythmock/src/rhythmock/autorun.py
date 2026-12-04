@@ -361,7 +361,8 @@ def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port:
     """rhythmock's MCP server (and web UI) for the run, in a process group of its own so
     stopping it stops everything it started. Returns (process, its log file)."""
     cmd = [sys.executable, "-m", "rhythmock.server", "--workspace", str(ws_path), "--transport", "streamable-http",
-           "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath), "--fixed-workspace"]
+           "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath), "--fixed-workspace",
+           "--exit-with-parent"]
     if pdk:
         cmd[3:3] = ["--pdk", pdk]
     if no_helpers:
@@ -478,6 +479,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     ui_port = _free_port(ui_port) if ui_port else 0
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
     server, server_log = _start_server(ws.path, folder, apath, pdk, mcp_port, ui_port, no_helpers)
+    import atexit
+    atexit.register(_stop, server, ws.path)              # also when this ends early (a stop at an awkward moment)
     runner = A.Runner(cwd, ws.path)
     t0 = time.time()
     log = _Log(folder / "report.txt", t0)
