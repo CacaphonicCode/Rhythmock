@@ -14,7 +14,7 @@ stopped (the page holds the fixed address a program might fall back to).
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] While a verify runs from the page, the page's own MCP server turns away
+1. [x] While a verify runs from the page, the page's own MCP server turns away
    agent tool calls (they could only come from a program that ignored its
    run's address) and counts them; the verify then runs with the page open.
    A passed verify is recorded in `USER-DATA/agents/verified.toml`, read with

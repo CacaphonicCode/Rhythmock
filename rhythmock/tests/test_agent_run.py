@@ -356,8 +356,9 @@ def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, caps
                   "[pass] its reasoning appears"):
         assert check in out, out
     assert "VERIFIED." in out and "tool calls seen in its output: 7 of 7" in out
-    text = conf.read_text()
-    assert 'verified = "' in text and "by rhythmock agent verify" in text
+    # recorded beside the agent lists, not in them: it survives going back to the default list
+    assert "verified = " not in conf.read_text() and "Stand-in" in A.recorded_verifications()
+    assert "Recorded in " in out and str(A.verified_file()) in out
     assert A.trust(A.load(conf)[0]) == []                                     # no warning any more
     # a program whose output does not match its declared format fails the check
     monkeypatch.setenv("STAND_IN_JSON", "0")
