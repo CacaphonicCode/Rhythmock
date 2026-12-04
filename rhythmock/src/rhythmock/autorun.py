@@ -21,6 +21,10 @@ a workspace it makes a new one.
         summary.txt     the run in a few lines and where each design stands
         summary.json    the same as data
         server.log      rhythmock's own server messages
+        activity.jsonl  its design-tool calls (its lines of the workspace's log)
+        designs/        the designs it worked on, as they ended
+        inputs/         the files it was given
+    Paths written in these files are relative to the folder, so it can be moved.
 
 The agent program runs in the run folder, unless the workspace sits inside a
 folder with instruction files for agents (CLAUDE.md, AGENTS.md, a git

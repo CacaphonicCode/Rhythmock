@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.46.0, 463
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.47.0, 464
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -190,8 +190,12 @@ per stage:
 design-tool call with its arguments and errors, in order; `tail -f` it while
 the run goes), `verbose-log.txt` (the **agent's own account**, step by step:
 its reasoning, what it said, every tool call and result in full, the way
-Claude Code shows it on screen), each also as `.json` / `.jsonl`, and
-`server.log`. `rhythmock -w NAME report` prints the latest full log
+Claude Code shows it on screen), each also as `.json` / `.jsonl`,
+`server.log`, and what the run did, so that the folder is complete by itself
+(to analyse, or to move to another computer): `activity.jsonl` (its
+design-tool calls), `designs/` (the designs it worked on, as they ended) and
+`inputs/` (the files it was given). Paths written in these files are relative
+to the folder. `rhythmock -w NAME report` prints the latest full log
 (`--summary`, `--verbose` for the others), `rhythmock -w NAME report --all`
 one line per run (agent, minutes, calls, tokens, success) to compare agents,
 and `rhythmock -w NAME summary` where each design stands now (the same as the

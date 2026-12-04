@@ -410,7 +410,12 @@ per request with `summary.txt` (the short version, with how many tokens the
 AI used), `report.txt` (the full log: what the AI was told, everything it
 did, and every step it took, with the details and any error messages) and
 `verbose-log.txt` (the AI's own account: its reasoning between steps, what it
-said, and every action with its result in full). `pixi run rhythmock -w NAME
+said, and every action with its result in full). Each run's folder is complete
+by itself: it also holds the AI's design steps (`activity.jsonl`), the designs
+it worked on as they ended (`designs/`) and the files it was given (`inputs/`),
+and the paths written in it are relative to it, so you can copy just that
+folder (or a whole test battery's folder) to another computer and read it
+there. `pixi run rhythmock -w NAME
 report` prints the full log of the latest run, `report --verbose` the AI's
 account, and `report --all` one line per run with its tokens, to compare AIs.
 
