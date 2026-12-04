@@ -32,6 +32,14 @@
 #             `rhythmock agent models`), e.g. ["opus", "sonnet"]
 #   models_command (optional) a command that prints the program's models, one per
 #             line, e.g. ["opencode", "models"]; asked at most every 10 minutes
+#   files     (optional) files written into the program's working folder before each
+#             run, e.g. its MCP settings with "{mcp_url}" (that run's own address):
+#             files = { "opencode.json" = '{"mcp": ...}' }
+#   env       (optional) settings for the program, e.g. env = { NAME = "value" }
+#             A program given the address per run (in command, files or env) still
+#             counts as connected at the fixed address until `rhythmock agent verify`
+#             has passed for it ("verified"): until then it runs one at a time in a
+#             test battery, and not while the page runs.
 #   cwd       (optional) folder to run in; default: where rhythmock runs
 #   timeout_s (optional) stop it after this many seconds; default 1800
 #   context   (optional) false = send only your words, without the note saying
@@ -91,14 +99,19 @@ install = "https://code.claude.com/docs"
 # tool calls that need approval; if Test fails, see Codex's "approvals" docs.
 [[assistant]]
 name = "Codex"
-command = ["codex", "exec", "--json", "{prompt}"]
+# Each run gives it that run's own rhythmock address with -c (its config reference: "inline
+# configuration override for the non-interactive run"; key mcp_servers.<name>.url), and lets it
+# use rhythmock's tools without asking (default_tools_approval_mode). Whether the override
+# replaces a rhythmock server in its own config is not documented: until `agent verify` has
+# shown it, it runs one at a time and not while the page runs.
+command = ["codex", "exec", "--json", "-c", 'mcp_servers.rhythmock.url="{mcp_url}"',
+           "-c", 'mcp_servers.rhythmock.default_tools_approval_mode="approve"', "{prompt}"]
 output = "codex-json"
 model_args = ["-m", "{model}"]
 models_command = ["codex", "debug", "models"]   # its docs: "the raw model catalog Codex sees" (untested here)
 effort_args = ["-c", 'model_reasoning_effort="{effort}"']   # its config reference; -c works with codex exec
 efforts = ["low", "medium", "high", "xhigh", "max", "ultra"]   # "available levels depend on the model"
-check = ["codex", "mcp", "list"]
-setup = "connect it once: codex mcp add rhythmock --url {mcp_url}"
+setup = "only for your own Codex sessions (runs from rhythmock get their address themselves): codex mcp add rhythmock --url {mcp_url}"
 install = "https://developers.openai.com/codex/cli"
 
 # Gemini CLI (Google). Untested. Its documentation (read 2026-11-30) says it was replaced
@@ -111,8 +124,10 @@ output = "gemini-stream-json"
 model_args = ["-m", "{model}"]
 models = ["auto", "pro", "flash", "flash-lite"]   # its CLI reference's model aliases
 # no effort per run: Gemini CLI sets thinking only in settings.json (thinkingConfig), not per command
-check = ["gemini", "mcp", "list"]
-setup = "connect it once: gemini mcp add --transport http --trust rhythmock {mcp_url}"
+# each run: its workspace settings in the run's working folder ("Workspace settings override user
+# settings"), with the run's address; trust = no confirmation for rhythmock's tools
+files = { ".gemini/settings.json" = '{"mcpServers": {"rhythmock": {"httpUrl": "{mcp_url}", "trust": true}}}' }
+setup = "only for your own Gemini sessions (runs from rhythmock get their address themselves): gemini mcp add --transport http --trust rhythmock {mcp_url}"
 install = "https://geminicli.com/docs"
 
 # Antigravity CLI (Google; replaced Gemini CLI on 2026-06-18). Its run was confirmed by
@@ -133,7 +148,11 @@ model_args = ["--model", "{model}"]
 models_command = ["agy", "models"]           # its model slugs (some name an effort, e.g. gemini-4-neon-xhigh)
 effort_args = ["--effort", "{effort}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]   # "depending on the model"
-setup = "connect it once: add rhythmock to ~/.gemini/config/mcp_config.json as {\"mcpServers\": {\"rhythmock\": {\"serverUrl\": \"{mcp_url}\"}}}, and allow its tools in ~/.gemini/antigravity-cli/settings.json (permissions.allow)"
+# each run: the workspace MCP settings in the run's working folder (its MCP docs:
+# "<workspace>/.agents/mcp_config.json, which applies only to that workspace"), with the run's
+# address. Whether they replace a rhythmock server in ~/.gemini/config is not documented.
+files = { ".agents/mcp_config.json" = '{"mcpServers": {"rhythmock": {"serverUrl": "{mcp_url}"}}}' }
+setup = "allow its tools once in ~/.gemini/antigravity-cli/settings.json (permissions.allow, mcp(rhythmock/*)); runs from rhythmock get their address themselves. For your own sessions: add rhythmock to ~/.gemini/config/mcp_config.json as {\"mcpServers\": {\"rhythmock\": {\"serverUrl\": \"{mcp_url}\"}}}"
 install = "https://antigravity.google/docs/cli"
 
 # OpenCode (many model providers, including local models). Installed here, command
@@ -141,14 +160,18 @@ install = "https://antigravity.google/docs/cli"
 # it is not used.
 [[assistant]]
 name = "OpenCode"
-command = ["opencode", "run", "--format", "json", "{prompt}"]
+# --standalone: a private OpenCode for the run instead of its background service, so that it reads
+# the run's working folder: opencode.json there names the run's address ("A higher-precedence
+# project config replaces the entire server object with the same name"; checked here: `opencode
+# debug config` in such a folder shows it merged).
+command = ["opencode", "run", "--standalone", "--format", "json", "{prompt}"]
+files = { "opencode.json" = '{"$schema": "https://opencode.ai/config.json", "mcp": {"servers": {"rhythmock": {"type": "remote", "url": "{mcp_url}", "oauth": false}}}}' }
 models_command = ["opencode", "models"]       # it lists its own models (the page's model menu)
 output = "opencode-json"
 model_args = ["--model", "{model}"]          # provider/model, e.g. anthropic/claude-opus-5-5
 effort_in_model = "#{effort}"   # its docs: the level is a variant of the model, provider/model#high
 efforts = ["low", "medium", "high", "xhigh", "max"]   # names in its docs; which ones exist depends on the model
-check = ["opencode", "mcp", "list"]
-setup = "connect it once: run `opencode mcp add` and add a remote server named rhythmock at {mcp_url}"
+setup = "only for your own OpenCode sessions (runs from rhythmock get their address themselves): run `opencode mcp add` and add a remote server named rhythmock at {mcp_url}"
 install = "https://opencode.ai/docs"
 
 # GitHub Copilot CLI. Untested. Non-interactive mode is `copilot -p`; --allow-tool
@@ -162,7 +185,12 @@ model_args = ["--model", "{model}"]
 models = ["auto"]   # its docs: auto lets Copilot pick; other names: /model in copilot (plan-dependent)
 effort_args = ["--effort", "{effort}"]   # its command reference
 efforts = ["low", "medium", "high", "xhigh", "max"]
-setup = "connect it once: in copilot, /mcp add a server named rhythmock, type HTTP, at {mcp_url}"
+# each run: .mcp.json in the run's working folder with the run's address ("Project-level
+# definitions also take precedence over those in ~/.copilot/mcp-config.json"); in prompt mode
+# such files are skipped unless GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP is true
+files = { ".mcp.json" = '{"mcpServers": {"rhythmock": {"type": "http", "url": "{mcp_url}", "tools": ["*"]}}}' }
+env = { GITHUB_COPILOT_PROMPT_MODE_WORKSPACE_MCP = "true" }
+setup = "only for your own Copilot sessions (runs from rhythmock get their address themselves): in copilot, /mcp add a server named rhythmock, type HTTP, at {mcp_url}"
 install = "https://docs.github.com/copilot/how-tos/copilot-cli"
 
 # Any program that reads the request from its standard input:

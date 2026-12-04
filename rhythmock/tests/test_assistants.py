@@ -517,3 +517,80 @@ def test_agents_are_set_up_from_the_page(pdk, tmp_path):
             browser.close()
     finally:
         httpd.shutdown()
+
+
+# ---------------------------------------------- each run gives the program its own address
+
+READ_SETTINGS = [sys.executable, "-c",
+                 "import os; print('file:', open('.agent/mcp.json').read()); print('env:', os.environ['AGENT_MCP'])"]
+
+
+def test_a_program_is_given_the_run_s_own_address_in_a_file_and_a_setting(tmp_path):
+    """Programs connected once at 8765 would all reach the same server; given the run's own
+    address (a settings file in its working folder, a setting), each reaches its own."""
+    f = write(tmp_path / "a.toml", ("Reader", READ_SETTINGS + ["{prompt}"],
+                                    'files = { ".agent/mcp.json" = \'{"rhythmock": {"url": "{mcp_url}"}}\' }\n'
+                                    'env = { AGENT_MCP = "{mcp_url}" }\n'
+                                    'setup = "connect it once: reader add {mcp_url}"'))
+    [a] = A.load(f)
+    r = A.Runner(tmp_path / "wd")
+    r.start(a, "go", None, None, "http://127.0.0.1:9123/mcp")
+    lines = wait(r)["lines"]
+    assert 'file: {"rhythmock": {"url": "http://127.0.0.1:9123/mcp"}}' in lines
+    assert "env: http://127.0.0.1:9123/mcp" in lines
+    # given its own address, but not yet confirmed by agent verify: still counts as at the fixed address
+    assert A.per_run_address(a) and A.fixed_address(a)
+    assert not A.fixed_address({**a, "verified": "1.0, 2026-12-04"})
+    h = A.health(a, "http://127.0.0.1:8765/mcp", tmp_path)
+    assert h["connected"] and ".agent/mcp.json" in h["connection"] and "not yet confirmed" in h["connection"]
+    with pytest.raises(A.AssistantError, match="not running"):              # without rhythmock there is no address
+        r.start(a, "go", None, None, None)
+
+
+def test_files_must_stay_in_the_working_folder(tmp_path):
+    for bad in ('files = { "../outside.json" = "x" }', 'files = { "/etc/x.json" = "x" }', 'files = "x"',
+                'env = { A = 1 }'):
+        f = write(tmp_path / "a.toml", ("Bad", ECHO, bad))
+        with pytest.raises(A.AssistantError, match="files|env"):
+            A.load(f)
+
+
+def test_every_program_in_the_default_list_gets_its_own_address_per_run():
+    from rhythmock.userdata import assistants_default
+    for a in A.load(assistants_default()):
+        assert A.per_run_address(a), a["name"]
+        # until agent verify has confirmed it, a program connected once counts as at the fixed address
+        assert A.fixed_address(a) == (not a.get("verified") and "{mcp_url}" in a["setup"]), a["name"]
+
+
+def test_verify_tests_the_run_s_own_address_and_not_while_the_page_runs(tmp_path, monkeypatch):
+    import socket
+    from rhythmock import autorun
+    f = write(tmp_path / "a.toml", ("Reader", READ_SETTINGS + ["{prompt}"],
+                                    'files = { ".agent/mcp.json" = \'{"url": "{mcp_url}"}\' }\n'
+                                    'setup = "connect it once: reader add {mcp_url}"'))
+    asked = {}
+
+    def fake_prompt(*_, mcp_port, **__):
+        asked["port"] = mcp_port
+        raise autorun.RunError("stopped here")
+    monkeypatch.setattr(autorun, "prompt", fake_prompt)
+    monkeypatch.setattr(A, "FIXED_PORT", _free_port())
+    with pytest.raises(autorun.RunError, match="stopped here"):
+        autorun.verify("Reader", assistants_path=str(f), mcp_port=A.FIXED_PORT)
+    assert asked["port"] == A.FIXED_PORT + 1          # not the fixed address: ignoring the run's would fail
+    page = socket.socket()                            # "the page" holds the fixed address
+    page.bind(("127.0.0.1", A.FIXED_PORT))
+    page.listen()
+    try:
+        with pytest.raises(autorun.RunError, match="Stop the page first"):
+            autorun.verify("Reader", assistants_path=str(f), mcp_port=A.FIXED_PORT)
+    finally:
+        page.close()
+
+
+def _free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]

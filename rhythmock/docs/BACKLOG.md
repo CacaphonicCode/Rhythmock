@@ -393,12 +393,13 @@ entry or reader if a check fails, add a hand-written test and the format to
 **Done when** `agent verify` passes for each and the example entries carry
 `verified`.
 
-**Also (v0.44.0):** programs connected once at the fixed address (all but
-Claude Code) are refused a run while the page holds that address, so their
-test batteries run only from a terminal with the page stopped. Lifting that:
-give each the address per run, as Claude Code's entry does, if the program
-allows it (Codex: possibly `-c mcp_servers.rhythmock.url="{mcp_url}"`; the
-others: see their documentation). Check it with a real run before relying on it.
+**Also (v0.45.0):** every program's entry now gives it each run's own address
+(Codex with `-c`, the others with a settings file in the run's working folder:
+`files`, `env`), from their documentation; OpenCode's file is read (checked with
+`opencode debug config`; `--standalone` so that its background service does not
+answer instead). Until `agent verify` passes for a program it still counts as
+at the fixed address (one at a time, not while the page runs); verify uses
+another address for it, so ignoring the run's address fails the test.
 
 ### B12. Parasitics: beyond the rule-based model — ANY
 

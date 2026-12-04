@@ -32,6 +32,11 @@ others were not installed there.
 
 ## Before you start
 
+* **Stop the page** (`pixi run ui`) first for a program given the run's own
+  address (every entry in the default list): verify then deliberately uses
+  another address, so a program that ignores the run's address finds nothing
+  and fails, and could not reach the page's open workspace. Passing it is what
+  lets the program run from the page and at the same time as other runs.
 * **Ask the owner** before each test run: it uses the program's AI allowance
   (a small design: about a minute and roughly 0.3-0.5 million tokens with
   Claude Haiku, mostly cached; other programs may differ).
