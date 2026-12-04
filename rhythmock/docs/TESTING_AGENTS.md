@@ -32,11 +32,13 @@ others were not installed there.
 
 ## Before you start
 
-* **Stop the page** (`pixi run ui`) first for a program given the run's own
-  address (every entry in the default list): verify then deliberately uses
-  another address, so a program that ignores the run's address finds nothing
-  and fails, and could not reach the page's open workspace. Passing it is what
-  lets the program run from the page and at the same time as other runs.
+* **From a terminal, stop the page** (`pixi run ui`) first for a program
+  given the run's own address (every entry in the default list): verify then
+  deliberately uses another address, so a program that ignores the run's
+  address finds nothing and fails, and could not reach the page's open
+  workspace. (**Verify...** on the page needs no stop: the page turns agent
+  calls at its address away meanwhile.) Passing it is what lets the program
+  run from the page and at the same time as other runs.
 * **Ask the owner** before each test run: it uses the program's AI allowance
   (a small design: about a minute and roughly 0.3-0.5 million tokens with
   Claude Haiku, mostly cached; other programs may differ).
@@ -49,7 +51,12 @@ others were not installed there.
 
 ## Steps
 
-1. **Run the test** (from the Rhythmock folder):
+1. **Run the test**: on the page, AI agents tab, choose the program and press
+   **Verify...** (it runs the command below in the background and shows its
+   progress and checks; while it runs, the page's own server turns agent tool
+   calls away, so the test cannot change the open workspace, and counts them:
+   a call there means the program ignored its run's own address). Or, from the
+   Rhythmock folder, with the page stopped:
 
         pixi run rhythmock agent verify -a "Codex" --record
 
@@ -64,8 +71,10 @@ others were not installed there.
    * it reported its token use;
    * (not required) its reasoning appears.
 
-   With `--record`, a passing program gets `verified = "..."` in the owner's
-   `USER-DATA/agents/assistants.toml`. Exit code 0 = verified, 1 = not.
+   With `--record` (always, from the page), a pass is kept in
+   `USER-DATA/agents/verified.toml` (`"Codex" = "<version>, <date>"`), read
+   with whichever agent list is in use, so it survives going back to the
+   default list. Exit code 0 = verified, 1 = not.
 
 2. **If a check fails**, look in the run folder it printed:
    * *exited with an error / no rhythmock calls*: the command or its flags are
@@ -96,12 +105,11 @@ others were not installed there.
    * add the format to `VERIFIED_FORMATS` in `agentlog.py`
      (`"codex-json": "Codex <version>, <date>"`).
 
-4. **Make the entry verified in the repository**: `--record` wrote only the
-   owner's own `assistants.toml` (git ignores it), or, if they have none,
-   the default list. Copy the `verified` line, and any fixed command or
-   flags, into `USER-DATA/agents/assistants.default.toml` (tracked), and
-   update the
-   "What was tried" comment at its top.
+4. **Make the entry verified in the repository**: `--record` wrote only
+   `USER-DATA/agents/verified.toml` (git ignores it). Copy the stamp as a
+   `verified = "..."` line, and any fixed command or flags, into the entry in
+   `USER-DATA/agents/assistants.default.toml` (tracked), and update the "What
+   was tried" comment at its top.
 
 5. **Tests and docs**: `pixi run pytest -q tests/test_agentlog.py
    tests/test_agent_run.py`, then the full suite. Update `README.md`

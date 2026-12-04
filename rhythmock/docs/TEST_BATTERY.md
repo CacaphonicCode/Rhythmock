@@ -74,7 +74,8 @@ working folder (the entry's `files`). A program counts as using it only once
 address it would reach the fixed one (`http://127.0.0.1:8765/mcp`, which the page
 holds while `pixi run ui` runs) and work on the page's open workspace. Until
 then such a program runs one at a time and not while the page runs (rhythmock
-refuses and says why). So, once per program, with the page stopped:
+refuses and says why). So, once per program: on the page, AI agents tab,
+choose it and press **Verify...**; or in a terminal, with the page stopped:
 
     pixi run rhythmock agent verify -a "Codex" --record
 

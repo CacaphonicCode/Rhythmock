@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.45.0, 460
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.46.0, 463
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -220,9 +220,11 @@ it leaves the text out.
 rhythmock so far. Every run of another program says, at the start and at the
 top of its summary and logs (and the web UI shows it next to the program's
 name), that it is untested: its results, token counts and reasoning log are
-not confirmed. To test one on a computer where it is installed:
-`pixi run rhythmock agent verify -a NAME --record` (a small design; it checks
-the run and marks the program as tested). The full procedure, for a model
+not confirmed. To test one on a computer where it is installed: on the page's
+AI agents tab, choose it and press **Verify...**, or
+`pixi run rhythmock agent verify -a NAME --record` in a terminal (a small
+design; it checks the run and marks the program as tested in
+`USER-DATA/agents/verified.toml`). The full procedure, for a model
 starting fresh on that computer, is `rhythmock/docs/TESTING_AGENTS.md`.
 Tried with Claude Code on a small adder (Haiku: about a minute, every stage
 passed). The Claude Code entry starts it without your personal Claude

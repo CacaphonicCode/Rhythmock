@@ -16,6 +16,29 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.46.0 (2026-12-04): verify an agent program from the page
+
+The owner: can an agent be verified via the UI?
+
+* **Verify...** on the AI agents tab runs `rhythmock agent verify -a NAME
+  --record` in the background (`ui.start_verify`; GET/POST
+  `/api/assistants/verify`, POST `/verify/stop`; log in
+  `USER-DATA/agents/verify/`), shows its progress, checks and result, and
+  reloads the list (the "untested" label goes).
+* `agent_pause.py`: while it runs and the page's own process serves the fixed
+  address (`agent_pause.serving_port`, set by server.main), the MCP wrapper
+  refuses every agent tool call with the reason, logs it and counts it (a call
+  there means the program ignored its run's own address). The page's own Run
+  and Test wait meanwhile. `agent verify --page-paused` (hidden) skips the
+  "stop the page first" refusal.
+* A pass is kept in `USER-DATA/agents/verified.toml` (`A.record_verification`,
+  read by `load()` for entries without their own `verified`), not written into
+  the agent lists: it survives "Back to the default list" and updates of the
+  default list. `_record_verified` is gone.
+
+Tests: test_agent_pause.py; `test_an_agent_program_is_verified_from_the_page`
+(real browser, with the pause); the verify test checks the new record.
+
 ## v0.45.0 (2026-12-04): test battery runs at the same time, CPU time per run, each run's own address
 
 The owner: a setting for how many runs at the same time; the CPU time of each
