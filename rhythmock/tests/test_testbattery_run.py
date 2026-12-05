@@ -83,6 +83,19 @@ def test_a_battery_runs_grades_and_writes_its_results(tmp_path, stand_in):
     assert all((folder / "charts" / c).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" for c in charts)
     assert "![outcomes](charts/outcomes.png)" in results and "## Where everything is" in results
     assert str(folder / "runs") in B.where_text(folder) and "outcomes.png" in B.where_text(folder)
+    # pictures of each finished design, on its page and in the results table
+    assert ok["renders"] == {"layout": "layout.png", "schematic": "schematic.svg"}
+    assert (run / "layout.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and "<svg" in (run / "schematic.svg").read_text()
+    assert "![layout](layout.png)" in page and "![schematic](schematic.svg)" in page
+    assert f'<img src="runs/{ok["key"]}/layout.png" width="120">' in results
+    assert not (folder / "runs" / no["key"] / "layout.png").exists()        # no layout: no picture
+    # a battery graded before pictures were made gets them afterwards (pixi run test-battery --render)
+    (run / "layout.png").unlink(), (run / "schematic.svg").unlink()
+    r = json.loads((run / "result.json").read_text())
+    r.pop("renders")
+    (run / "result.json").write_text(json.dumps(r))
+    assert B.render_battery(folder, out=lambda *_: None) == 1
+    assert (run / "layout.png").exists() and "![layout](layout.png)" in (run / "SUMMARY.md").read_text()
 
 
 def test_a_stopped_battery_resumes_where_it_stopped(tmp_path, stand_in):
