@@ -94,24 +94,26 @@ effort_args = ["--effort", "{effort}"]       # -e low | medium | high | xhigh | 
 models = ["fable", "opus", "sonnet", "haiku"]   # the page's model menu; each checked with Claude Code 2.1.332 (2026-11-30)
 install = "https://code.claude.com/docs"
 
-# Codex CLI (OpenAI). Untested. Non-interactive mode is `codex exec`. A report from
+# Codex CLI (OpenAI). Verified with `rhythmock agent verify` (codex-cli 0.174.0, 2026-12-05,
+# by a collaborator). Non-interactive mode is `codex exec`. A report from
 # 2026 (github.com/openai/codex/issues/24135) says that `codex exec` may cancel MCP
 # tool calls that need approval; if Test fails, see Codex's "approvals" docs.
 [[assistant]]
 name = "Codex"
 # Each run gives it that run's own rhythmock address with -c (its config reference: "inline
 # configuration override for the non-interactive run"; key mcp_servers.<name>.url), and lets it
-# use rhythmock's tools without asking (default_tools_approval_mode). Whether the override
-# replaces a rhythmock server in its own config is not documented: until `agent verify` has
-# shown it, it runs one at a time and not while the page runs. --skip-git-repo-check: codex exec
+# use rhythmock's tools without asking (default_tools_approval_mode). That it uses the run's
+# address is shown by its verify (a verify gives a per-run program 8766, never the page's 8765),
+# so it runs from the page and at the same time as other runs. --skip-git-repo-check: codex exec
 # refuses to start outside a git repository ("Not inside a trusted directory and
 # --skip-git-repo-check was not specified", seen 2026-12-05 with codex-cli 0.174.0), and a run
 # starts in an empty folder of its own, often a temporary one outside any repository.
 command = ["codex", "exec", "--skip-git-repo-check", "--json", "-c", 'mcp_servers.rhythmock.url="{mcp_url}"',
            "-c", 'mcp_servers.rhythmock.default_tools_approval_mode="approve"', "{prompt}"]
 output = "codex-json"
+verified = "codex-cli 0.174.0, 2026-12-05"   # tested with rhythmock (rhythmock agent verify)
 model_args = ["-m", "{model}"]
-models_command = ["codex", "debug", "models"]   # its docs: "the raw model catalog Codex sees" (untested here)
+models_command = ["codex", "debug", "models"]   # its docs: "the raw model catalog Codex sees"; JSON, of which only each model's own slug is read
 effort_args = ["-c", 'model_reasoning_effort="{effort}"']   # its config reference; -c works with codex exec
 efforts = ["low", "medium", "high", "xhigh", "max", "ultra"]   # "available levels depend on the model"
 setup = "only for your own Codex sessions (runs from rhythmock get their address themselves): codex mcp add rhythmock --url {mcp_url}"
@@ -136,7 +138,8 @@ install = "https://geminicli.com/docs"
 # Antigravity CLI (Google; replaced Gemini CLI on 2026-06-18). Its run was confirmed by
 # another user (1.5.20, 2026-11-30: a whole design, every stage passing); this entry and
 # its output reader follow its headless documentation (antigravity.google/docs/cli/headless)
-# and that run's lines, and are not yet verified with `rhythmock agent verify`.
+# and that run's lines. Verified with `rhythmock agent verify` (1.5.25, 2026-12-05, by a
+# collaborator, after its MCP calls through call_mcp_tool were read).
 # It is connected to rhythmock once, at the fixed address: in ~/.gemini/config/mcp_config.json
 # (or the interactive /mcp),
 #   {"mcpServers": {"rhythmock": {"serverUrl": "http://127.0.0.1:8765/mcp"}}}
@@ -154,6 +157,7 @@ install = "https://geminicli.com/docs"
 name = "Antigravity"
 command = ["agy", "-p", "{prompt}", "--output-format", "stream-json"]
 output = "antigravity-stream-json"
+verified = "1.5.25 (Antigravity), 2026-12-05"   # tested with rhythmock (rhythmock agent verify)
 model_args = ["--model", "{model}"]
 models_command = ["agy", "models"]           # its model slugs (some name an effort, e.g. gemini-4-neon-xhigh)
 effort_args = ["--effort", "{effort}"]

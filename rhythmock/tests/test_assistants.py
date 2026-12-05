@@ -594,7 +594,8 @@ def test_every_program_in_the_default_list_gets_its_own_address_per_run():
     for a in A.load(assistants_default()):
         assert A.per_run_address(a) == (a["name"] not in CONNECTED_ONCE), a["name"]
         # until agent verify has confirmed it, a program connected once counts as at the fixed address
-        assert A.fixed_address(a) == (not a.get("verified") and "{mcp_url}" in a["setup"]), a["name"]
+        assert A.fixed_address(a) == (a["name"] in CONNECTED_ONCE
+                                      or (not a.get("verified") and "{mcp_url}" in a["setup"])), a["name"]
 
 
 def test_verify_tests_the_run_s_own_address_and_not_while_the_page_runs(tmp_path, monkeypatch):

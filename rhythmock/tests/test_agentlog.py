@@ -195,21 +195,21 @@ def test_antigravity_stream_json():
 
 
 def test_antigravity_calls_mcp_tools_through_call_mcp_tool():
-    """Lines from a real run (Antigravity 1.5.25, 2026-12-05; outputs shortened): every MCP
-    call is a step of the tool call_mcp_tool, and its parameters name the server and tool."""
+    """In the shape of a real run's lines (Antigravity 1.5.25, 2026-12-05; values made up):
+    every MCP call is a step of the tool call_mcp_tool, whose parameters name the server and tool."""
     lines = [
-        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 2, "state": "DONE",
+        {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": 2, "state": "DONE",
          "step_type": "tool", "tool_name": "read_file", "duration_seconds": 0.6, "tool_info": {"name": "read_file",
-         "parameters": {"Path": "/root/.gemini/antigravity-cli/mcp/rhythmock/instructions.md"}, "output": "50 lines, 3240 bytes"}}},
-        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 12, "state": "DONE",
+         "parameters": {"Path": "/home/me/notes.md"}, "output": "5 lines, 80 bytes"}}},
+        {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": 12, "state": "DONE",
          "step_type": "tool", "tool_name": "call_mcp_tool", "duration_seconds": 0.73, "tool_info": {"name": "call_mcp_tool",
          "parameters": {"Arguments": {}, "ServerName": "rhythmock", "ToolName": "pdk_info"},
-         "output": "{\n \"name\": \"FreePDK45 + Nangate Open Cell Library\"\n}"}}},
-        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 20, "state": "DONE",
+         "output": "{\n \"name\": \"a kit\"\n}"}}},
+        {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": 20, "state": "DONE",
          "step_type": "tool", "tool_name": "call_mcp_tool", "tool_info": {"name": "call_mcp_tool",
          "parameters": {"Arguments": {"design": "and2"}, "ServerName": "rhythmock", "ToolName": "run_drc"},
          "output": "{\n \"clean\": true\n}"}}},
-        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 21, "state": "DONE",
+        {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": 21, "state": "DONE",
          "step_type": "tool", "tool_name": "call_mcp_tool", "tool_info": {"name": "call_mcp_tool",
          "parameters": {"Arguments": {"q": 1}, "ServerName": "other", "ToolName": "lookup"}, "output": "x"}}},
     ]

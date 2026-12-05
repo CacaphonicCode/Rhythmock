@@ -373,8 +373,9 @@ Left open: several runs at once on one workspace are not prevented.
 
 ### B10. Test the other agent programs with rhythmock — needs each program installed
 
-**State (v0.23.0).** Only Claude Code is verified (entry and output reader,
-version 2.1.330). Codex, Gemini CLI, OpenCode and Copilot CLI are untested:
+**State (v0.49.6).** Verified (entry and output reader): Claude Code 2.1.330,
+Codex 0.174.0 and Antigravity 1.5.25 (Gemini CLI's successor). Gemini CLI,
+OpenCode and Copilot CLI are untested:
 their entries in `USER-DATA/agents/assistants.default.toml` and their readers
 in `agentlog.py` follow documentation only, and every run of them carries a
 WARNING. **Steps:** `docs/TESTING_AGENTS.md`, per program:
@@ -382,7 +383,7 @@ WARNING. **Steps:** `docs/TESTING_AGENTS.md`, per program:
 and signed in (ask the owner first: it uses the program's allowance), fix the
 entry or reader if a check fails, add a hand-written test and the format to
 `VERIFIED_FORMATS`, copy `verified` into the example.
-- [ ] Codex  - [ ] Gemini CLI  - [ ] OpenCode  - [ ] Copilot CLI
+- [x] Codex (2026-12-05)  - [x] Antigravity (2026-12-05)  - [ ] Gemini CLI  - [ ] OpenCode  - [ ] Copilot CLI
 **Done when** `agent verify` passes for each and the example entries carry
 `verified`.
 

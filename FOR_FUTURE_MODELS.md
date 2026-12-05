@@ -171,7 +171,7 @@ Each fact has **one home**. Change it there, and nowhere else:
 | which rule kinds are checked and how exactly | `rhythmock/docs/LIMITATIONS.md` (and the text at the top of `drc.py`) |
 | keys of `pdk.toml` | `rhythmock/docs/PDK_GUIDE.md` |
 | the owner's open items | `REMINDERS.md` (on the owner's machine only; git ignores it) |
-| testing an agent program rhythmock has not been tested with (Codex, Gemini CLI, OpenCode, Copilot) | `rhythmock/docs/TESTING_AGENTS.md` (`rhythmock agent verify`) |
+| testing an agent program rhythmock has not been tested with (Gemini CLI, OpenCode, Copilot) | `rhythmock/docs/TESTING_AGENTS.md` (`rhythmock agent verify`) |
 | plain-language explanations and glossary | `OWNER_GUIDE.md` |
 | which files a kit needs, and where they usually are | `rhythmock/docs/FILES_NEEDED.md` |
 | these rules | this file; `CLAUDE.md` and `AGENTS.md` only point here |
