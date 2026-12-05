@@ -16,6 +16,17 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.50.2 (2026-12-05): a test battery run's design opens in the page
+
+Asked by the owner: open a finished run's design as the page's workspace. Under
+**Show**, each finished run has a small picture of its layout
+(`/api/testbattery/picture`) and **Open in the page** (`/api/testbattery/open`):
+`testbattery.open_run` copies the run's workspace into the workspaces as
+`tb-<battery>-<run>` (once; later clicks open that copy) and the page switches to it.
+The battery's own workspace is never changed, so its grade stays true. Tests in
+`test_testbattery_run.py` (the copy, the picture, a bad name refused, and the button
+in the browser).
+
 ## v0.50.1 (2026-12-05): pictures of each test battery run's design
 
 Asked by the owner: a test battery's results folder shows what each run made.

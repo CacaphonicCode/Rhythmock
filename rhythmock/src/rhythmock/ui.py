@@ -297,6 +297,11 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._send(200, _tb.chart(q.get("name", ""), q.get("file", "")), "image/png")
                     except _tb.CaseError as e:
                         return self._json({"error": str(e)}, 404)
+                if u.path == "/api/testbattery/picture":
+                    try:
+                        return self._send(200, _tb.picture(q.get("name", ""), q.get("key", "")), "image/png")
+                    except _tb.CaseError as e:
+                        return self._json({"error": str(e)}, 404)
                 if u.path == "/api/testbattery/runs":
                     try:
                         return self._json(_tb.progress(q.get("name", "")))
@@ -436,9 +441,12 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._json({"result": _tb.start(req, str(apath()))})
                     if u.path == "/api/testbattery/resume":
                         return self._json({"result": _tb.resume(str(req.get("name", "")), str(apath()))})
+                    if u.path == "/api/testbattery/open":
+                        wname = _tb.open_run(str(req.get("name", "")), str(req.get("key", "")))
+                        return self._json({"result": {"copied_as": wname, **switch_to(wname)}})
                     if u.path == "/api/testbattery/stop":
                         return self._json({"result": _tb.stop(str(req.get("name", "")))})
-                except _tb.CaseError as e:
+                except (_tb.CaseError, _ws.WorkspaceError) as e:     # e.g. the page cannot switch now
                     return self._json({"error": str(e)}, 400)
                 # the owner's agent list (= rhythmock assistants add | reset, or editing the file)
                 try:
@@ -1557,12 +1565,17 @@ async function tbShow(name){tbShown=name;clearTimeout(tbTimer);let p;try{p=await
   $('tbshow').innerHTML=`<div class="card"><b>${esc(name)}</b>: ${p.running?'running':'not running'}, ${done} of ${p.runs.length} run(s) done.
    ${p.computer?`Computer: ${esc(p.computer)}.<br>`:''}Follow it in a terminal: <code>${esc(p.follow)}</code>${p.results_page?`<br>Results page: <code>${esc(p.results_page)}</code>`:''}
    <table class="runs">${p.runs.map(r=>`<tr><td>${esc(r.key)}</td><td>${r.state=='done'?pill(r.outcome):r.state=='running'?'<span class="pill warn">running</span>':'<span class="muted">waiting</span>'}</td>
+    <td>${r.picture?`<img class="tbpic" alt="layout" title="the layout as the run left it" style="max-width:120px;max-height:70px;border:1px solid #dde3ea" src="/api/testbattery/picture?name=${encodeURIComponent(name)}&key=${encodeURIComponent(r.key)}">`:''}
+    ${r.state=='done'&&r.workspace?`<br><button data-tbopen="${esc(r.key)}" title="copies this run's workspace into your workspaces and opens it here; the test battery's own copy stays as it was graded">Open in the page</button>`:''}</td>
     <td class="muted">${esc(r.gist||(r.log?'its log: tail -f "'+r.log+'"':''))}</td></tr>`).join('')}</table>
    ${p.charts.length?`<div class="tbcharts">${p.charts.map(c=>`<img alt="${esc(c)}" title="${esc(c)}" style="max-width:100%;display:block;margin:6px 0" src="/api/testbattery/chart?name=${encodeURIComponent(name)}&file=${encodeURIComponent(c)}&t=${done}">`).join('')}</div>`:''}
    ${p.where?`<pre class="out" id="tbwhere">${esc(p.where)}</pre>`:''}
    <details><summary>what the runner printed</summary><pre class="out" style="max-height:25vh">${esc(p.log_tail)}</pre></details>${p.results?`<details><summary>RESULTS.md</summary><pre class="out" style="max-height:50vh">${esc(p.results)}</pre></details>`:''}</div>`;
+  for(const b of document.querySelectorAll('#tbshow [data-tbopen]'))b.onclick=()=>tbOpen(name,b.dataset.tbopen);
   try{tbList((await get('/api/testbattery')).batteries)}catch(e){}
   if(p.running&&$('pane-assist').classList.contains('on'))tbTimer=setTimeout(()=>tbShow(name),3000)}
+async function tbOpen(name,key){try{const r=await post('/api/testbattery/open',{name,key});
+  say(`opening ${r.copied_as} (a copy of the run's workspace)`,1);waitRestart(r.workspace)}catch(e){say(String(e.message||e))}}
 // Setting up agents on the page: a form for one more, the whole list to edit, or back to the
 // default list. Everything is checked by the server before it is saved (to the owner's own list).
 async function post(u,body){const r=await fetch(u,{method:'POST',body:JSON.stringify(body||{})});const j=await r.json();if(j.error)throw new Error(j.error);return j.result}
