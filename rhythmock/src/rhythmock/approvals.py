@@ -30,6 +30,7 @@ READ_ONLY = frozenset({
     "run_drc", "run_lvs", "design_status", "design_summary", "constraint_list", "design_history",
     "spice_netlist", "simulate", "simulate_logic", "verilog_simulate",
     "activity", "score", "render",
+    "ask_owner",                       # only asks the owner a question; changes nothing
 })
 
 TIMEOUT_S = 600.0

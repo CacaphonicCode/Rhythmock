@@ -406,7 +406,10 @@ def build_prompt(request: str, design: str | None, selected: dict | None, mcp_ur
              "for chip layout). Use the rhythmock MCP tools to look at or change designs"
              + (f" (server: {mcp_url})." if mcp_url else ".")
              + " Your edits appear in the owner's web UI as they happen and can be undone there. "
-               "Answer briefly and say what you changed."]
+               "Answer briefly and say what you changed. If the request leaves something important open "
+               "that changes the design (for example whether to favour speed, area or power, a bit width, "
+               "reset behaviour), ask the owner with the tool ask_owner, giving a few options, instead of "
+               "guessing; ask few questions."]
     if design:
         lines.append(f'The owner has the design "{design}" open.')
     if selected:

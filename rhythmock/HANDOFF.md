@@ -16,6 +16,32 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.51.0 (2026-12-05): describe a module in words, implement Verilog, agents ask the owner
+
+Asked by the owner: (A) describe a module in plain English instead of Verilog, (B) make it
+clearer how an AI agent implements a piece of Verilog, (C) let the agent ask clarifying
+questions such as "should this favour energy efficiency or speed?".
+
+* (C) `questions.py` and the tool `ask_owner(question, options, question_id)`: the question
+  shows at the top of the page (`#qbar`: a button per option, a box for any answer;
+  `/api/questions`, `/api/questions/answer`) and the answer goes back to the agent. The
+  page's polling marks the owner as watching (`questions/seen`, 20 s); with nobody watching
+  (a test battery, an unattended run) the tool answers at once that nobody is there, so
+  nothing hangs and batteries stay comparable. One call waits at most 45 s (Codex gives up
+  on a tool call after 60 s); then it returns a question_id to keep waiting with. Files
+  under `<workspace>/questions/`, like approvals; only the page answers. It changes
+  nothing, so it never waits for an Allow (`approvals.READ_ONLY`).
+* (A, B) The AI agents tab has **Start from: Describe a module in words / Implement
+  Verilog**, which fill the request box with a complete, editable request (the part to
+  write selected); the Design tab's Verilog has **Implement with an AI agent...**. Page
+  tasks are told to ask with ask_owner when something important is open; unattended runs
+  are told the tool reaches the owner only if they watch.
+* README: "Three ways to have an AI agent make a design", with the commands; the
+  "untested programs" paragraph names Codex and Antigravity as tested.
+* Tests: `test_questions.py` (at once with nobody watching, answered, waited for again,
+  a page closed meanwhile, the tool, and the page in a browser: quick starts, the question
+  bar, a click that answers).
+
 ## v0.50.2 (2026-12-05): a test battery run's design opens in the page
 
 Asked by the owner: open a finished run's design as the page's workspace. Under

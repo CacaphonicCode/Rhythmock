@@ -317,6 +317,11 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     return self._json({"results": _assist.health_all(found, mcp_url(), Path.cwd())})
                 if u.path == "/api/approvals":
                     return self._json(approvals.status())
+                if u.path == "/api/questions":           # the page looks: the owner counts as watching
+                    from .questions import Questions
+                    qs = Questions(S.ws)
+                    qs.seen()
+                    return self._json({"pending": qs.pending()})
                 if u.path == "/":
                     return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
                 if u.path == "/favicon.ico":
@@ -520,6 +525,9 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                 if u.path == "/api/approvals/answer":
                     return self._json({"result": approvals.answer(str(req["id"]), bool(req["allow"]),
                                                                   "" if req["allow"] else str(req.get("note", "")))})
+                if u.path == "/api/questions/answer":
+                    from .questions import Questions
+                    return self._json({"result": Questions(S.ws).answer(str(req.get("id", "")), str(req.get("answer", "")))})
                 if u.path == "/api/approvals/settings":
                     return self._json({"result": approvals.set_asking(bool(req["ask"]))})
                 method, args = req.get("method"), req.get("args", {})
@@ -635,6 +643,8 @@ header button{background:#2c3646;color:#fff;border-color:#4a576d} header button:
 .pane{display:none;overflow:auto;padding:10px 12px 20px;flex:1} .pane.on{display:block}
 h3{margin:16px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)} .pane>h3:first-child{margin-top:2px}
 .card{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;background:#fff}
+#qbar{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:61;max-width:min(720px,80vw);background:#eef6ff;border:1px solid #6b9bd1;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.18);padding:8px 12px}
+#qbar .row{flex-wrap:wrap}
 #apbar{position:fixed;bottom:16px;left:16px;z-index:60;max-width:min(640px,60vw);background:#fff8e6;border:1px solid #e0b44c;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.18);padding:8px 12px}
 #apbar code{display:block;max-height:5.5em;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:11px;margin:4px 0}
 .hrow{padding:5px 0;border-bottom:1px solid #eef0f3;overflow-wrap:anywhere} .hrow .muted{font-size:12px}
@@ -678,6 +688,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
 <div id="wsdlg" onclick="if(event.target===this)closeWs()"><div id="wsbox"></div></div>
 <div id="restarting"></div>
 <div id="apbar" style="display:none"></div>
+<div id="qbar" style="display:none"></div>
 <div id="wrap"><div id="layerpanel" title="which layers the picture shows">
  <div id="lphead"><span id="lptitle">Layers</span><button id="lpfold" onclick="foldLayers()" title="fold the layer list away / back">&#x25C0;</button></div>
  <div class="lpbtns"><button onclick="allLayers(true)" title="show every layer">All</button><button onclick="allLayers(false)" title="hide every layer">None</button></div>
@@ -725,7 +736,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row">
   <label title="Ticked: the layout stays as it is when the schematic is rebuilt (cells the new schematic no longer has stay until you remove them). Not ticked: the layout starts over."><input type="checkbox" id="dvkeep"> keep the layout</label></div>
  <div class="row"><button id="dvapply" class="primary" onclick="dvApply()" title="Synthesize this Verilog into the design's schematic and keep the text with the design. Undo brings the old schematic and layout back.">Apply: rebuild the schematic</button>
-  <button id="dvdiscard" onclick="dvFill();dvNote()" title="Put back the Verilog that is kept with the design">Discard my edits</button></div>
+  <button id="dvdiscard" onclick="dvFill();dvNote()" title="Put back the Verilog that is kept with the design">Discard my edits</button>
+  <button id="dvagent" onclick="tab('assist');startFrom('implement')" title="opens the AI agents tab with a request to make this design's Verilog into a layout that passes every check; you can change the request before you press Run">Implement with an AI agent...</button></div>
  <div id="dvnote" class="muted"></div>
  <div class="row" id="dvverrow" style="display:none"><span class="opt" title="every Verilog this design was rebuilt from, oldest first; 1 is the original">earlier versions <select id="dvver"></select></span>
   <button onclick="dvLoadVersion()" title="Put the chosen version in the box above (nothing changes until you press Apply)">Put this version in the box</button></div>
@@ -907,6 +919,10 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row"><label title="the design you have open, the selected object, and where the MCP server is"><input type="checkbox" id="actx" checked> tell it what I have open</label>
   <label title="an agent's change (any tool that edits, saves, imports or exports) waits for your Allow or Deny in a box at the top of the page; looking and checking never waits">
   <input type="checkbox" id="apask" onchange="setAsk()"> ask me before it changes designs</label></div>
+ <div class="row"><span class="muted">Start from:</span>
+  <button id="qsdescribe" onclick="startFrom('describe')" title="describe a module in plain words; the agent writes the Verilog and a testbench, then takes it to a finished layout, and asks you what your words leave open">Describe a module in words</button>
+  <button id="qsimplement" onclick="startFrom('implement')" title="the agent makes Verilog (the open design's, or Verilog you paste) into a layout that passes every check">Implement Verilog</button>
+  <span class="muted">fills in the request below; change it as you like, then Run. Agents may ask you questions: they appear at the top of the page.</span></div>
  <textarea id="areq" rows="5" placeholder="e.g. Why does DRC flag the metal2 near (3, 4)? Fix it if it is simple.   (Ctrl+Enter runs)"></textarea>
  <div class="row"><button id="bask" class="primary" onclick="askAssistant()">Run</button><button id="bastop" onclick="stopAssistant()" disabled>Stop</button>
   <span id="astat" class="muted"></span></div>
@@ -1637,6 +1653,25 @@ async function pollVerify(){clearTimeout(vTimer);let j;try{j=await get('/api/ass
   else if(vRunning){vRunning=false;aHealth=null;loadAssistants()}}
 async function testAssistant(){const r=await fetch('/api/assistant/ask',{method:'POST',body:JSON.stringify({name:$('aname').value,test:true,model:modelChoice()||null,effort:$('aeffort').value||null})});
   const j=await r.json();if(j.error){say(j.error);return}say('');$('aout').textContent='';$('awarn').innerHTML='';aSince=0;pollAssistant()}
+// Quick starts: a request filled in, to change before Run (the agent does the work; rhythmock has no AI)
+const STARTS={
+ describe:()=>`Design a module from my description below. Name the design: NAME
+
+What it should do (in plain words: its inputs and outputs, what it computes, any clock or reset):
+DESCRIBE IT HERE
+
+Write the Verilog and a self-checking testbench for it, then take it all the way: simulate the Verilog (verilog_simulate), synthesize it, check the schematic with simulate_logic, place, route and fix the layout until design_status says done, compare the layout with the schematic (simulate_logic with source "both"), and save it. If my description leaves something important open (bit widths, reset behaviour, whether to favour speed, area or power), ask me with ask_owner before you choose.`,
+ implement:()=>D?`Implement the Verilog of the design "${D}" (it is kept with the design) as a layout that passes every check: synthesize it if the schematic is not up to date, check the schematic with simulate_logic, place, route and fix the layout until design_status says done, compare the layout with the schematic (simulate_logic with source "both"), prove it with verify_against_verilog, and save it. Do not change what the Verilog does; if something important is open (for example whether to favour speed, area or power), ask me with ask_owner.`
+ :`Implement this Verilog as a layout that passes every check. Name the design: NAME
+
+\`\`\`verilog
+PASTE THE VERILOG HERE
+\`\`\`
+
+Synthesize it (synthesize with verilog_source), check the schematic with simulate_logic, place, route and fix the layout until design_status says done, compare the layout with the schematic (simulate_logic with source "both"), prove it with verify_against_verilog, and save it. Do not change what the Verilog does; if something important is open (for example whether to favour speed, area or power), ask me with ask_owner.`};
+function startFrom(kind){const t=$('areq');t.value=STARTS[kind]();t.focus();
+  const at=['DESCRIBE IT HERE','PASTE THE VERILOG HERE','NAME'].map(w=>t.value.indexOf(w)).filter(i=>i>=0);
+  if(at.length){const i=Math.min(...at);const w=['DESCRIBE IT HERE','PASTE THE VERILOG HERE','NAME'].find(w=>t.value.indexOf(w)==i);t.setSelectionRange(i,i+w.length)}}
 async function askAssistant(){const req=$('areq').value.trim();if(!req){say('Type a request first.');return}
   const ctx=$('actx').checked,o=selObj;
   const sel=ctx&&o?{id:o.id,type:o.type,layer:o.layer,viadef:o.viadef,name:o.name,master:o.master,text:o.text,net:o.net,bbox_abs:o.bbox_abs}:null;
@@ -1675,6 +1710,20 @@ async function pollApprovals(){try{const j=await get('/api/approvals');$('apask'
     `<button onclick="stopAsking()" title="allow this and everything after it, and stop asking">Allow all, stop asking</button></div>`;
   b.style.display=''}catch(e){}}
 setInterval(pollApprovals,1000);pollApprovals();
+// An agent's question (questions.py, the tool ask_owner): the answer goes back to it
+async function pollQuestions(){try{const j=await get('/api/questions');const b=$('qbar'),p=j.pending;
+  if(!p.length){b.style.display='none';b.dataset.ids='';return}
+  const ids=p.map(x=>x.id).join();if(b.dataset.ids==ids&&b.style.display!='none')return;b.dataset.ids=ids;
+  const x=p[0];b.innerHTML=`<b>The agent asks:</b> ${esc(x.question)}`+(p.length>1?` <span class="muted">(+${p.length-1} more)</span>`:'')+
+    `<div class="row">${(x.options||[]).map((o,i)=>`<button class="qopt" data-i="${i}">${esc(o)}</button>`).join('')}</div>`+
+    `<div class="row"><input id="qtext" style="flex:1" placeholder="or answer in your own words"><button id="qsend" class="primary">Send</button></div>`;
+  for(const btn of b.querySelectorAll('.qopt'))btn.onclick=()=>answerQuestion(x.id,x.options[+btn.dataset.i]);
+  $('qsend').onclick=()=>{const t=$('qtext').value.trim();if(t)answerQuestion(x.id,t)};
+  $('qtext').onkeydown=e=>{if(e.key=='Enter'){const t=$('qtext').value.trim();if(t)answerQuestion(x.id,t)}};
+  b.style.display=''}catch(e){}}
+async function answerQuestion(id,answer){await fetch('/api/questions/answer',{method:'POST',body:JSON.stringify({id,answer})});
+  $('qbar').dataset.ids='';pollQuestions()}
+setInterval(pollQuestions,2000);pollQuestions();
 function simArgs(){const a={source:$('simsrc').value};return a}
 function simPars(){return [...document.querySelectorAll('.simpar')].filter(x=>x.checked).map(x=>x.value)}
 function parNote(p){if(!p||!p.kinds)return'';return `<div class="muted">parasitics: ${p.kinds.length?esc(p.kinds.join(', ')):'none'}; `+
