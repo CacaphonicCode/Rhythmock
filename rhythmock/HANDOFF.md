@@ -26,6 +26,9 @@ At a million rectangles, the full check after one edit: 12.8 s -> 7.9 s.
 * `lvs._internal_node_shorts`: the drawn shapes alone (`regions(top_only=True)`,
   every layer merged once more) are made only when a placed cell has internal
   nodes for wiring to land on.
+* `layout_query` without a filter (as the page asks for the object counts) takes
+  the count from the layout instead of going through every object, and makes
+  outlines only for the objects it returns.
 * Verified: full suite 458 passed, 30 skipped; with
   `RHYTHMOCK_JOURNAL_MIN=0 RHYTHMOCK_VERIFY_STORE=1` as well (see the commit).
 

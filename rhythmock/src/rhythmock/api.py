@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -986,18 +987,23 @@ class Session:
         out = []
         counts = dict(l.objects.type_counts)
         n = 0
-        # an area is looked up in the layout's area index, not by going through every object
-        for o in ((l.objects[i] for i in l.ids_in(bbox)) if bbox else l.objects.values()):
-            if type and o["type"] != type:
-                continue
-            if net and o.get("net") != net and o.get("text") != net:
-                continue
-            if layer and o.get("layer") != layer:
-                if o["type"] != "via" or layer not in _via_layers(self.pdk, o):
+        if not (bbox or type or net or layer):          # everything: no need to look at each object
+            n = len(l.objects)
+            for o in itertools.islice(l.objects.values(), limit + 1):
+                out.append({**o, "bbox_abs": l.object_bbox(o)})
+        else:
+            # an area is looked up in the layout's area index, not by going through every object
+            for o in (l.objects[i] for i in l.ids_in(bbox)) if bbox else l.objects.values():
+                if type and o["type"] != type:
                     continue
-            n += 1
-            if len(out) <= limit:
-                out.append({**o, "bbox_abs": l.bbox_of(o["id"])})
+                if net and o.get("net") != net and o.get("text") != net:
+                    continue
+                if layer and o.get("layer") != layer:
+                    if o["type"] != "via" or layer not in _via_layers(self.pdk, o):
+                        continue
+                n += 1
+                if len(out) <= limit:
+                    out.append({**o, "bbox_abs": l.bbox_of(o["id"]) if bbox else l.object_bbox(o)})
         used = {"shapes_per_layer": l.shape_counts()}
         if bbox:
             used["shapes_per_layer_in_bbox"] = l.shape_counts(bbox)
