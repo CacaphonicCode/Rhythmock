@@ -16,6 +16,19 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.49.1 (2026-12-05): each layer merged once in a check
+
+At a million rectangles, the full check after one edit: 12.8 s -> 7.9 s.
+
+* `layout.regions()`: a layer drawn on one purpose only takes the merged
+  geometry `regions_lpp()` already made (a copy) instead of merging it again;
+  `regions_lpp()` no longer copies each layer into an empty region first.
+* `lvs._internal_node_shorts`: the drawn shapes alone (`regions(top_only=True)`,
+  every layer merged once more) are made only when a placed cell has internal
+  nodes for wiring to land on.
+* Verified: full suite 458 passed, 30 skipped; with
+  `RHYTHMOCK_JOURNAL_MIN=0 RHYTHMOCK_VERIFY_STORE=1` as well (see the commit).
+
 ## v0.49.0 (2026-12-05): large layouts: an edit costs what it changes
 
 The owner wants layouts of millions, eventually billions, of rectangles (backlog

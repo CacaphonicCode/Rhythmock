@@ -464,11 +464,11 @@ gaps, so swapping to another open rule-based extractor would gain nothing.
 At a million rectangles: an edit and an undo take under 5 ms (the journal and
 the undo steps hold only changes); a small-area query under 5 ms after the first
 in a process (10 s, building the index); a picture 0.1 s; a full check 44 s, and
-13 s after one edit. Details: `HANDOFF.md`, v0.49.0. What still grows with the
+7.9 s after one edit (v0.49.1). Details: `HANDOFF.md`, v0.49.0. What still grows with the
 layout:
 
 * rhythmock's own DRC (`drc._raw_check`: every rule on the whole layout's merged
-  geometry) and LVS (`lvs.run_lvs`: extraction of the whole layout), about 12 s
+  geometry) and LVS (`lvs.run_lvs`: extraction of the whole layout), about 6 s
   of the check after an edit at a million;
 * the first query and the first picture in a process (the index and the kept
   geometry are built from all objects, about 10 us each);

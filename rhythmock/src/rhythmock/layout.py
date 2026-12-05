@@ -847,7 +847,10 @@ class Layout:
                 continue
             r = kdb.Region(top.shapes(li)) if top_only else kdb.Region(top.begin_shapes_rec(li))
             if not r.is_empty():
-                out.setdefault(lpp, kdb.Region()).insert(r)
+                if lpp in out:
+                    out[lpp].insert(r)
+                else:
+                    out[lpp] = r                       # (no copy into an empty region first)
         out = {k: v.merged() for k, v in out.items()}
         self._cache[key] = out
         return out
@@ -857,11 +860,19 @@ class Layout:
         key = ("regions", only_instances, top_only)
         if key in self._cache:
             return self._cache[key]
-        out: dict[str, kdb.Region] = {}
+        parts: dict[str, list[kdb.Region]] = {}
         for (layer, purpose), r in self.regions_lpp(only_instances, top_only).items():
             if purpose in self.pdk.geometry_purposes:
-                out.setdefault(layer, kdb.Region()).insert(r)
-        out = {k: v.merged() for k, v in out.items()}
+                parts.setdefault(layer, []).append(r)
+        out: dict[str, kdb.Region] = {}
+        for layer, rs in parts.items():
+            if len(rs) == 1:
+                out[layer] = rs[0].dup()               # merged already (regions_lpp); its own copy
+            else:
+                m = kdb.Region()
+                for r in rs:
+                    m.insert(r)
+                out[layer] = m.merged()
         self._cache[key] = out
         return out
 

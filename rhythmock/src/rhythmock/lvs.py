@@ -263,7 +263,6 @@ def _compare_nets(terms: _Terminals) -> tuple[list[dict], list[dict], list[dict]
 
 def _internal_node_shorts(layout: Layout, ex: "Extracted") -> list[dict]:
     """Drawn wiring that lands on a cell's internal (non-pin) metal."""
-    top_regs = layout.regions(top_only=True)
     pairs = connectivity_pairs(layout)
     anon_all: dict[str, kdb.Region] = defaultdict(kdb.Region)
     boxes = []
@@ -277,6 +276,9 @@ def _internal_node_shorts(layout: Layout, ex: "Extracted") -> list[dict]:
         for lay, anon in islands.items():
             anon_all[lay].insert(anon.transformed(tr))
     errors = []
+    if not anon_all:
+        return errors                                   # no cell has internal nodes: nothing to land on
+    top_regs = layout.regions(top_only=True)            # the drawn shapes (merged): only when needed
     for lay, anon in anon_all.items():
         for other in ex.layers:
             top_r = top_regs.get(other)
