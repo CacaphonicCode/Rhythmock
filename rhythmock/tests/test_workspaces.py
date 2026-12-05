@@ -6,6 +6,7 @@ import time
 import pytest
 
 from rhythmock import cli
+from rhythmock.designfiles import read_layout
 from rhythmock import workspaces as W
 from rhythmock.api import ApiError, Session
 
@@ -31,11 +32,11 @@ def test_a_scripted_session_new_inputs_snapshot_restore_diverge(pdk, tmp_path, c
                "--top", "inv", "--stop-after", "place")[0] in (0, None)
     assert W.Workspace(ws).designs() == ["inv"]
     assert run(capsys, "workspace", "load", "Mult4x8", "snapshot", "new", "Pre-Agent Snapshot")[0] == 0
-    placed = (ws / "inv" / "layout.json").read_text()
+    placed = read_layout(ws / "inv")
     # "the agent" changes things: a second design, and the first one is routed
     S = Session(pdk, ws)
     S.auto_route("inv")
-    assert (ws / "inv" / "layout.json").read_text() != placed
+    assert read_layout(ws / "inv") != placed
     S.synthesize("extra", "inv", verilog_source=INV)
     S.log_call("mcp", "synthesize", {"design": "extra"}, True)              # as the MCP server logs it
     assert W.Workspace(ws).designs() == ["extra", "inv"]
@@ -44,7 +45,7 @@ def test_a_scripted_session_new_inputs_snapshot_restore_diverge(pdk, tmp_path, c
     assert W.Workspace(ws).designs() == ["extra", "inv"]                     # diverge leaves this one alone
     code, out = run(capsys, "-w", "Mult4x8", "snapshot", "restore", "pre-agent snapshot")   # any case
     assert code == 0 and "before restoring Pre-Agent Snapshot" in out
-    assert W.Workspace(ws).designs() == ["inv"] and (ws / "inv" / "layout.json").read_text() == placed
+    assert W.Workspace(ws).designs() == ["inv"] and read_layout(ws / "inv") == placed
     # the restore can itself be undone
     assert run(capsys, "-w", "Mult4x8", "snapshot", "restore", "before restoring Pre-Agent Snapshot")[0] == 0
     assert W.Workspace(ws).designs() == ["extra", "inv"]

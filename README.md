@@ -21,7 +21,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.48.0, 450
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.49.0, 458
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology

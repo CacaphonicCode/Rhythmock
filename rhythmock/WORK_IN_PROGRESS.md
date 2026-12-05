@@ -6,13 +6,12 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-12-04, v0.48.0)
+## Status: nothing is half-finished (2026-12-05, v0.49.0)
 
-Published under the GPL in the new repository with a cleaned history, documents
-free of the old kit, `runbook.md`, `pixi run test-short`, and the easy speed
-fixes (`HANDOFF.md`, v0.48.0). Next, allowed by the owner: the deep rework for
-large layouts (backlog B13). Write the next goal and plan here (template below)
-and commit before starting.
+Large layouts, first part (backlog B13, `HANDOFF.md` v0.49.0): edits, undo and
+queries cost what they change; the rule deck runs on a window around changes.
+What is left of B13 has steps in the backlog. Write the next goal and plan here
+(template below) and commit before starting.
 
 ## Template
 

@@ -460,35 +460,48 @@ gaps, so swapping to another open rule-based extractor would gain nothing.
 
 ### B13. Large layouts: millions, then billions of rectangles — ANY
 
-**State (v0.48.0, measured 2026-12-04 on rectangles added 1,000 per call).** At
-50,000 rectangles: adding them took 9.4 s (43 s before v0.48.0, which indexed
-placed cells and stopped re-reading the layout for every save and page
-refresh); one more edit 0.38 s; a full check (`design_status`, DRC and LVS)
-4.6 s. What still grows with the layout on every edit: writing all of
-`layout.json`, and a full copy of it as the undo step (`history/steps/`). Every
-object is a Python dict (about 600 bytes per rectangle), so memory limits a
-layout to a few million rectangles. Real tools reach billions because a cell is
-drawn once and placed many times (hierarchy), in a C++ database.
+**State (v0.49.0, measured 2026-12-05 with `tools/bench_large.py 1000000`).**
+At a million rectangles: an edit and an undo take under 5 ms (the journal and
+the undo steps hold only changes); a small-area query under 5 ms after the first
+in a process (10 s, building the index); a picture 0.1 s; a full check 44 s, and
+13 s after one edit. Details: `HANDOFF.md`, v0.49.0. What still grows with the
+layout:
+
+* rhythmock's own DRC (`drc._raw_check`: every rule on the whole layout's merged
+  geometry) and LVS (`lvs.run_lvs`: extraction of the whole layout), about 12 s
+  of the check after an edit at a million;
+* the first query and the first picture in a process (the index and the kept
+  geometry are built from all objects, about 10 us each);
+* memory: every object is a Python dict, plus its shape in the kept geometry and
+  its outline in the index: about 1.5 KB per rectangle (2.7 GB peak during a
+  check at a million);
+* there are no cells of the design itself: a billion rectangles would be a
+  billion objects.
 
 **Steps.**
-1. Keep geometry in KLayout's own database (`klayout.db.Layout`, already used for
-   checks and pictures) instead of dicts; keep ids and the agent-facing JSON
-   only for what an agent asks about (`layout_query` with a box or a limit).
-2. Hierarchy: cells of the design itself (not only library cells), placed as
-   arrays where possible; `rhythmock-layout-2` stores cells and placements.
-3. Saving: write only what changed (an edit log next to a periodic full copy),
-   and make undo steps differences instead of full copies; keep the on-disk
-   history readable by every process, as now (`history.py`).
-4. Checks: DRC area by area (KLayout's tiled or deep mode), and only where an
-   edit changed something; LVS hierarchical.
-5. A benchmark in `tests/` (marked slow) that pins the time per edit.
+1. DRC on a window around the changes, as `deck.py` does for decks with
+   `reach_um`: the reach of the tech-file rules is their largest value. Area
+   rules (`minArea`, `minEnclosedArea`) and the antenna check are not local:
+   keep them whole, or limit them to the merged polygons that touch the change.
+2. LVS: keep the extracted netlist and re-extract only the nets the edit touches
+   (KLayout's `LayoutToNetlist` works on a whole layout: probe the touched nets
+   instead, or extract hierarchically with the design's own cells, step 4).
+3. Memory: keep shapes in the KLayout layout only (with ids as shape
+   properties) and make the dicts on demand for the objects an agent asks about.
+4. Hierarchy: design cells (a set of objects with a name) placed many times and
+   as arrays (`layout_place_array`); DRC and LVS in KLayout's deep mode, which
+   checks a cell once. This is what makes a billion rectangles possible.
 
-**Done when** an edit at 1,000,000 rectangles takes under 0.1 s and a layout of
-a billion rectangles (as arrays of placed cells) opens, renders and checks.
+**Done when** an edit at 1,000,000 rectangles takes under 0.1 s (done, v0.49.0),
+the check after an edit under a few seconds, and a layout of a billion
+rectangles (as arrays of placed cells) opens, renders and checks.
 
 **Traps.** Every tool's answer and the web page read objects by id; keep that
-working for small designs while large ones are answered by area. The history
-is shared by several processes through files: keep it so.
+working for small designs while large ones are answered by area. The history is
+shared by several processes through files: keep it so. Run the full suite with
+`RHYTHMOCK_JOURNAL_MIN=0 RHYTHMOCK_VERIFY_STORE=1` after any change to storage,
+geometry or the windowed deck: it compares every incremental result with the
+result made afresh.
 
 ### B7. Smaller items — ANY
 

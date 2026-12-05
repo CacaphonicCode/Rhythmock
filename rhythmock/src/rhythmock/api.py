@@ -25,6 +25,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import designfiles as F
 from . import drc as _drc
 from . import lvs as _lvs
 from . import place as _place
@@ -58,7 +59,8 @@ class Session:
         self.allow_auto = allow_auto
         self._sch: dict[str, Schematic] = {}
         self._lay: dict[str, Layout] = {}
-        self._mtime: dict[tuple[str, str], int] = {}
+        self._mtime: dict[tuple[str, str], object] = {}
+        self._sch_saved: dict[str, str | None] = {}     # the schematic as last read or written (sorted JSON)
 
     # ------------------------------------------------------------ storage
     def _dir(self, design: str) -> Path:
@@ -74,23 +76,14 @@ class Session:
 
     # Cellviews are re-read when another process (the MCP server, the web UI,
     # the CLI) has written them, so several front ends can share one workspace.
+    # A file is known by its size and modification time (designfiles.stamp); a
+    # layout whose only change is a longer journal gets just the new lines.
     def _stale(self, design: str, which: str) -> bool:
-        f = self.ws / design / f"{which}.json"
-        return f.exists() and self._mtime.get((design, which)) != f.stat().st_mtime_ns
-
-    def _write(self, design: str, which: str, data: dict):
-        f = self._dir(design) / f"{which}.json"
-        tmp = f.with_suffix(f".json.tmp{os.getpid()}")
-        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-        for attempt in range(20):       # Windows refuses to replace a file another process is reading
-            try:
-                os.replace(tmp, f)
-                break
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                time.sleep(0.05)
-        self._mtime[(design, which)] = f.stat().st_mtime_ns
+        d = self.ws / design
+        if which == "layout":
+            return (d / "layout.json").exists() and self._mtime.get((design, which)) != F.layout_stamp(d)
+        f = d / f"{which}.json"
+        return f.exists() and self._mtime.get((design, which)) != F.stamp(d)[which]
 
     def has_schematic(self, design: str) -> bool:
         return design in self._sch or (self.ws / design / "schematic.json").exists()
@@ -103,8 +96,10 @@ class Session:
                     return self._sch[design]
                 raise ApiError(f"design '{design}' has no schematic. Run synthesize, schematic_import or "
                                f"schematic_new first. Existing designs: {self.list_designs()['designs']}")
-            self._sch[design] = Schematic.from_json(self.pdk, json.loads(f.read_text(encoding="utf-8")))
-            self._mtime[(design, "schematic")] = f.stat().st_mtime_ns
+            data = json.loads(f.read_text(encoding="utf-8"))
+            self._sch[design] = Schematic.from_json(self.pdk, data)
+            self._sch_saved[design] = json.dumps(data, sort_keys=True)
+            self._mtime[(design, "schematic")] = F.stamp(self.ws / design)["schematic"]
         return self._sch[design]
 
     def lay(self, design: str, create: bool = False) -> Layout:
@@ -112,7 +107,8 @@ class Session:
         use. A name that is entirely unknown is an error unless `create` is set (the calls
         that draw or import do that) - otherwise a misspelt design name would be answered
         with an empty layout, e.g. 'DRC clean'."""
-        f = self.ws / design / "layout.json"
+        d = self.ws / design
+        f = d / "layout.json"
         if not create and not f.exists() and not self.has_schematic(design):
             self._lay.pop(design, None)      # left over from a failed first edit
             raise ApiError(f"unknown design '{design}'. Existing designs: {self.list_designs()['designs']}. "
@@ -121,13 +117,42 @@ class Session:
         if design not in self._lay or self._stale(design, "layout"):
             if f.exists():
                 try:
-                    self._lay[design] = Layout.from_json(self.pdk, json.loads(f.read_text(encoding="utf-8")))
+                    self._lay[design] = self._read_layout(design, self._lay.get(design))
                 except LayoutError as e:        # a parametric cell the kit can no longer make
                     raise ApiError(f"the layout of '{design}' cannot be opened: {e}") from e
-                self._mtime[(design, "layout")] = f.stat().st_mtime_ns
             elif design not in self._lay:
                 self._lay[design] = self._new_layout(design)
         return self._lay[design]
+
+    def _read_layout(self, design: str, cached: Layout | None) -> Layout:
+        """The layout from its files. A cached one that was read from the same layout.json
+        and whose journal only grew takes the new journal lines; otherwise it is read whole."""
+        d = self.ws / design
+        now = F.layout_stamp(d)
+        old = cached._disk_stamp if cached is not None else None
+        if (old is not None and not cached.objects.changes and old[0] == now[0] and now[1] is not None
+                and (old[1] is None or now[1][1] >= old[1][1])):
+            ops, off = F.read_journal(d, cached._journal_off if old[1] is not None else 0)
+            for op in ops:
+                for o in op.get("put", ()):
+                    cached.objects[o["id"]] = o
+                for i in op.get("del", ()):
+                    cached.objects.pop(i, None)
+                if op.get("meta") is not None:
+                    cached.set_meta(op["meta"])
+                    cached._meta_saved = json.loads(json.dumps(op["meta"]))
+            cached.objects.take_changes()
+            cached._changed()
+            cached._journal_off = off
+            lay = cached
+        else:
+            base = json.loads((d / "layout.json").read_text(encoding="utf-8"))
+            ops, off = F.read_journal(d)
+            lay = Layout.from_json(self.pdk, F.apply_ops(base, ops) if ops else base)
+            lay._journal_off = off
+        lay._disk_stamp = now
+        self._mtime[(design, "layout")] = now
+        return lay
 
     def _new_layout(self, design: str) -> Layout:
         l = Layout(self.pdk, design)
@@ -140,27 +165,69 @@ class Session:
     def _save(self, design: str, what: str | None = None):
         """Write the working copy and record the change as an undo step. `what` names the
         step; by default it is the name of the outermost public Session method on the call
-        stack, which is the tool that was called (synthesize, not its helper)."""
+        stack, which is the tool that was called (synthesize, not its helper).
+
+        What is written: the schematic when it changed; of the layout, when it was read
+        from the files (or last written) by this session and nobody has written them
+        since, only the objects it changed (layout._Objects.changes): appended to the
+        journal for a large layout (designfiles.py), and given to the history as the
+        step. Otherwise (a new or replaced layout, or files written meanwhile by another
+        process) the whole layout, and the history reads the whole state."""
         if not what:
             f, what = sys._getframe(1), "edit"
             while f is not None:
                 if f.f_locals.get("self") is self and not f.f_code.co_name.startswith("_"):
                     what = f.f_code.co_name
                 f = f.f_back
-        h = History(self._dir(design))
+        d = self._dir(design)
+        h = History(d)
         try:
             h.before_change()
         except HistoryError as e:
             raise ApiError(str(e)) from e
-        written = {}
+        changes: dict | None = {"schematic": None, "layout": None}
         if design in self._sch:
-            written["schematic"] = self._sch[design].to_json()
-            self._write(design, "schematic", written["schematic"])
+            new = self._sch[design].to_json()
+            text = json.dumps(new, sort_keys=True)
+            if design not in self._sch_saved:
+                old = F.read_schematic(d)
+                self._sch_saved[design] = None if old is None else json.dumps(old, sort_keys=True)
+            if text != self._sch_saved[design]:
+                old = self._sch_saved[design]
+                F.write_schematic(d, new)
+                changes["schematic"] = {"old": None if old is None else json.loads(old), "new": json.loads(text)}
+                self._sch_saved[design] = text
+            self._mtime[(design, "schematic")] = F.stamp(d)["schematic"]
         if design in self._lay:
-            written["layout"] = self._lay[design].to_json()
-            self._write(design, "layout", written["layout"])
+            lay = self._lay[design]
+            ch = lay.objects.take_changes()
+            meta = lay.meta()
+            if lay._disk_stamp is not None and lay._disk_stamp == F.layout_stamp(d):
+                objs = lay.objects
+                put = [objs[i] for i, old in ch.items() if i in objs and objs[i] != old]
+                dels = [i for i, old in ch.items() if i not in objs and old is not None]
+                if put or dels or json.dumps(meta, sort_keys=True) != json.dumps(lay._meta_saved, sort_keys=True):
+                    if F.journal_mode(d, len(objs)):
+                        F.append_layout(d, put, dels, meta)
+                        if F.journal_too_long(d):
+                            F.write_layout(d, lay.to_json())
+                    else:
+                        F.write_layout(d, lay.to_json())
+                    changes["layout"] = {"put": put, "del": dels,
+                                         "old": {**{o["id"]: ch[o["id"]] for o in put}, **{i: ch[i] for i in dels}},
+                                         "meta": meta, "meta_old": lay._meta_saved}
+            else:
+                F.write_layout(d, lay.to_json())
+                changes = None
+            lay._meta_saved = json.loads(json.dumps(meta))
+            lay._disk_stamp = F.layout_stamp(d)
+            lay._journal_off = (lay._disk_stamp[1] or [0, 0])[1]
+            self._mtime[(design, "layout")] = lay._disk_stamp
+            if F.verifying():
+                disk = F.read_layout(d)
+                assert F.same_layout(disk, json.loads(json.dumps(lay.to_json()))), f"{design}: the files differ from memory"
         try:
-            h.record(self.role, what, written)
+            h.record(self.role, what, changes)
         except HistoryError as e:
             raise ApiError(str(e)) from e
 
@@ -168,6 +235,7 @@ class Session:
         """Drop the cached cellviews, so the next call reads the files again."""
         self._sch.pop(design, None)
         self._lay.pop(design, None)
+        self._sch_saved.pop(design, None)
         self._mtime.pop((design, "schematic"), None)
         self._mtime.pop((design, "layout"), None)
 
@@ -178,9 +246,17 @@ class Session:
         return History(d)
 
     def revision(self, design: str) -> str:
+        """Changes whenever the design or its history does: size and modification time of
+        each file (a time alone can stay the same for two quick writes)."""
         d = self.ws / design
-        return "-".join(str((d / n).stat().st_mtime_ns) if (d / n).exists() else "0"
-                        for n in ("schematic.json", "layout.json", "history/index.json"))
+        out = []
+        for n in ("schematic.json", "layout.json", F.JOURNAL, "history/index.json"):
+            try:
+                st = (d / n).stat()
+                out.append(f"{st.st_mtime_ns}.{st.st_size}")
+            except OSError:
+                out.append("0")
+        return "-".join(out)
 
     # ------------------------------------------------ history and saving
     def _history_brief(self, h: History) -> dict:
@@ -194,7 +270,6 @@ class Session:
             moved = h.undo(self.role, max(1, int(steps)))
         except HistoryError as e:
             raise ApiError(str(e)) from e
-        self._forget(design)
         out = {"undone": moved, **self._history_brief(h)}
         if not moved:
             out["note"] = "nothing to undo"
@@ -206,7 +281,6 @@ class Session:
             moved = h.redo(self.role, max(1, int(steps)))
         except HistoryError as e:
             raise ApiError(str(e)) from e
-        self._forget(design)
         out = {"redone": moved, **self._history_brief(h)}
         if not moved:
             out["note"] = "nothing to redo"
@@ -910,9 +984,10 @@ class Session:
                      type: str | None = None, net: str | None = None, limit: int = 200) -> dict:
         l = self.lay(design)
         out = []
-        counts: dict[str, int] = {}
-        for o in l.objects.values():
-            counts[o["type"]] = counts.get(o["type"], 0) + 1
+        counts = dict(l.objects.type_counts)
+        n = 0
+        # an area is looked up in the layout's area index, not by going through every object
+        for o in ((l.objects[i] for i in l.ids_in(bbox)) if bbox else l.objects.values()):
             if type and o["type"] != type:
                 continue
             if net and o.get("net") != net and o.get("text") != net:
@@ -920,15 +995,14 @@ class Session:
             if layer and o.get("layer") != layer:
                 if o["type"] != "via" or layer not in _via_layers(self.pdk, o):
                     continue
-            bb = l.object_bbox(o)
-            if bbox and (bb[2] < bbox[0] or bb[0] > bbox[2] or bb[3] < bbox[1] or bb[1] > bbox[3]):
-                continue
-            out.append({**o, "bbox_abs": bb})
+            n += 1
+            if len(out) <= limit:
+                out.append({**o, "bbox_abs": l.bbox_of(o["id"])})
         used = {"shapes_per_layer": l.shape_counts()}
         if bbox:
             used["shapes_per_layer_in_bbox"] = l.shape_counts(bbox)
-        return {"design_bbox": l.bbox(), "object_counts": counts, **used, "n_matching": len(out),
-                "objects": out[:limit], "truncated": len(out) > limit}
+        return {"design_bbox": l.bbox(), "object_counts": counts, **used, "n_matching": n,
+                "objects": out[:limit], "truncated": n > limit}
 
     def layer_use(self, design: str, bbox: list[float] | None = None) -> dict[str, list[int]]:
         """For the page's layer list: {layer: [shapes in `bbox`, shapes in the whole
@@ -1070,15 +1144,9 @@ class Session:
     # whether the design changed since. Writing it is not a design change.
     def _content(self, design: str) -> str:
         """Fingerprint of the schematic and layout contents (saving or undo history
-        do not change it; any edit does)."""
-        import hashlib
-        h = hashlib.sha1()
-        for n in ("schematic.json", "layout.json"):
-            try:
-                h.update((self.ws / design / n).read_bytes())
-            except OSError:
-                h.update(b"-")
-        return h.hexdigest()[:16]
+        do not change it; any edit does). The design history's hash of the working copy:
+        known without reading the files while they are as the history last recorded them."""
+        return History(self.ws / design).working_hash()
 
     def _record_check(self, design: str, kind: str, rec: dict):
         try:
@@ -1234,12 +1302,12 @@ class Session:
                       "summary": d["summary"],
                       "decks": d["decks"],
                       "n_constraint_violations": d["n_constraint_violations"]}
-        v = self.lvs_summary(design)
+        v = self.lvs_summary(design, n_errors=200)     # once: the verdict and its first problems
         if v is not None:
-            v.pop("errors", None)
+            errors = v.pop("errors", None) or []
             if not v["match"]:          # name the first problems; run_lvs has the full list
-                full, per_type, first = self.lvs_summary(design, n_errors=200) or {}, {}, []
-                for e in full.get("errors", []):        # up to two of each kind, so one kind cannot hide another
+                per_type, first = {}, []
+                for e in errors:                        # up to two of each kind, so one kind cannot hide another
                     per_type[e.get("type")] = per_type.get(e.get("type"), 0) + 1
                     if per_type[e.get("type")] <= 2 and len(first) < 8:
                         first.append({k: e[k] for k in ("type", "net", "port", "instance", "pin", "detail", "nets", "pieces")

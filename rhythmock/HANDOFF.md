@@ -16,6 +16,52 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.49.0 (2026-12-05): large layouts: an edit costs what it changes
+
+The owner wants layouts of millions, eventually billions, of rectangles (backlog
+B13). Measured with `rhythmock/tools/bench_large.py` (metal2 squares and 10 placed
+cells, FreePDK45, this computer):
+
+| | 200,000, v0.48.0 | 1,000,000, v0.49.0 |
+|---|---|---|
+| one edit | 1.36 s | under 5 ms |
+| undo | 1.06 s | under 5 ms |
+| query of a small area | 2.0 s | 10 s the first time in a process (builds the index), then under 5 ms, also after edits |
+| picture | 0.06 s | 0.06 to 0.13 s |
+| full check | 13.9 s | 43.6 s |
+| one edit, then the full check | 13.9 s | 12.8 s |
+| undo history after two edits and an undo | 54 MB | 91 MB (one whole copy; steps hold only changes) |
+
+* Storage (`designfiles.py`, `history.py`, `api.py`): a layout of 20,000 objects
+  or more appends each edit to `layout.journal`, folded into `layout.json` when
+  the journal reaches half its size; smaller ones are written whole, as before.
+  The layout's objects record what they replaced (`layout._Objects.changes`), so
+  a save writes only that and an undo step stores only that; a change found in
+  the files, a revert or a new layout is a whole step. Undo/redo apply the
+  changes. The state's hash is a sum of per-object hashes. Old histories
+  (format 1) are converted on first use. Another process takes only the new
+  journal lines.
+* Geometry (`layout.py`): one KLayout layout kept up to date per edit (`build()`;
+  its users must not change it), an area index (`ids_in`, `bbox_of`), object
+  counts per type; `layout_query` uses them. `_touch()` now means "changed in
+  place": everything remembered is made again; the layout's own edits use
+  `_changed()`.
+* Checks: a rule deck that declares how far its rules look (`reach_um`;
+  FreePDK45's: 5 um) is run on a large layout only on a window around what
+  changed (`deck.py`); the off-grid check looks only at changed objects;
+  `design_status` runs LVS once instead of twice when it does not match.
+* Tests: `tests/test_large_layouts.py` (8). `RHYTHMOCK_JOURNAL_MIN=0` puts every
+  design on the journal and `RHYTHMOCK_VERIFY_STORE=1` reads back every write,
+  recomputes every hash, rebuilds the geometry, checks every area lookup and
+  compares every windowed deck run with the whole deck: the full suite passes
+  that way too.
+* Verified: full suite 458 passed, 30 skipped; with both variables set, 458
+  passed, 30 skipped.
+* Not done (backlog B13): rhythmock's own DRC and LVS still look at the whole
+  layout (about 12 s of a check at a million rectangles); memory is about
+  1.5 KB per rectangle (2.7 GB peak at a million during a check); billions need
+  cells of the design itself placed as arrays.
+
 ## v0.48.0 (2026-12-04): published under the GPL; larger layouts faster
 
 The owner is publishing Rhythmock on GitHub under GPL-3.0-or-later, in a new

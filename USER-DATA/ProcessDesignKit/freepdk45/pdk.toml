@@ -64,3 +64,10 @@ timeout_s   = 120
 # THIRD_PARTY.md); it needs the `klayout` program and is skipped with a note
 # when that is missing. A [[drc.decks]] entry with the same file would change
 # its settings (input_var, report_var, variables, counts).
+#
+# Its rules look no farther than 4 um (widths, spacings, enclosures; its antenna
+# checks run only with the variable ANTENNA, which is not set), so on a large
+# layout it is run again only around what changed (deck.py, reach_um).
+[[drc.decks]]
+file = "design_rules/FreePDK45.lydrc"
+reach_um = 5.0

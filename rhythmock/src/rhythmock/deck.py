@@ -15,6 +15,16 @@ pdk.toml:
     report_var = "report_file"          # deck variable that receives the report file
     counts     = true                   # false: report only, do not make the design dirty
     timeout_s  = 600
+    reach_um   = 5.0                    # optional: no rule of the deck looks farther (see below)
+
+A deck with `reach_um` is run again on a large layout (DECK_WINDOW_MIN objects or
+more) only around what changed since its last run in this process: on the area of
+the changed objects (old and new outlines) extended by three times the reach,
+cut out of the layout. Its findings within one reach of the changes replace the
+earlier ones there; everything farther away cannot have changed, because no rule
+looks farther. Only for decks whose every rule is local: no density, antenna or
+connectivity checks (they look at a whole chip or net). A change that covers a
+quarter of the layout or more runs the whole deck.
 
 Needs the KLayout application on PATH, a current one: rhythmock is tested with
 0.30.13 (the version of the klayout Python package). Ubuntu 22.04's package
@@ -215,6 +225,97 @@ def _content(layout: Layout, only_instances: bool = False) -> str:
     return json.dumps({"name": layout.name, "only_instances": only_instances, "objects": objs}, sort_keys=True)
 
 
+DECK_WINDOW_MIN = 20000         # smaller layouts are always checked whole
+
+
+def _window_min() -> int:
+    return int(os.environ.get("RHYTHMOCK_DECK_WINDOW_MIN", DECK_WINDOW_MIN))
+
+
+def _touches(b, a) -> bool:
+    return not (b[2] < a[0] or b[0] > a[2] or b[3] < a[1] or b[1] > a[3])
+
+
+def _write_window(layout: Layout, win: list[float], path: Path):
+    """The layout inside `win` (um) as GDS, built like the whole layout's: the drawn
+    shapes cut at the window's edges, and every placed cell that reaches into it, whole
+    and still a cell (so the deck sees cells as it does in the whole layout; a whole
+    cell adds no cut edges). Inside the window nothing is missing."""
+    import klayout.db as kdb
+    src, top = layout.build()
+    out = kdb.Layout()
+    out.dbu = src.dbu
+    cell = out.create_cell(top.name)
+    box = kdb.Box(*[layout._d(v) for v in win])
+    for li in src.layer_indexes():
+        it = top.begin_shapes_rec_touching(li, box)
+        it.max_depth = 0                               # the drawn shapes only, not the cells'
+        r = kdb.Region(it) & kdb.Region(box)
+        it = top.begin_shapes_rec_touching(li, box)
+        it.max_depth = 0
+        texts = kdb.Texts(it)
+        if not r.is_empty() or not texts.is_empty():
+            o = out.layer(src.get_info(li))
+            cell.shapes(o).insert(r)
+            cell.shapes(o).insert(texts)
+    copied: dict[int, int] = {}
+    for inst in top.each_touching_inst(box):
+        ci = inst.cell_index
+        if ci not in copied:
+            c = out.create_cell(src.cell(ci).name)
+            c.copy_tree(src.cell(ci))
+            copied[ci] = c.cell_index()
+        arr = inst.cell_inst.dup()
+        arr.cell_index = copied[ci]
+        cell.insert(arr)
+    out.write(str(path))
+
+
+def _deck_found(layout: Layout, cfg: dict, name: str, td: str) -> tuple[list, bool]:
+    """The deck's findings on the whole layout: (findings, replayed). Run on a window
+    around the changes when the deck allows it (`reach_um`, see the top of this file)."""
+    pdk = layout.pdk
+    reach = cfg.get("reach_um")
+    states = layout.__dict__.setdefault("_deck_state", {})
+    st = states.get(name)
+    use = reach is not None and len(layout.objects) >= _window_min()
+    found = None
+    if use and st is not None and st["objs"] is layout.objects:
+        g = layout._area_index()
+        ids = list(st["dirty"])
+        boxes = [b for i in ids for b in (st["boxes"].get(i), g["box"].get(i)) if b is not None]
+        if not boxes:
+            found = list(st["found"])                    # nothing with an outline changed
+        else:
+            h = float(reach)
+            a = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+            win = [a[0] - 3 * h, a[1] - 3 * h, a[2] + 3 * h, a[3] + 3 * h]
+            whole = layout.bbox()
+            if whole and (win[2] - win[0]) * (win[3] - win[1]) < 0.25 * (whole[2] - whole[0]) * (whole[3] - whole[1]):
+                near = [a[0] - h, a[1] - h, a[2] + h, a[3] + h]
+                gds = Path(td) / "window.gds"
+                _write_window(layout, win, gds)
+                here, _ = _run_recorded(pdk, cfg, gds, "window " + hashlib.sha1(gds.read_bytes()).hexdigest())
+                layout.__dict__["_deck_windows"] = layout.__dict__.get("_deck_windows", 0) + 1
+                found = [f for f in st["found"] if not _touches(f[2], near)] + [f for f in here if _touches(f[2], near)]
+    replayed = False
+    if found is None:
+        full = Path(td) / "full.gds"
+        layout.build()[0].write(str(full))
+        found, replayed = _run_recorded(pdk, cfg, full, _content(layout))
+    elif os.environ.get("RHYTHMOCK_VERIFY_STORE") == "1":     # (tests) the same as the whole deck
+        full = Path(td) / "full.gds"
+        layout.build()[0].write(str(full))
+        whole_found = _run(pdk, cfg, full)
+        assert sorted(found) == sorted(whole_found), "deck run on a window differs from the whole deck"
+    if use:
+        if st is not None and st["objs"] is layout.objects:
+            layout.objects.unwatch(st["dirty"])
+        states[name] = {"objs": layout.objects, "found": list(found), "dirty": layout.objects.watch(),
+                        "boxes": dict(layout._area_index()["box"])}
+    return found, replayed
+
+
 def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
     """Run every configured deck.  Returns (design violations, violations that
     exist with the placed cells alone, status per deck)."""
@@ -228,9 +329,7 @@ def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
                 if cfg.get("engine", "klayout") != "klayout":
                     raise RuntimeError(f"unknown deck engine '{cfg.get('engine')}'")
                 with tempfile.TemporaryDirectory() as td:
-                    full = Path(td) / "full.gds"
-                    layout.build()[0].write(str(full))
-                    found, replayed = _run_recorded(pdk, cfg, full, _content(layout))
+                    found, replayed = _deck_found(layout, cfg, name, td)
                     # the same placement without any drawn shapes: what the cells alone give
                     insts = sorted((o["master"], o["x"], o["y"], o.get("orient", "R0")) for o in layout.instances())
                     h = hashlib.sha1(json.dumps([name, insts]).encode()).hexdigest()
@@ -248,6 +347,7 @@ def deck_markers(layout: Layout) -> tuple[list[dict], list[dict], list[dict]]:
                             cache.pop(next(iter(cache)))
                     layout._cache[key] = (found, cache[h], None, replayed)
             except RuntimeError as e:
+                layout.__dict__.get("_deck_state", {}).pop(name, None)     # next time: the whole deck
                 layout._cache[key] = ([], set(), str(e), False)
         found, base, err, replayed = layout._cache[key]
         n = 0
