@@ -147,3 +147,31 @@ def test_a_refused_batch_leaves_the_large_layout_as_it_was(pdk, tmp_path, journa
         S.layout_add_shapes("d", [R(0, 6), R(1, 6), {"type": "rect", "layer": "nosuch", "bbox": [0, 0, 1, 1]}])
     assert F.read_layout(tmp_path / "d") == before and len(S.lay("d").objects) == 31
     assert S.layout_add_shapes("d", [R(0, 6)])["added"][0]["id"] == "S32"
+
+
+def test_the_deck_is_run_again_only_around_the_changes(pdk, tmp_path, counter_sch, monkeypatch):
+    """FreePDK45's deck declares that its rules look no farther than 5 um (pdk.toml
+    reach_um), so on a large layout it is run on a window around each change. With
+    RHYTHMOCK_VERIFY_STORE every windowed result is compared with the whole deck."""
+    from rhythmock import deck
+    if not deck.klayout_app()["works"]:
+        pytest.skip("needs the KLayout application to run the deck")
+    monkeypatch.setenv("RHYTHMOCK_DECK_WINDOW_MIN", "0")
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "live")
+    monkeypatch.setenv("RHYTHMOCK_VERIFY_STORE", "1")
+    S = Session(pdk, tmp_path)
+    S._adopt_schematic("c", counter_sch, True)
+    S.auto_place("c"), S.add_power_straps("c"), S.auto_route("c")
+    S.layout_add_shapes("c", [R(20 + 5 * i, 20 + 5 * j) for i in range(36) for j in range(36)])
+    windows = []
+    real = deck._write_window
+    monkeypatch.setattr(deck, "_write_window", lambda *a: (windows.append(a[1]), real(*a))[1])
+    S.run_drc("c")                                         # the whole deck, once
+    for edit in (lambda: S.layout_add_shapes("c", [{"type": "rect", "layer": "metal2", "bbox": [100, 100, 101, 100.04]}]),
+                 lambda: S.layout_add_shapes("c", [R(150.25, 150)]),             # too close to a square
+                 lambda: S.layout_move("c", [S.lay("c").instances()[0]["id"]], 0.0, 0.0),
+                 lambda: S.layout_delete("c", [max(S.lay("c").objects, key=lambda i: int(i[1:]))])):
+        edit()
+        r = S.run_drc("c")                                 # compared with the whole deck inside
+    assert len(windows) >= 3 and all(w[2] - w[0] < 60 for w in windows)
+    assert any(v["rule"].startswith("FreePDK45:") for v in r["violations"])     # the narrow wire is still there

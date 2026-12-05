@@ -268,10 +268,10 @@ def match_instance_names(layout: Layout, sch: Schematic) -> dict:
         taken = set(mapping.values())
         for o in layout.instances():         # move unmatched names out of the way first
             if o["id"] not in mapping and o["name"] in taken:
-                o["name"] = "_unmatched_" + o["id"]
+                layout.objects[o["id"]] = {**o, "name": "_unmatched_" + o["id"]}     # a new dict: the layout tracks changes
         for lid, name in mapping.items():
-            layout.objects[lid]["name"] = name
-        layout._touch()
+            layout.objects[lid] = {**layout.objects[lid], "name": name}
+        layout._changed()
     return {"matched": len(mapping), "layout_instances": len(insts), "schematic_instances": len(S),
             "unmatched_layout": len(insts) - len(mapping)}
 

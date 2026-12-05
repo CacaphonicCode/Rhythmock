@@ -142,7 +142,7 @@ class Session:
                     cached.set_meta(op["meta"])
                     cached._meta_saved = json.loads(json.dumps(op["meta"]))
             cached.objects.take_changes()
-            cached._touch()
+            cached._changed()
             cached._journal_off = off
             lay = cached
         else:
@@ -984,9 +984,10 @@ class Session:
                      type: str | None = None, net: str | None = None, limit: int = 200) -> dict:
         l = self.lay(design)
         out = []
-        counts: dict[str, int] = {}
-        for o in l.objects.values():
-            counts[o["type"]] = counts.get(o["type"], 0) + 1
+        counts = dict(l.objects.type_counts)
+        n = 0
+        # an area is looked up in the layout's area index, not by going through every object
+        for o in ((l.objects[i] for i in l.ids_in(bbox)) if bbox else l.objects.values()):
             if type and o["type"] != type:
                 continue
             if net and o.get("net") != net and o.get("text") != net:
@@ -994,15 +995,14 @@ class Session:
             if layer and o.get("layer") != layer:
                 if o["type"] != "via" or layer not in _via_layers(self.pdk, o):
                     continue
-            bb = l.object_bbox(o)
-            if bbox and (bb[2] < bbox[0] or bb[0] > bbox[2] or bb[3] < bbox[1] or bb[1] > bbox[3]):
-                continue
-            out.append({**o, "bbox_abs": bb})
+            n += 1
+            if len(out) <= limit:
+                out.append({**o, "bbox_abs": l.bbox_of(o["id"])})
         used = {"shapes_per_layer": l.shape_counts()}
         if bbox:
             used["shapes_per_layer_in_bbox"] = l.shape_counts(bbox)
-        return {"design_bbox": l.bbox(), "object_counts": counts, **used, "n_matching": len(out),
-                "objects": out[:limit], "truncated": len(out) > limit}
+        return {"design_bbox": l.bbox(), "object_counts": counts, **used, "n_matching": n,
+                "objects": out[:limit], "truncated": n > limit}
 
     def layer_use(self, design: str, bbox: list[float] | None = None) -> dict[str, list[int]]:
         """For the page's layer list: {layer: [shapes in `bbox`, shapes in the whole

@@ -22,9 +22,9 @@ edits). The edit and undo costs are writing and hashing the whole layout.
    per-object hashes, updated per change. Small layouts are written as before.
    Old histories are converted on first use. Verified by running the whole
    suite with the journal forced on and every write read back and compared.
-2. [ ] Geometry kept up to date per edit instead of rebuilt (queries, pictures,
+2. [x] Geometry kept up to date per edit instead of rebuilt (queries, pictures,
    checks); queries of an area use a spatial search.
-3. [ ] Checks (DRC, LVS) on large layouts: profile, then the largest costs.
+3. [x] Checks (DRC, LVS) on large layouts: profile, then the largest costs.
 4. [ ] Measure again at 200,000 and 1,000,000; record in `HANDOFF.md` and B13.
 
 **If you pick this up half-way:** `git log` shows which steps are committed.
@@ -35,6 +35,10 @@ Run `git status` and `pixi run test` first. Benchmarks:
 
 (newest first)
 
+* Steps 2 and 3, geometry and the rule deck: a small-area query 2.0 s -> 0 s after the
+  first (which builds the index, 2.3 s); a full check after one edit 14.9 s -> 6.6 s
+  (the deck runs on a window around the change; rhythmock's own DRC and LVS are still
+  whole: about 5 s at 200,000 rectangles).
 * Step 1, storage: edit 1.36 s -> under 5 ms, undo 1.06 s -> under 5 ms at 200,000 rectangles; full suite also passes with the journal forced on for every design.
 
 ## Template

@@ -64,6 +64,10 @@ Things to set for a new kit:
   `src/rhythmock/lvs_devices.py` for the keys and the region-expression syntax).
 * `[[drc.decks]]`: KLayout rule decks to run besides the tech-file rules
   (`file`, `name`, the deck's input and report variable names, `counts`).
+  `reach_um`: how far the deck's farthest-looking rule looks. With it, a large
+  layout (20,000 objects or more) has the deck run again only on a window
+  around what changed (`src/rhythmock/deck.py`). Give it only to a deck whose
+  every rule is local: no density, antenna or connectivity checks.
 * `[custom_vias.<name>]`: shapes for a `customViaDef` (`shapes = [["layer",
   [x1, y1, x2, y2]], ...]`, or `lef_via = "<LEF via name>"`, or `cell = "<GDS
   cell name>"`). Without one of these, or a GDS/LEF via of the same name, a

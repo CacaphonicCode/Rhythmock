@@ -24,10 +24,12 @@ locked   geometry on the listed layers inside the region must not change
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import klayout.db as kdb
 
+from .designfiles import verifying
 from .pdk import Pdk
 
 ORIENTS = {
@@ -61,18 +63,41 @@ class _Objects(dict):
       was then, None for an id that did not exist), so that a large layout's file
       gets only those (designfiles.py) and an undo step stores only them (history.py).
 
-    Both follow every change made through the dictionary, whoever makes it. An object
-    is never changed in place: a change puts a new dict under its id."""
+    * how many objects of each type there are (`type_counts`);
+    * for whoever asked (`watch()`): a set that collects the ids changed since that
+      watcher last emptied it, so that the geometry kept up to date per edit (the
+      layout's live build and area index) changes only those.
+
+    All of it follows every change made through the dictionary, whoever makes it. An
+    object is never changed in place: a change puts a new dict under its id."""
 
     def __init__(self, *args, **kw):
         super().__init__()
         self.inst_ids: dict[str, None] = {}
         self.changes: dict[str, dict | None] = {}
+        self.type_counts: dict[str, int] = {}
+        self._watchers: list[set] = []
         self.update(*args, **kw)
+
+    def watch(self) -> set:
+        s: set = set()
+        self._watchers.append(s)
+        return s
+
+    def unwatch(self, s: set):
+        self._watchers = [w for w in self._watchers if w is not s]
 
     def _note(self, k):
         if k not in self.changes:
             self.changes[k] = super().get(k)
+        for w in self._watchers:
+            w.add(k)
+        old = super().get(k)
+        if old is not None:
+            t = old.get("type")
+            self.type_counts[t] -= 1
+            if not self.type_counts[t]:
+                del self.type_counts[t]
 
     def take_changes(self) -> dict:
         ch, self.changes = self.changes, {}
@@ -81,6 +106,7 @@ class _Objects(dict):
     def __setitem__(self, k, v):
         self._note(k)
         super().__setitem__(k, v)
+        self.type_counts[v.get("type")] = self.type_counts.get(v.get("type"), 0) + 1
         if v.get("type") == "inst":
             self.inst_ids[k] = None
         else:
@@ -134,6 +160,8 @@ class Layout:
         self._disk_stamp = None
         self._meta_saved: dict | None = None
         self._journal_off = 0
+        self._live: dict | None = None      # the geometry, kept up to date per edit (build)
+        self._grid: dict | None = None      # outlines and an area index of the objects (ids_in)
 
     @property
     def objects(self) -> _Objects:
@@ -150,9 +178,20 @@ class Layout:
     def _u(self, v: int) -> float:
         return round(v * self.pdk.dbu, 6)
 
-    def _touch(self):
+    def _changed(self):
+        """Every edit through the layout's own methods: cached results are recomputed;
+        the geometry kept up to date per edit takes only the changed objects."""
         self._rev += 1
         self._cache.clear()
+
+    def _touch(self):
+        """Something changed that the layout was not told about (an object changed in
+        place, e.g. by a test or an edited file): everything derived is made again."""
+        self._changed()
+        for d in (self._live, self._grid):
+            if d is not None and d.get("dirty") is not None:
+                self.objects.unwatch(d["dirty"])
+        self._live = self._grid = None
 
     # Undo/redo is the design's history on disk (history.py, Session._save). These two only let
     # one call roll back its own half-done work, e.g. a batch of shapes where one is invalid.
@@ -169,7 +208,7 @@ class Layout:
             if self.objects.get(i) != o:
                 self.objects[i] = o
         self._next = s["n"]
-        self._touch()
+        self._changed()
 
     def trans(self, inst: dict) -> kdb.Trans:
         rot, mir = ORIENTS[inst.get("orient", "R0")]
@@ -245,6 +284,9 @@ class Layout:
     def object_bbox(self, o: dict) -> list[float] | None:
         if o["type"] == "label":
             return [o["x"], o["y"], o["x"], o["y"]]
+        if o["type"] == "rect":                         # the same numbers as through its polygon
+            x1, y1, x2, y2 = (self._d(v) for v in o["bbox"])
+            return [self._u(min(x1, x2)), self._u(min(y1, y2)), self._u(max(x1, x2)), self._u(max(y1, y2))]
         if o["type"] == "inst":
             m = self.pdk.lef.macros.get(o["master"])
             if m:
@@ -381,7 +423,7 @@ class Layout:
             self._guard_devices([], [o])
         self._next += 1
         self.objects[o["id"]] = o
-        self._touch()
+        self._changed()
         res = {"id": o["id"], "bbox": self.object_bbox(o)}
         if warnings:
             res["constraint_warnings"] = warnings
@@ -401,7 +443,7 @@ class Layout:
             for r in out:
                 del self.objects[r["id"]]
             self._next = first
-            self._touch()
+            self._changed()
             raise
 
     def delete(self, ids: list[str]) -> int:
@@ -414,7 +456,7 @@ class Layout:
                 raise LayoutError(f"edit rejected: object {o['id']} lies in a locked region")
         for o in objs:
             del self.objects[o["id"]]
-        self._touch()
+        self._changed()
         return len(objs)
 
     def modify(self, oid: str, **changes) -> dict:
@@ -438,7 +480,7 @@ class Layout:
         warnings = self._guard([new])
         self._guard_devices([old], [new])
         self.objects[oid] = new
-        self._touch()
+        self._changed()
         res = {"id": oid, "bbox": self.object_bbox(new)}
         if warnings:
             res["constraint_warnings"] = warnings
@@ -463,7 +505,7 @@ class Layout:
         self._guard_devices(olds, news)
         for n in news:
             self.objects[n["id"]] = n
-        self._touch()
+        self._changed()
         res = {"moved": [n["id"] for n in news], "dx": dx, "dy": dy,
                "bbox": {n["id"]: self.object_bbox(n) for n in news}}
         if warnings:
@@ -511,7 +553,7 @@ class Layout:
         except Exception:
             self.restore(cp)
             raise
-        self._touch()
+        self._changed()
         return out
 
     def instance(self, name: str) -> dict | None:
@@ -594,36 +636,200 @@ class Layout:
 
     # ------------------------------------------------------- klayout build
     def build(self, only_instances: bool = False) -> tuple[kdb.Layout, kdb.Cell]:
-        key = ("build", only_instances)
-        if key in self._cache:
+        """The geometry in KLayout. The whole layout's is kept and brought up to date per
+        edit (only the shapes of the objects that changed are replaced), so whoever asks
+        for it must not change it: copy it (`dup()`) to add to it."""
+        if only_instances:
+            key = ("build", True)
+            if key not in self._cache:
+                lay = kdb.Layout()
+                lay.dbu = self.pdk.dbu
+                top = lay.create_cell(self.name)
+                masters: dict[str, int] = {}
+                for i in self.objects.inst_ids:
+                    self._insert(lay, top, masters, self.objects[i])
+                self._cache[key] = (lay, top)
             return self._cache[key]
+        return self._live_build()
+
+    def _insert(self, lay: kdb.Layout, top: kdb.Cell, masters: dict, o: dict):
+        """Put one object's shapes (or its cell instance) into `top`; returns what to
+        erase to take them out again: a Shape, an Instance, or a list of Shapes."""
         pdk = self.pdk
-        lay = kdb.Layout()
-        lay.dbu = pdk.dbu
-        top = lay.create_cell(self.name)
-        lib = pdk.lib_layout
-        masters: dict[str, int] = {}
-        for o in self.objects.values():
-            t = o["type"]
-            if t == "inst":
-                if o["master"] not in masters:
-                    src = lib.cell(o["master"])
-                    if src is None:
-                        raise LayoutError(f"cell '{o['master']}' has no layout in the PDK GDS")
-                    c = lay.create_cell(o["master"])
-                    c.copy_tree(src)
-                    masters[o["master"]] = c.cell_index()
-                top.insert(kdb.CellInstArray(masters[o["master"]], self.trans(o)))
-            elif only_instances:
-                continue
-            elif t == "label":
-                g = pdk.gds_of(o["layer"], "label" if (o["layer"], "label") in pdk.layermap else "drawing")
-                top.shapes(lay.layer(*g)).insert(kdb.Text(o["text"], self._d(o["x"]), self._d(o["y"])))
+        t = o["type"]
+        if t == "inst":
+            m = masters.get(o["master"])
+            if m is None:
+                src = pdk.lib_layout.cell(o["master"])
+                if src is None:
+                    raise LayoutError(f"cell '{o['master']}' has no layout in the PDK GDS")
+                c = lay.create_cell(o["master"])
+                c.copy_tree(src)
+                m = masters[o["master"]] = c.cell_index()
+            return top.insert(kdb.CellInstArray(m, self.trans(o)))
+        if t == "label":
+            g = pdk.gds_of(o["layer"], "label" if (o["layer"], "label") in pdk.layermap else "drawing")
+            return top.shapes(lay.layer(*g)).insert(kdb.Text(o["text"], self._d(o["x"]), self._d(o["y"])))
+        shapes = masters.setdefault("", {})              # the shape container of each layer-purpose pair
+        if t == "rect":                                   # a box: the same geometry as its polygon, less work
+            key = (o["layer"], o.get("purpose", "drawing"))
+            s = shapes.get(key)
+            if s is None:
+                s = shapes[key] = top.shapes(lay.layer(*pdk.gds_of(*key)))
+            d = self._d
+            x1, y1, x2, y2 = o["bbox"]
+            return s.insert(kdb.Box(d(x1), d(y1), d(x2), d(y2)))
+        made = []
+        for l, pur, poly in self.object_polygons(o):
+            s = shapes.get((l, pur))
+            if s is None:
+                s = shapes[(l, pur)] = top.shapes(lay.layer(*pdk.gds_of(l, pur)))
+            made.append(s.insert(poly))
+        return made[0] if len(made) == 1 else made
+
+    @staticmethod
+    def _erase(top: kdb.Cell, made):
+        for x in (made if isinstance(made, list) else [made]):
+            if isinstance(x, kdb.Instance):
+                top.erase(x)
             else:
-                for l, pur, poly in self.object_polygons(o):
-                    top.shapes(lay.layer(*pdk.gds_of(l, pur))).insert(poly)
-        self._cache[key] = (lay, top)
-        return lay, top
+                x.shapes().erase(x)
+
+    def _live_build(self) -> tuple[kdb.Layout, kdb.Cell]:
+        live = self._live
+        if live is None or live["objs"] is not self.objects:
+            self._live = None
+            lay = kdb.Layout(True)
+            lay.dbu = self.pdk.dbu
+            top = lay.create_cell(self.name)
+            live = {"objs": self.objects, "lay": lay, "top": top, "masters": {}, "made": {}}
+            for o in self.objects.values():
+                live["made"][o["id"]] = self._insert(lay, top, live["masters"], o)
+            live["dirty"] = self.objects.watch()
+            self._live = live
+        elif live["dirty"]:
+            top = live["top"]
+            ids = list(live["dirty"])
+            live["dirty"].clear()
+            try:
+                for i in ids:
+                    made = live["made"].pop(i, None)
+                    if made is not None:
+                        self._erase(top, made)
+                    o = self.objects.get(i)
+                    if o is not None:
+                        live["made"][i] = self._insert(live["lay"], top, live["masters"], o)
+            except Exception:
+                self.objects.unwatch(live["dirty"])
+                self._live = None
+                raise
+        if live["top"].name != self.name:
+            live["lay"].rename_cell(live["top"].cell_index(), self.name)
+        if verifying():
+            self._verify_live(live)
+        return live["lay"], live["top"]
+
+    def _verify_live(self, live: dict):
+        """(RHYTHMOCK_VERIFY_STORE) The geometry kept up to date equals one made afresh."""
+        lay = kdb.Layout()
+        lay.dbu = self.pdk.dbu
+        top = lay.create_cell(self.name)
+        masters: dict = {}
+        for o in self.objects.values():
+            self._insert(lay, top, masters, o)
+        got, want = live["top"], top
+        assert got.child_instances() == want.child_instances(), "live build: instances differ"
+        infos = {(i.layer, i.datatype) for L in (lay, live["lay"]) for i in (L.get_info(x) for x in L.layer_indexes())}
+        for ld in infos:
+            a = kdb.Region(got.begin_shapes_rec(live["lay"].layer(*ld)))
+            b = kdb.Region(want.begin_shapes_rec(lay.layer(*ld)))
+            assert (a ^ b).is_empty(), f"live build: layer {ld} differs"
+            ta = sorted((x.text.string, x.text.x, x.text.y) for x in got.shapes(live["lay"].layer(*ld)).each() if x.is_text())
+            tb = sorted((x.text.string, x.text.x, x.text.y) for x in want.shapes(lay.layer(*ld)).each() if x.is_text())
+            assert ta == tb, f"live build: labels on {ld} differ"
+
+    # ------------------------------------------------ outlines and the area index
+    GRID_UM = 2.0           # side of a cell of the area index
+    GRID_BIG = 64           # an object over more cells than this is kept in a list of its own
+
+    def _area_index(self) -> dict:
+        g = self._grid
+        if g is None or g["objs"] is not self.objects:
+            g = {"objs": self.objects, "box": {}, "cells": {}, "big": set()}
+            for i in self.objects:
+                self._grid_add(g, i)
+            g["dirty"] = self.objects.watch()
+            self._grid = g
+        elif g["dirty"]:
+            ids = list(g["dirty"])
+            g["dirty"].clear()
+            for i in ids:
+                self._grid_remove(g, i)
+                if i in self.objects:
+                    self._grid_add(g, i)
+        return g
+
+    def _cells_of(self, bb) -> tuple[int, int, int, int]:
+        s = self.GRID_UM
+        return math.floor(bb[0] / s), math.floor(bb[1] / s), math.floor(bb[2] / s), math.floor(bb[3] / s)
+
+    def _grid_add(self, g: dict, i: str):
+        bb = self.object_bbox(self.objects[i])
+        g["box"][i] = bb
+        x1, y1, x2, y2 = self._cells_of(bb)
+        if (x2 - x1 + 1) * (y2 - y1 + 1) > self.GRID_BIG:
+            g["big"].add(i)
+            return
+        cells = g["cells"]
+        for cx in range(x1, x2 + 1):
+            for cy in range(y1, y2 + 1):
+                cells.setdefault((cx, cy), set()).add(i)
+
+    def _grid_remove(self, g: dict, i: str):
+        bb = g["box"].pop(i, None)
+        if bb is None:
+            return
+        if i in g["big"]:
+            g["big"].discard(i)
+            return
+        x1, y1, x2, y2 = self._cells_of(bb)
+        cells = g["cells"]
+        for cx in range(x1, x2 + 1):
+            for cy in range(y1, y2 + 1):
+                s = cells.get((cx, cy))
+                if s is not None:
+                    s.discard(i)
+                    if not s:
+                        del cells[(cx, cy)]
+
+    def bbox_of(self, oid: str) -> list[float]:
+        """An object's bounding box (as object_bbox), remembered until the object changes."""
+        return self._area_index()["box"][oid]
+
+    def ids_in(self, bbox: list[float]) -> list[str]:
+        """Ids of the objects whose bounding box reaches into `bbox` (touching counts), in
+        the order they were made."""
+        g = self._area_index()
+        x1, y1, x2, y2 = self._cells_of(bbox)
+        if (x2 - x1 + 1) * (y2 - y1 + 1) > max(64, len(g["cells"])):
+            cand = g["box"].keys()
+        else:
+            cand = set(g["big"])
+            cells = g["cells"]
+            for cx in range(x1, x2 + 1):
+                for cy in range(y1, y2 + 1):
+                    s = cells.get((cx, cy))
+                    if s:
+                        cand |= s
+        box = g["box"]
+        hit = [i for i in cand if not (box[i][2] < bbox[0] or box[i][0] > bbox[2] or box[i][3] < bbox[1]
+                                       or box[i][1] > bbox[3])]
+        if verifying():                                  # (RHYTHMOCK_VERIFY_STORE) the same as looking at all
+            want = {i for i, o in self.objects.items() if not (lambda b: b[2] < bbox[0] or b[0] > bbox[2]
+                    or b[3] < bbox[1] or b[1] > bbox[3])(self.object_bbox(o))}
+            assert set(hit) == want, f"area index: {sorted(set(hit) ^ want)[:5]}"
+            assert all(box[i] == self.object_bbox(self.objects[i]) for i in self.objects), "area index: stale outline"
+        return sorted(hit, key=_made_order)
 
     def regions_lpp(self, only_instances: bool = False, top_only: bool = False) -> dict[tuple[str, str], kdb.Region]:
         """Merged geometry per (layer, purpose) for every mapped layer-purpose pair (flattened)."""
@@ -758,7 +964,7 @@ class Layout:
         self._next = meta.get("next", self._next)
         self.constraints = json.loads(json.dumps(meta.get("constraints", [])))   # its own copy: changed in place
         self.constraints_frozen = meta.get("constraints_frozen", False)
-        self._touch()
+        self._changed()
 
     def to_json(self) -> dict:
         return {**self.meta(), "objects": list(self.objects.values())}
@@ -791,6 +997,12 @@ class Layout:
         lay, _ = self.build()
         lay.write(str(path))
         return str(path)
+
+
+def _made_order(oid: str):
+    """Objects are numbered as they are made (S12, I13, ...): sort by that number."""
+    n = oid.lstrip("SILVX")
+    return (int(n), oid) if n.isdigit() else (1 << 62, oid)
 
 
 def _region_to_pts(r: kdb.Region) -> list[list[list[int]]]:
