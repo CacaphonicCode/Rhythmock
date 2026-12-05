@@ -16,6 +16,19 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.49.2 (2026-12-05): Codex starts outside a git repository
+
+A collaborator's `rhythmock agent verify -a "Codex"` (codex-cli 0.174.0) ended at
+once with exit code 1: "Not inside a trusted directory and --skip-git-repo-check
+was not specified". A run starts the agent in an empty folder of its own, and
+when the workspace has the project's instruction files above it (a workspace
+inside the repository), that folder is a temporary one outside any repository.
+The default Codex entry now passes `--skip-git-repo-check`
+(`USER-DATA/agents/assistants.default.toml`, test in `test_assistants.py`).
+An owner's own list (`USER-DATA/agents/assistants.toml`) keeps its entry:
+add the flag there, or go back to the default list. Codex is still unverified
+(not installed here); the next `agent verify` shows what comes after this.
+
 ## v0.49.1 (2026-12-05): each layer merged once in a check
 
 At a million rectangles, the full check after one edit: 12.8 s -> 7.9 s.

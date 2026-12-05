@@ -122,7 +122,9 @@ others were not installed there.
 
 ## Program notes (from their documentation; unconfirmed)
 
-* **Codex**: `codex exec --json "{prompt}"`; events `thread.started`,
+* **Codex**: `codex exec --skip-git-repo-check --json "{prompt}"` (without the
+  flag it refuses to start outside a git repository, and a run's own folder is
+  often a temporary one: seen with codex-cli 0.174.0); events `thread.started`,
   `item.completed` (`agent_message`, `reasoning`, `mcp_tool_call`,
   `command_execution`), `turn.completed` with `usage`. Connect once:
   `codex mcp add rhythmock --url <address>`. Unknown: whether exec mode asks
