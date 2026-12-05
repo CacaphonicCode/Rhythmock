@@ -492,6 +492,43 @@ layout:
    as arrays (`layout_place_array`); DRC and LVS in KLayout's deep mode, which
    checks a cell once. This is what makes a billion rectangles possible.
 
+**How to carry it out (planned 2026-12-05, waiting for the owner's go).**
+Estimated from the first part (v0.49.0 took about two hours): steps 1 and 3
+two to four hours each, step 4 six to ten, step 2 three to six. Steps 1 and 3
+run side by side, the rest in order:
+
+* *Round 1, two background agents, each in its own git worktree and branch:*
+  * `perf/drc-windows` (step 1) owns `drc.py`, `antenna.py` and their tests.
+    The window reach comes from the tech file (largest spacing, width and
+    enclosure value); area, enclosed-area, same-net spacing and antenna rules
+    are run on the merged polygons and nets that touch the change; density
+    keeps per-tile results and recomputes the tiles the change touches.
+  * `perf/compact-objects` (step 3) owns the storage inside `layout.py` (and
+    `designfiles.py` only if needed). The dict interface the rest of the code
+    uses (`objects[id]`, iteration, `changes`, watchers) stays as it is, so
+    `drc.py` is untouched by it. The goal: under 300 bytes per rectangle.
+  * Neither edits the other's files; a change the other needs goes into its
+    report instead. Each runs the short suite while working, and before handing
+    back the full suite twice: as usual and with `RHYTHMOCK_JOURNAL_MIN=0
+    RHYTHMOCK_VERIFY_STORE=1`, plus `tools/bench_large.py 1000000` with the
+    numbers in its report.
+* *Merging (the lead, not an agent):* step 3 first (it changes what everything
+  reads), then step 1 on top, the full suite in both modes after each, one PR
+  each.
+* *Round 2:* step 4, one agent, after the owner has answered the questions
+  below; while round 1 runs, the lead writes those questions down with a
+  proposed answer each.
+* *Round 3:* step 2, on top of step 4 (KLayout's hierarchical extraction does
+  each cell once, so most of the work is already done by then).
+* While agents run unattended, a wake-up every 30 minutes checks on them,
+  resumes a stopped one and merges finished work (the owner's global rules).
+
+Questions for step 4, for the owner: can an agent edit a cell's contents
+through one of its placements (changing every placement), or only the cell by
+name? Are cells per design or shared by the designs of a workspace? Can single
+elements of an array be removed or changed? On the page, is a placement drawn
+in full or as an outline until it is opened?
+
 **Done when** an edit at 1,000,000 rectangles takes under 0.1 s (done, v0.49.0),
 the check after an edit under a few seconds, and a layout of a billion
 rectangles (as arrays of placed cells) opens, renders and checks.
