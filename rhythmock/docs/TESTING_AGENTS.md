@@ -143,8 +143,10 @@ others were not installed there.
   flag or variable for its MCP settings, and a run's own `.agents/mcp_config.json`
   loses to a server of the same name in its global settings ("the server that
   is already running keeps it"; seen 2026-12-05 with 1.5.25, whose calls went to
-  the page while the page verified it). So verify it from a terminal with the
-  page stopped; the page refuses to. Its output: one `init`, then `step_update` events (`step_index`, `state`
+  the page while the page verified it). Its tests started from the page (Verify,
+  test battery) borrow the page's address: the page passes every call on to the
+  run's own server (`agent_pause.py`); from a terminal, stop the page first. Its
+  output: one `init`, then `step_update` events (`step_index`, `state`
   ACTIVE / DONE, `step_type` user_input / agent_response / tool / checkpoint,
   `text_delta` pieces, `tool_info` with `name`, `parameters`, `output` or
   `error`, per-step `usage`), then one `result` (`status`, `response`, `usage`

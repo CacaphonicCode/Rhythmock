@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from . import agent_pause
 from .api import ORIENTS, ApiError, Session
 from .approvals import Approvals
 from .tools import build_tools, check_arguments
@@ -135,8 +136,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
         if name not in found:
             raise _assist.AssistantError(f"no agent program called {name!r} in {apath()}")
         here = agent_pause.serving_port == _assist.FIXED_PORT          # this page holds the fixed address
-        if here and _assist.not_verifiable_from_the_page(found[name]):
-            raise _assist.AssistantError(_assist.not_verifiable_from_the_page(found[name]))
+        once = _assist.connected_once(found[name])   # lend the address (relay) instead of turning calls away
         if not here and _assist.fixed_address(found[name]) and _R._listening(_assist.FIXED_PORT):
             raise _assist.AssistantError(
                 f"another program holds the fixed address (port {_assist.FIXED_PORT}), not this page, so its agent "
@@ -145,28 +145,31 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
         folder.mkdir(parents=True, exist_ok=True)
         log = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{_re.sub(r'[^A-Za-z0-9]+', '-', name).strip('-')}.log"
         cmd = [_sys.executable, "-m", "rhythmock", "agent", "verify", "-a", name, "--assistants", str(apath()),
-               "--record", "--ui-port", "0", *(["-m", model] if model else []), *(["--page-paused"] if here else [])]
-        if here:
+               "--record", "--ui-port", "0", *(["-m", model] if model else []),
+               *(["--page-paused"] if here and not once else [])]
+        if here and not once:
             agent_pause.start(f'rhythmock is verifying the agent program "{name}" from its page (a few minutes); '
                               "agent calls at this address are turned away until it ends, so that the test cannot "
                               "change the open workspace. Try again in a few minutes.")
         try:
             with open(log, "w") as fh:
                 proc = _sp.Popen(cmd, cwd=str(PROJECT), stdout=fh, stderr=_sp.STDOUT, stdin=_sp.DEVNULL,
-                                 start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                                 start_new_session=True,
+                                 env={**os.environ, "PYTHONUNBUFFERED": "1", **agent_pause.relay_env()})
         except OSError:
-            if here:
+            if here and not once:
                 agent_pause.stop()
             raise
         verify_job.clear()
-        verify_job.update(name=name, model=model, proc=proc, log=str(log), paused=here, started=time.time())
+        verify_job.update(name=name, model=model, proc=proc, log=str(log), paused=here and not once,
+                          started=time.time())
 
         def finish():
             proc.wait()
-            if here:
+            if here and not once:
                 verify_job["refused"] = agent_pause.stop()
         threading.Thread(target=finish, daemon=True).start()
-        return {"name": name, "log": str(log), "follow": f'tail -f "{log}"', "paused": here}
+        return {"name": name, "log": str(log), "follow": f'tail -f "{log}"', "paused": here and not once}
     # agents start in the workspace's runs/web/, or in a temporary folder when the
     # project's instruction files (CLAUDE.md, AGENTS.md, ...) are above the workspace
     runner = _assist.Runner(_ws.agent_folder(Path(S.ws) / "runs" / "web", Path(S.ws)), S.ws, record_runs=True)
@@ -394,6 +397,9 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     except OSError:
                         verify_job["proc"].send_signal(_signal.SIGINT)
                     return self._json({"result": {"stopped": True}})
+                if u.path == "/api/assistant/ask" and agent_pause.relaying():
+                    return self._json({"error": f"this page's agent address is lent to {agent_pause.relaying()}: "
+                                                "agent tasks from the page wait until it ends"}, 400)
                 if u.path == "/api/assistant/ask" and verifying():
                     return self._json({"error": f'"{verify_job["name"]}" is being verified; agent calls at this '
                                                 "page are turned away until it ends: wait for it or stop it"}, 400)

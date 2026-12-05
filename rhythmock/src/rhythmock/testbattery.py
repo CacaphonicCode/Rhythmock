@@ -189,12 +189,19 @@ def check_programs(combos: list[dict], assistants_path: str | None = None) -> li
             continue
         if not a["found"]:
             problems.append(f'"{a["name"]}" is not installed here' + (f" ({a['install']})" if a.get("install") else ""))
-        elif A.fixed_address(a) and autorun._listening(8765):
+        elif A.fixed_address(a) and autorun._listening(8765) and not _page_lends_its_address():
             problems.append(f'"{a["name"]}" is connected to rhythmock once, at http://127.0.0.1:8765/mcp, and that '
                             "address is in use (normally by the page, pixi run ui): its runs would work on the "
-                            "page's open workspace. Run its test battery from the command line with the page "
-                            "stopped. (Claude Code is given the address on each run and can run from the page.)")
+                            "page's open workspace. Start its test battery from the page (which then passes its "
+                            "calls on to each run), or from the command line with the page stopped.")
     return problems
+
+
+def _page_lends_its_address() -> bool:
+    """The page holds the fixed address and lends it to the runs of the batteries it starts
+    (agent_pause.py): true in the page itself and in a battery the page started."""
+    from . import agent_pause
+    return agent_pause.serving_port == 8765 or agent_pause.relay_offered(8765)
 
 
 def computer() -> dict:
@@ -682,6 +689,11 @@ def resume(name: str, assistants_path: str | None = None) -> dict:
     return _launch(folder, ["--resume", str(folder)], assistants_path, len(combos))
 
 
+def _relay_env() -> dict:
+    from . import agent_pause
+    return agent_pause.relay_env()
+
+
 def _launch(folder: Path, args: list[str], assistants_path: str | None, n: int) -> dict:
     folder.mkdir(parents=True, exist_ok=True)
     if assistants_path:                               # the page's agent list, also when carrying on
@@ -692,7 +704,7 @@ def _launch(folder: Path, args: list[str], assistants_path: str | None, n: int) 
         fh.flush()
         p = subprocess.Popen([sys.executable, str(SCRIPT), *args], cwd=str(SCRIPT.parents[2]), stdout=fh,
                              stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
-                             env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                             env={**os.environ, "PYTHONUNBUFFERED": "1", **_relay_env()})
     _STARTED[p.pid] = p
     (folder / "process.json").write_text(json.dumps({"pid": p.pid, "started": time.time()}))
     return {"name": folder.name, "folder": str(folder), "runs": n, "log": str(log),
