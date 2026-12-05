@@ -208,6 +208,92 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
     return mcp
 
 
+def _relaying_app(app):
+    """The MCP app, passing every HTTP request on to another port while the page lends its
+    address to a test of a program connected once (agent_pause.relay_target)."""
+    async def wrapped(scope, receive, send):
+        if scope["type"] == "http":
+            from . import agent_pause
+            to = agent_pause.relay_target()
+            if to:
+                return await _relay(scope, receive, send, to)
+        await app(scope, receive, send)
+    return wrapped
+
+
+_HOP = {"host", "content-length", "connection", "transfer-encoding", "keep-alive"}
+
+
+async def _relay(scope, receive, send, to: int):
+    """One HTTP request passed on to http://127.0.0.1:TO, its answer streamed back as it
+    comes (MCP answers may be event streams)."""
+    import anyio
+    import urllib.error
+    import urllib.request
+    body = b""
+    while True:
+        m = await receive()
+        if m["type"] == "http.disconnect":
+            return
+        body += m.get("body", b"")
+        if not m.get("more_body"):
+            break
+    path = (scope.get("raw_path") or scope["path"].encode()).decode("latin-1")
+    qs = (scope.get("query_string") or b"").decode("latin-1")
+    headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]
+               if k.decode("latin-1").lower() not in _HOP}
+    headers["Host"] = f"127.0.0.1:{to}"
+    req = urllib.request.Request(f"http://127.0.0.1:{to}{path}" + (f"?{qs}" if qs else ""),
+                                 data=body or None, method=scope["method"], headers=headers)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never through a proxy
+
+    def ask():
+        try:
+            return opener.open(req, timeout=3600)
+        except urllib.error.HTTPError as e:            # an error answer is still an answer
+            return e
+    try:
+        resp = await anyio.to_thread.run_sync(ask)
+    except OSError as e:
+        await send({"type": "http.response.start", "status": 502, "headers": [(b"content-type", b"text/plain")]})
+        await send({"type": "http.response.body",
+                    "body": f"rhythmock: this address is lent to a test run at port {to}, which did not answer: {e}".encode()})
+        return
+    status = getattr(resp, "status", None) or resp.code
+    out = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in resp.headers.items()
+           if k.lower() not in _HOP]
+    await send({"type": "http.response.start", "status": status, "headers": out})
+    read = getattr(resp, "read1", None) or resp.read
+    try:
+        while True:
+            chunk = await anyio.to_thread.run_sync(read, 65536)
+            if not chunk:
+                break
+            await send({"type": "http.response.body", "body": chunk, "more_body": True})
+    except OSError:
+        pass
+    finally:
+        resp.close()
+    await send({"type": "http.response.body", "body": b""})
+
+
+def _serve_http(server, host: str, port: int):
+    """Serve the MCP app over streamable HTTP ourselves (what the SDK's run() does), with
+    the relay in front."""
+    import anyio
+    anyio.run(_http_server(server, host, port).serve)
+
+
+def _http_server(server, host: str, port: int):
+    import uvicorn
+    try:
+        app = server.streamable_http_app(host=host)     # mcp 2.x: the host for its DNS-rebinding check
+    except TypeError:
+        app = server.streamable_http_app()              # mcp 1.x: host and port are in its settings
+    level = str(getattr(getattr(server, "settings", None), "log_level", "INFO")).lower()
+    return uvicorn.Server(uvicorn.Config(_relaying_app(app), host=host, port=port, log_level=level))
+
+
 def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None = None,
               restart=None, restart_refusal: str | None = None) -> int | None:
     """Serve the web UI from this process, so that whenever an agent's program starts the
@@ -309,7 +395,9 @@ def main(argv: list[str] | None = None):
         agent_pause.serving_port = a.port   # the page in this process may pause it while it verifies a program
         path = "/sse" if a.transport == "sse" else "/mcp"
         print(f"rhythmock: MCP server ({a.transport}) at http://{a.host}:{a.port}{path}", file=sys.stderr)
-    if a.transport != "stdio" and server._rhythmock_addr_in_run:
+    if a.transport == "streamable-http":
+        _serve_http(server, a.host, a.port)
+    elif a.transport != "stdio" and server._rhythmock_addr_in_run:
         # mcp 2.x: without these the server silently listens on its own default port (8000)
         server.run(transport=a.transport, host=a.host, port=a.port)
     else:

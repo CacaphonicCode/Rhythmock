@@ -152,7 +152,8 @@ install = "https://geminicli.com/docs"
 # of the same name in the global file (its settings docs: "when two files use the same name,
 # the server that is already running keeps it"; seen 2026-12-05 with 1.5.25, whose calls went
 # to the page while it was being verified from there). So its runs reach whatever holds 8765:
-# run it from the page, or from a terminal with the page stopped (also `agent verify`).
+# the page, or a terminal run's own server when the page is stopped. A test battery or Verify
+# started from the page borrows the page's address: the page passes the calls on to each run.
 [[assistant]]
 name = "Antigravity"
 command = ["agy", "-p", "{prompt}", "--output-format", "stream-json"]

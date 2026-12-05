@@ -16,6 +16,31 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.50.0 (2026-12-05): the page lends its agent address to tests of programs connected once
+
+A collaborator's test battery of Antigravity from the page was refused: Antigravity is
+connected once, at the fixed address the page holds (v0.49.3), so its runs would have
+worked on the page's open workspace. Now the page lends that address to the tests it
+starts. It gives the job (test battery, Verify) a token in its environment
+(`agent_pause.relay_env`, `RHYTHMOCK_PAGE_RELAY`); the job's agent run of a program
+connected once (`assistants.connected_once`) starts its own server on a free port and
+writes `USER-DATA/agents/relay-8765.json` (port, token, its pid); while that file is
+there, its token is one the page gave out and its writer lives, the page passes every
+HTTP request at its MCP address on to that port (`server._relaying_app`, streamed, so
+event streams work). The run's own server answers, so the run's log, limits and counts
+are those of any run. `_stop` removes the file when the run's server stops.
+
+* `server.py`: streamable HTTP is now served by rhythmock (`_http_server`: the SDK's
+  app under uvicorn, as the SDK's `run()` does) so the relay can sit in front.
+* The page's own agent tasks are refused while its address is lent.
+* Verify from the page lends the address to a program connected once instead of
+  refusing it (v0.49.3's refusal is gone); a program given its address per run but
+  not yet verified still gets the pause, where a call at the page shows it ignored
+  its address.
+* Tests: `test_relay.py` (a real page server and a real run server: the call at the
+  page's address reaches the run's workspace while lent, the page's own after; a
+  token the page never gave out relays nothing; where a connected-once program may run).
+
 ## v0.49.6 (2026-12-05): Codex and Antigravity are verified
 
 Both passed `rhythmock agent verify` on a collaborator's computer: Codex 0.174.0

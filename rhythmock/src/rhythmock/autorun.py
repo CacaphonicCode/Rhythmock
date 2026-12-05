@@ -396,6 +396,10 @@ def _banner(run_name, ws, new_ws, a, model, ui_port, mcp_url, inputs, snap, unte
             f"  assistant : {a['name']}" + (f" (model {model})" if model else ""),
             f"  web UI    : http://127.0.0.1:{ui_port}   (open it to watch)" if ui_port else "  web UI    : off",
             f"  MCP       : {mcp_url}"]
+    from . import agent_pause
+    if agent_pause._written:
+        head.append(f"              (the program is connected once, at http://127.0.0.1:{A.FIXED_PORT}/mcp: the page "
+                    "there passes its calls on to this run)")
     if inputs:
         head.append(f"  inputs    : {', '.join(str(p.relative_to(ws.path)) for p in inputs)}")
     if snap:
@@ -448,7 +452,10 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     if not assistant and declared and model is None:
         model = declared.get("model")
     a = with_model_and_effort(a, model, effort, apath)
-    if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused:
+    from . import agent_pause
+    relayed = A.fixed_address(a) and _listening(A.FIXED_PORT) and agent_pause.relay_offered(A.FIXED_PORT) \
+        and not page_paused
+    if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused and not relayed:
         raise RunError(f'"{a["name"]}" is connected to rhythmock once, at a fixed address '
                        f"(http://127.0.0.1:{A.FIXED_PORT}/mcp), and that address is in use, normally by the page "
                        "(pixi run ui). This run would reach that server and work on whatever it has open, not on "
@@ -484,12 +491,14 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     cwd = tmp_cwd or folder / "agent-workdir"
     cwd.mkdir(exist_ok=True)
 
-    mcp_port = _free_port(mcp_port)
+    mcp_port = _free_port(A.FIXED_PORT + 1 if relayed else mcp_port)
     ui_port = _free_port(ui_port) if ui_port else 0
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
     server, server_log = _start_server(ws.path, folder, apath, pdk, mcp_port, ui_port, no_helpers)
     import atexit
     atexit.register(_stop, server, ws.path)              # also when this ends early (a stop at an awkward moment)
+    if relayed:     # the program reaches the page's address; the page passes its calls on to this run's server
+        agent_pause.start_relay(A.FIXED_PORT, mcp_port, f'a test run of "{a["name"]}" ({run_name})')
     runner = A.Runner(cwd, ws.path)
     t0 = time.time()
     log = _Log(folder / "report.txt", t0)
@@ -656,6 +665,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
 
 
 def _stop(proc: subprocess.Popen, workspace: Path | None = None):
+    from . import agent_pause
+    agent_pause.end_relay()                           # the page's address is no longer lent to this run
     if proc.poll() is None:
         try:
             if os.name != "nt":
@@ -691,16 +702,17 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
     when every required check passes, 1 otherwise. Uses the program's AI allowance."""
     apath = _assistants_path(assistants_path)
     a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
-    if page_paused and A.not_verifiable_from_the_page(a):
-        raise RunError(A.not_verifiable_from_the_page(a))
-    if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused:
+    from . import agent_pause
+    if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused \
+            and not (A.connected_once(a) and agent_pause.relay_offered(A.FIXED_PORT)):
         raise RunError(f'"{a["name"]}" reaches rhythmock at the fixed address http://127.0.0.1:{A.FIXED_PORT}/mcp '
                        + ("(or may, until this test has shown that it uses the run's own address), and something "
                           "holds that address, normally the page (pixi run ui). Stop the page first, then test; or use "
                           "Verify on the page's AI agents tab, which turns agent calls at that address away meanwhile."
                           if A.per_run_address(a) else
                           "(it is connected there once), and something holds that address, normally the page "
-                          "(pixi run ui). Stop the page first (Ctrl+C where pixi run ui runs), then test."))
+                          "(pixi run ui). Stop the page first (Ctrl+C where pixi run ui runs), then test; or use "
+                          "Verify on the page's AI agents tab, which lends its address to the test meanwhile."))
     if A.per_run_address(a) and mcp_port == A.FIXED_PORT:
         # deliberately not the fixed address: a program that ignored the run's address would find nothing
         # there, make no rhythmock calls and fail the test, instead of passing by luck

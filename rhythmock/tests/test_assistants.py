@@ -416,16 +416,14 @@ def test_codex_starts_outside_a_git_repository():
     assert codex["command"][:2] == ["codex", "exec"] and "--skip-git-repo-check" in codex["command"]
 
 
-def test_antigravity_is_connected_once_and_not_verified_from_the_page():
+def test_antigravity_is_connected_once():
     """Its run's own MCP file loses to a global server of the same name (its settings docs;
-    seen 2026-12-05 with 1.5.25), so it always reaches the fixed address: the page, which
-    turns calls there away while it verifies, could never verify it."""
+    seen 2026-12-05 with 1.5.25), so it always reaches the fixed address; from the page, its
+    tests borrow that address (test_relay.py)."""
     from rhythmock.userdata import assistants_default
     found = {a["name"]: a for a in A.load(assistants_default())}
-    agy = found["Antigravity"]
-    assert A.fixed_address(agy) and not A.per_run_address(agy)
-    assert "cannot be verified from the page" in A.not_verifiable_from_the_page(agy)
-    assert A.not_verifiable_from_the_page(found["Codex"]) is None      # given its address: the pause guards
+    assert A.connected_once(found["Antigravity"]) and not A.per_run_address(found["Antigravity"])
+    assert not A.connected_once(found["Codex"])                       # given its address on each run
 
 
 def test_the_default_list_is_used_until_the_owner_has_their_own():
