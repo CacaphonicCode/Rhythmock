@@ -38,6 +38,17 @@ def test_a_correct_design_is_proven_and_confirmed_in_spice(pdk, tmp_path):
     assert "Layout vs Verilog" in S.design_summary("inv")["text"]
 
 
+def test_a_design_named_otherwise_than_its_module_is_proven_too(pdk, tmp_path):
+    """The design "myinv" made from the module inv: its netlist's module is myinv. The proof
+    once looked for inv in it ("Module `inv' not found"), so a test battery graded such a
+    design "not decided" (found by agent verify's graded run, 2026-12-05)."""
+    S = Session(pdk, tmp_path)
+    _laid_out(S, "myinv", "inv", INV)
+    (tmp_path / "inv.v").write_text(INV)
+    r = S.verify_against_verilog("myinv", verilog_path=str(tmp_path / "inv.v"), top="inv")
+    assert r["proof"]["verdict"] == "proven" and r["matches"] is True, r["text"]
+
+
 def test_a_wrong_verilog_is_caught_by_the_proof_and_by_spice(pdk, tmp_path):
     S = Session(pdk, tmp_path)
     _laid_out(S, "inv", "inv", INV)

@@ -631,6 +631,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             "snapshot_before": snap["name"] if snap else None,
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
             "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
+            "last_words": last,
             "untested": [w for w in untested if w.startswith("WARNING")], "notes": untested,
             "verified": a.get("verified"),
             "warnings": st.get("warnings", [])}
@@ -689,21 +690,28 @@ def _stop(proc: subprocess.Popen, workspace: Path | None = None):
             pass
 
 
-VERIFY_REQUEST = ("Design a 2-input AND gate: module and2 with inputs a and b and output y. Take it all the way "
-                  "(Verilog with a self-checking testbench, synthesis, schematic check, placement, routing, DRC, LVS, "
-                  "layout simulation) until design_summary says done. Explain your reasoning briefly as you go.")
+VERIFY_CASE = "and_or"        # a test battery case (test-battery/cases/1-trivial): small, graded like any run
+MENU_REQUEST = ("Call rhythmock's tool pdk_info once, then answer in one line with the kit's name. "
+                "Do nothing else.")
 
 
 def verify(assistant: str | None = None, model: str | None = None, assistants_path: str | None = None,
            record: bool = False, timeout_s: float = 1800.0, ui_port: int = 0, mcp_port: int = 8765,
-           out=print, page_paused: bool = False) -> int:
-    """Tests an agent program with rhythmock (rhythmock/docs/TESTING_AGENTS.md): one small
-    whole design in a new workspace, then checks what the run shows. With record, a passing
-    program gets `verified = "<version>, <date>"` in its assistants.toml entry. Returns 0
-    when every required check passes, 1 otherwise. Uses the program's AI allowance."""
+           out=print, page_paused: bool = False, effort: str | None = None, each_model: bool = False,
+           cases_root: Path | None = None) -> int:
+    """Tests an agent program with rhythmock (rhythmock/docs/TESTING_AGENTS.md) the way it is
+    used: (1) its menus: the model list it gives; (2) a test battery run of one small case,
+    through the battery's own code (a separate agent run with the case's files and limits,
+    and from the page, its address handling), graded like any battery run: the layout must
+    be proven to do what the case's design.v says; (3) a short run with a model and an
+    effort level taken from rhythmock's menus, as a battery passes them (each_model: every
+    listed model). With record, a passing program is recorded as verified. Returns 0 when
+    every required check passes, 1 otherwise. Uses the program's AI allowance."""
+    from . import agent_pause
+    from . import testbattery as B
+    from .userdata import user_data
     apath = _assistants_path(assistants_path)
     a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
-    from . import agent_pause
     if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused \
             and not (A.connected_once(a) and agent_pause.relay_offered(A.FIXED_PORT)):
         raise RunError(f'"{a["name"]}" reaches rhythmock at the fixed address http://127.0.0.1:{A.FIXED_PORT}/mcp '
@@ -720,14 +728,34 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
         mcp_port = A.FIXED_PORT + 1
     version = A.program_version(a)
     name = f"verify-{_slug(a['name'])}-{time.strftime('%m%d-%H%M%S')}"
-    ws = W.create(name)
-    out(f"Testing {a['name']} ({version or 'version unknown'}) with rhythmock in workspace {name}; "
-        f"output format {a.get('output', 'text')}. This uses its AI allowance (a small design).")
-    code = prompt(VERIFY_REQUEST, workspace=ws.path, assistant=a["name"], model=model, assistants_path=str(apath),
-                  ui_port=ui_port, mcp_port=mcp_port, timeout_s=timeout_s, out=out, page_paused=page_paused)
-    run = ws.runs()[-1] if ws.runs() else None
+    folder = user_data() / "agents" / "verify" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    out(f"Testing {a['name']} ({version or 'version unknown'}) with rhythmock; output format "
+        f"{a.get('output', 'text')}. This uses its AI allowance (a small design and a short request).")
+    out(f"Everything of this test: {folder}")
+    checks = []          # (text, ok, required)
+
+    # 1. its menus (free)
+    menu = A.models(a, Path.home())
+    names, efforts = menu.get("models") or [], menu.get("efforts") or []
+    listed = bool(a.get("models_command") or a.get("models"))
+    out(f"\n1. Its menus: models: {', '.join(names) if names else '(none listed)'}"
+        + (f"; effort levels: {', '.join(efforts)}" if efforts else "") + (f"  [{menu['note']}]" if menu.get("note") else ""))
+    if listed:
+        checks.append((f"its model list was read ({len(names)} model(s))", bool(names), True))
+
+    # 2. a test battery run of one small case, graded
+    [case] = B.cases([VERIFY_CASE], root=cases_root)
+    out(f"\n2. A test battery run of the case {case['name']} ({case['title']}): the whole design, graded "
+        f"as in a test battery. Follow it: tail -f \"{folder / 'design' / 'agent.log'}\"")
+    c = {"key": "design", "case": case, "assistant": a["name"], "model": model, "effort": effort, "helpers": True}
+    res = B.run_one(folder / "design", c, assistant=a["name"], assistants_path=str(apath), minutes=timeout_s / 60,
+                    max_tokens=None, max_calls=None, spice_vectors=24, pdk=None, mcp_port=mcp_port,
+                    page_paused=page_paused) or {}
+    ws = W.Workspace(folder / "design" / "workspace")
+    run = ws.runs()[-1] if (ws.path / "runs").exists() and ws.runs() else None
     if run is None or not (run / "summary.json").exists():
-        out("FAILED: the run left no summary; see the run folder and server.log")
+        out("FAILED: the run left no summary; its output: " + str(folder / "design" / "agent.log"))
         return 1
     s = json.loads((run / "summary.json").read_text())
     events = [json.loads(l) for l in (run / "verbose-log.jsonl").read_text().splitlines() if l.strip()] \
@@ -746,10 +774,13 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
             and any(str(e.get("tool", "")).replace("__", ".").split(".")[-1] == t for t in mcp_tools)]
     calls = (s.get("calls") or {}).get("n", 0)
     tok = s.get("tokens") or {}
-    checks = [
+    outcome = str(res.get("outcome") or "unfinished")
+    checks += [
         ("the program ran and exited normally", s.get("exit_code") == 0, True),
         ("it reached rhythmock and used its tools (at least 3 calls)", calls >= 3, True),
         ("it finished the design (every stage passes)", bool(s.get("success")), True),
+        (f"the design is graded correct (proven to do what the case's design.v says): {outcome}"
+         + (f" ({res['why']})" if res.get("why") else ""), outcome.startswith("correct"), True),
         (f'its output was read in the format "{fmt}"', fmt == "text" or parsed > 0, True),
         ("its rhythmock tool calls appear in its output (the reader sees its actions)",
          fmt == "text" or len(seen) >= max(1, calls // 2), fmt != "text"),
@@ -757,12 +788,40 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
         ("its reasoning appears in the verbose log (not required: some models or settings show none)",
          any(e.get("kind") == "thinking" and "left the text out" not in (e.get("text") or "") for e in events), False),
     ]
+
+    # 3. a model and an effort level from rhythmock's menus, as a test battery passes them
+    pick_effort = effort or ("medium" if "medium" in efforts else (efforts[0] if efforts else None))
+    targets = list(names) if each_model and names else \
+        ([model or names[0]] if menu.get("choosable") and (model or names) else [])
+    if not targets and pick_effort and menu.get("effort_choosable"):
+        targets = [None]                               # no model to choose: the effort level alone
+    if not targets:
+        out("\n3. A model and effort level from its menus: nothing to choose for this program; skipped.")
+    for m in targets:
+        label = f"model {m or '(its default)'}" + (f", effort {pick_effort}" if pick_effort else "")
+        out(f"\n3. A short request with {label}, from rhythmock's menus.")
+        mws = folder / f"menu-{B._safe(m or 'default')}"
+        try:
+            prompt(MENU_REQUEST, workspace=mws, assistant=a["name"], model=m, effort=pick_effort,
+                   assistants_path=str(apath), ui_port=0, mcp_port=mcp_port, timeout_s=300, snapshot=False,
+                   out=lambda *_: None, page_paused=page_paused)
+        except RunError as e:
+            out(f"   could not start: {e}")
+        mrun = W.Workspace(mws).runs()[-1] if (mws / "runs").exists() and W.Workspace(mws).runs() else None
+        ms = json.loads((mrun / "summary.json").read_text()) if mrun and (mrun / "summary.json").exists() else {}
+        ok = ms.get("exit_code") == 0 and (ms.get("calls") or {}).get("n", 0) >= 1
+        said = " ".join(l.strip() for l in ms.get("last_words") or [] if l.strip())
+        why = "" if ok else (f" (its last words: {said[-300:]})" if said else " (it did not run)" if not ms else "")
+        checks.append((f"it accepts {label} as chosen from rhythmock's menus{why}", ok, True))
+        out(f"   {'accepted' if ok else 'NOT accepted'}; run: {mrun or mws}")
+
     out("\nChecks:")
     for text, ok, required in checks:
         out(f"  [{'pass' if ok else ('FAIL' if required else 'no  ')}] {text}")
     out(f"  tool calls seen in its output: {len(seen)} of {calls} rhythmock calls; "
         f"{describe_tokens_line(tok)}")
     out(f"  run folder: {run}")
+    out(f"  look at the finished design: pixi run rhythmock --workspace \"{ws.path}\" ui")
     passed = all(ok for _t, ok, required in checks if required)
     if not passed:
         out("\nNOT VERIFIED. What to do next is in rhythmock/docs/TESTING_AGENTS.md (read the run's verbose-log.jsonl "

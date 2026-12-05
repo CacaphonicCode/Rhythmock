@@ -343,25 +343,47 @@ def test_a_run_of_an_untested_program_says_so_everywhere(tmp_path, monkeypatch, 
 
 
 @needs_sims
+def _verify_case(tmp_path, monkeypatch):
+    """verify's test battery case, as one the stand-in agent can do: the 2-bit adder (also for
+    an agent verify the page starts in a process of its own)."""
+    case = tmp_path / "tb" / "cases" / "1-trivial" / autorun.VERIFY_CASE
+    case.mkdir(parents=True)
+    (case / "design.v").write_text("module add(input [1:0] a, input [1:0] b, output [2:0] s);\n"
+                                   "  assign s = a + b;\nendmodule\n")
+    (case / "tb.v").write_text(TB)
+    (case / "case.toml").write_text('top = "add"\ntitle = "2-bit adder"\nkind = "combinational"\n')
+    monkeypatch.setenv("RHYTHMOCK_TEST_BATTERY_DIR", str(tmp_path / "tb"))
+
+
+@needs_sims
 def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, capsys):
+    """verify runs the program as a test battery does: one case through the battery's own
+    code, graded; then a model and an effort level from rhythmock's menus."""
     from rhythmock import cli
     conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json", verified=None)
+    conf.write_text(conf.read_text() + 'models = ["m1", "m2"]\nefforts = ["low", "medium"]\n')
+    _verify_case(tmp_path, monkeypatch)
     code = cli.main(["agent", "verify", "-a", "stand", "--assistants", str(conf), "--record",
-                     "--ui-port", "0", "--mcp-port", "18768"])
+                     "--ui-port", "0", "--mcp-port", "18768", "--each-model"])
     out = capsys.readouterr().out
     assert code == 0, out
     for check in ("[pass] the program ran and exited normally", "[pass] it reached rhythmock",
-                  "[pass] it finished the design", '[pass] its output was read in the format "claude-stream-json"',
+                  "[pass] it finished the design", "[pass] the design is graded correct",
+                  '[pass] its output was read in the format "claude-stream-json"',
                   "[pass] its rhythmock tool calls appear in its output", "[pass] it reported its token use",
-                  "[pass] its reasoning appears"):
+                  "[pass] its reasoning appears", "[pass] its model list was read (2 model(s))",
+                  "[pass] it accepts model m1, effort medium as chosen from rhythmock's menus",
+                  "[pass] it accepts model m2, effort medium"):
         assert check in out, out
     assert "VERIFIED." in out and "tool calls seen in its output: 7 of 7" in out
+    assert "look at the finished design: pixi run rhythmock --workspace" in out
     # recorded beside the agent lists, not in them: it survives going back to the default list
     assert "verified = " not in conf.read_text() and "Stand-in" in A.recorded_verifications()
     assert "Recorded in " in out and str(A.verified_file()) in out
     assert A.trust(A.load(conf)[0]) == []                                     # no warning any more
     # a program whose output does not match its declared format fails the check
     monkeypatch.setenv("STAND_IN_JSON", "0")
+    conf.write_text(conf.read_text().replace('models = ["m1", "m2"]\n', ""))
     code = cli.main(["agent", "verify", "-a", "stand", "--assistants", str(conf),
                      "--ui-port", "0", "--mcp-port", "18769"])
     out = capsys.readouterr().out
@@ -481,6 +503,7 @@ def test_an_agent_program_is_verified_from_the_page(pdk, tmp_path, monkeypatch):
     from rhythmock.api import Session
     from rhythmock.ui import serve
     conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json", verified=None)
+    _verify_case(tmp_path, monkeypatch)
     monkeypatch.setattr(agent_pause, "serving_port", A.FIXED_PORT)     # as under pixi run ui: the page's own server
     httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=conf)
     base = f"http://127.0.0.1:{httpd.server_address[1]}"

@@ -27,7 +27,7 @@ class CaseError(Exception):
 def cases(select: list[str] | None = None, root: Path | None = None) -> list[dict]:
     """The cases, simplest category first. `select`: names, categories ("2-simple" or
     just "2" or "simple"), or patterns ("*adder*"); none = all."""
-    base = (root or HERE) / "cases"
+    base = (root or Path(os.environ.get("RHYTHMOCK_TEST_BATTERY_DIR") or HERE)) / "cases"   # the variable: tests
     found = []
     for folder in sorted(base.glob("*/*")):
         if folder.parent.name not in CATEGORIES or not (folder / "case.toml").is_file():
@@ -347,7 +347,8 @@ def where_text(folder: Path) -> str:
 
 
 def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_tokens, max_calls, spice_vectors,
-            pdk=None, stopping=None, grading=None, release=None, mcp_port=None, computer_info=None) -> dict | None:
+            pdk=None, stopping=None, grading=None, release=None, mcp_port=None, computer_info=None,
+            page_paused: bool = False) -> dict | None:
     """One agent run and its grading. None when it was stopped (then it is not graded)."""
     case = c["case"]
     ws = run_dir / "workspace"
@@ -364,6 +365,8 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
             cmd += [flag, str(value)]
     if not c["helpers"]:
         cmd.append("--no-helpers")
+    if page_paused:                                   # agent verify started by the page (autorun.verify)
+        cmd.append("--page-paused")
     t0 = time.time()
     with open(run_dir / "agent.log", "w") as log:
         p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)

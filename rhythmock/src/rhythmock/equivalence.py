@@ -57,8 +57,10 @@ def gold_ports(verilog: str, top: str, work: Path | None = None, timeout_s: floa
 
 def prove(verilog: str, netlist: str, liberty: Path, top: str, *, clock: str | None = None,
           reset: str | None = None, reset_active: int = 1, max_steps: int = 20, timeout_s: float = 300,
-          work: Path | None = None) -> dict:
+          work: Path | None = None, gate_top: str | None = None) -> dict:
     """Prove that `netlist` (gate-level Verilog of library cells) does what `verilog` does.
+    `top` names the module in `verilog`; `gate_top` the one in `netlist` (default the same:
+    a design may be named otherwise than the module it was made from).
     Returns {verdict: proven | bounded | different | not proven, how, steps?, counterexample?,
     seconds, log (file)}."""
     t0 = time.time()
@@ -69,11 +71,12 @@ def prove(verilog: str, netlist: str, liberty: Path, top: str, *, clock: str | N
         (w / "gate.v").write_text(netlist, encoding="utf-8")
         shutil.copy(liberty, w / "cells.lib")
         top = _name(top)
+        gate = _name(gate_top) if gate_top else top
         head = [
             "read_verilog -sv gold.v", f"hierarchy -check -top {top}", "proc", "flatten", "async2sync", "opt_clean",
             "splitnets -ports", f"rename {top} gold", "design -stash gold_d",
-            "read_liberty -ignore_miss_func cells.lib", "read_verilog gate.v", f"hierarchy -check -top {top}",
-            "flatten", "async2sync", "opt_clean", f"rename {top} gate", "design -stash gate_d",
+            "read_liberty -ignore_miss_func cells.lib", "read_verilog gate.v", f"hierarchy -check -top {gate}",
+            "flatten", "async2sync", "opt_clean", f"rename {gate} gate", "design -stash gate_d",
             "design -copy-from gold_d -as gold gold", "design -copy-from gate_d -as gate gate",
             "miter -equiv -flatten -make_assert -ignore_gold_x gold gate miter", "hierarchy -top miter",
             # without a reset: the design must have no memory
