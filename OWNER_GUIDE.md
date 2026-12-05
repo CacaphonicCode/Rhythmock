@@ -65,8 +65,8 @@ are allowed to have them.
   documentation) can happen in any AI session that can reach your GitHub
   repository.
 
-**Where it works:** the GitHub repository `CacaphonicCode/Rhythmock-public`.
-To get a copy on a new machine: `git clone git@github.com:CacaphonicCode/Rhythmock-public.git`.
+**Where it works:** the GitHub repository `CacaphonicCode/Rhythmock`.
+To get a copy on a new machine: `git clone git@github.com:CacaphonicCode/Rhythmock.git`.
 To bring an existing copy up to date: `git pull` inside it.
 
 **What to type first** (copy this as it is):

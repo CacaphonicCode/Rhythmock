@@ -97,7 +97,7 @@ repository or any online service.
    config (the owner's GitHub account with its noreply address; older commits
    carry the earlier dummy identity `Local Dev <local@localhost>`). The whole
    project, `rhythmock/` included, is **one repository**
-   (`CacaphonicCode/Rhythmock-public` on GitHub). Until 2026-11-15 `rhythmock/`
+   (`CacaphonicCode/Rhythmock` on GitHub). Until 2026-11-15 `rhythmock/`
    was a separate repository; its history was merged in and is all still
    there. Every commit is published, so the rules in section 2 apply to every
    commit: licensed kit files and values never go in (the `.gitignore` files
@@ -239,7 +239,7 @@ project (a list of "open" items that were long finished).
 
 ## 6. Delivering: commit and push
 
-The project is the GitHub repository `CacaphonicCode/Rhythmock-public`
+The project is the GitHub repository `CacaphonicCode/Rhythmock`
 (branch `master`). Delivering means committing and pushing:
 
     git status                     # read the list: nothing from a licensed kit
