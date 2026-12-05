@@ -151,10 +151,12 @@ others were not installed there.
   `total_tokens`). Read by `antigravity-stream-json`. No reasoning text is
   documented in its output. A run by another user (1.5.20, 2026-11-30) with
   the generic `json-lines` reader worked but failed verification (0 of 19 tool
-  calls seen): that reader does not understand these nested events. Unknown:
-  how it names an MCP tool in `tool_info.name` (the reader accepts
-  `rhythmock/x`, `rhythmock.x`, `mcp_rhythmock_x`, `mcp__rhythmock__x` and a
-  bare `x`). Connecting MCP servers: `~/.gemini/config/mcp_config.json` with
+  calls seen): that reader does not understand these nested events. Its real
+  output (1.5.25, 2026-12-05) calls every MCP tool through one tool of its own,
+  `call_mcp_tool`, with `parameters` `{"ServerName": "rhythmock", "ToolName":
+  "pdk_info", "Arguments": {...}}`; the reader takes the name from those (it
+  also accepts a tool named `rhythmock/x`, `rhythmock.x`, `mcp_rhythmock_x`,
+  `mcp__rhythmock__x` or a bare `x`, in case another version does that). Connecting MCP servers: `~/.gemini/config/mcp_config.json` with
   `serverUrl`; tools needing approval are "soft-denied" in headless mode.
 * **Copilot CLI**: `copilot -p "{prompt}" --output-format json` (JSONL, no
   published schema): read with the best-effort `json-lines` reader. Once real

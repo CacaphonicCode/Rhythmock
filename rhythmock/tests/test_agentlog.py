@@ -194,6 +194,33 @@ def test_antigravity_stream_json():
     assert t["how"].startswith("Antigravity's result record")
 
 
+def test_antigravity_calls_mcp_tools_through_call_mcp_tool():
+    """Lines from a real run (Antigravity 1.5.25, 2026-12-05; outputs shortened): every MCP
+    call is a step of the tool call_mcp_tool, and its parameters name the server and tool."""
+    lines = [
+        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 2, "state": "DONE",
+         "step_type": "tool", "tool_name": "read_file", "duration_seconds": 0.6, "tool_info": {"name": "read_file",
+         "parameters": {"Path": "/root/.gemini/antigravity-cli/mcp/rhythmock/instructions.md"}, "output": "50 lines, 3240 bytes"}}},
+        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 12, "state": "DONE",
+         "step_type": "tool", "tool_name": "call_mcp_tool", "duration_seconds": 0.73, "tool_info": {"name": "call_mcp_tool",
+         "parameters": {"Arguments": {}, "ServerName": "rhythmock", "ToolName": "pdk_info"},
+         "output": "{\n \"name\": \"FreePDK45 + Nangate Open Cell Library\"\n}"}}},
+        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 20, "state": "DONE",
+         "step_type": "tool", "tool_name": "call_mcp_tool", "tool_info": {"name": "call_mcp_tool",
+         "parameters": {"Arguments": {"design": "and2"}, "ServerName": "rhythmock", "ToolName": "run_drc"},
+         "output": "{\n \"clean\": true\n}"}}},
+        {"event": "step_update", "step_update": {"conversation_id": "e67b", "step_index": 21, "state": "DONE",
+         "step_type": "tool", "tool_name": "call_mcp_tool", "tool_info": {"name": "call_mcp_tool",
+         "parameters": {"Arguments": {"q": 1}, "ServerName": "other", "ToolName": "lookup"}, "output": "x"}}},
+    ]
+    s = feed("antigravity-stream-json", lines)
+    calls = [e for e in s.events if e["kind"] == "tool_call"]
+    assert [c["tool"] for c in calls] == ["read_file", "rhythmock.pdk_info", "rhythmock.run_drc", "other/lookup"]
+    assert calls[2]["args"] == {"design": "and2"} and calls[1]["args"] == {}
+    results = [e for e in s.events if e["kind"] == "tool_result"]
+    assert results[2]["tool"] == "rhythmock.run_drc" and '"clean": true' in results[2]["text"] and not results[2]["error"]
+
+
 def test_antigravity_stopped_early_and_failed_runs():
     su = lambda i, **kw: {"event": "step_update", "step_update": {"step_index": i, **kw}}
     s = feed("antigravity-stream-json", [

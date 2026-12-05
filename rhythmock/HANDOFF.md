@@ -16,6 +16,17 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.49.5 (2026-12-05): Antigravity's MCP calls are read from call_mcp_tool
+
+A collaborator's `agent verify -a "Antigravity"` (1.5.25, from a terminal) did the
+whole design in 19 rhythmock calls but failed one check: "0 of 19" calls seen in its
+output. Its real output calls every MCP tool through one tool of its own,
+`call_mcp_tool`, with `{"ServerName", "ToolName", "Arguments"}` as its parameters;
+the reader (`agentlog._antigravity_stream_json`) took `call_mcp_tool` as the tool's
+name. It now takes the server and tool from the parameters. Checked on the whole run's
+93 lines: 19 of 19 calls seen, in the server's order. Test with lines from that run in
+`test_agentlog.py`. The next verify should pass every check.
+
 ## v0.49.4 (2026-12-05): a program's model list in JSON is read at its top level only
 
 A collaborator's test battery of Codex (verified the same day) ended all six runs

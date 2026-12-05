@@ -268,7 +268,9 @@ class AgentStream:
         `init`, then `step_update` events ({"event": "step_update", "step_update": {...}}:
         step_index, state ACTIVE / DONE, step_type user_input | agent_response | tool |
         checkpoint, text_delta, tool_info {name, parameters, output, error}, usage), and
-        one `result` (status, response, usage). A step is reported once, when DONE."""
+        one `result` (status, response, usage). A step is reported once, when DONE. An MCP
+        tool is called through its own tool `call_mcp_tool`, whose parameters name the
+        server and the tool (its real output, 1.5.25; the documentation does not say)."""
         ev = d.get("event")
         if ev == "init":
             i = d.get("init") or {}
@@ -299,9 +301,16 @@ class AgentStream:
             return [{"kind": "thinking", "text": step["text"]}]
         if kind == "tool":
             info = st.get("tool_info") or {}
-            name = _mcp_tool_name(info.get("name") or st.get("tool_name") or "")
+            name = info.get("name") or st.get("tool_name") or ""
+            args = info.get("parameters")
+            if name == "call_mcp_tool" and isinstance(args, dict) and args.get("ToolName"):
+                # every MCP call goes through one tool of its own (seen 2026-12-05, 1.5.25):
+                # {"ServerName": "rhythmock", "ToolName": "pdk_info", "Arguments": {...}}
+                server = args.get("ServerName")
+                name, args = (f"{server}/{args['ToolName']}" if server else args["ToolName"]), args.get("Arguments")
+            name = _mcp_tool_name(name)
             err = info.get("error")
-            return [{"kind": "tool_call", "tool": name, "args": info.get("parameters"), "id": key},
+            return [{"kind": "tool_call", "tool": name, "args": args, "id": key},
                     {"kind": "tool_result", "tool": name, "id": key, "error": bool(err),
                      "text": _s(f"{err.get('type', 'error')}: {err.get('message')}" if isinstance(err, dict) else
                                 (err if err else info.get("output")))}]
