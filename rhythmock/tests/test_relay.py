@@ -101,7 +101,7 @@ def test_a_connected_once_program_runs_only_where_the_page_lends_its_address(tmp
         with pytest.raises(autorun.RunError, match="lends its address"):
             autorun.verify("Once", assistants_path=str(conf))
         monkeypatch.setenv(agent_pause.RELAY_ENV, f"{busy.getsockname()[1]}:tok")
-        monkeypatch.setattr(autorun, "prompt", lambda *a, **k: (_ for _ in ()).throw(autorun.RunError("reached the run")))
+        monkeypatch.setattr(testbattery, "run_one", lambda *a, **k: (_ for _ in ()).throw(autorun.RunError("reached the run")))
         with pytest.raises(autorun.RunError, match="reached the run"):
             autorun.verify("Once", assistants_path=str(conf))
         monkeypatch.setenv(agent_pause.RELAY_ENV, "8765:tok")

@@ -1623,7 +1623,7 @@ class Session:
             try:
                 out["proof"] = equivalence.prove(gold, sch.to_verilog(), self.pdk.liberty, top, clock=clock,
                                                  reset=reset, reset_active=int(reset_active), max_steps=int(max_cycles),
-                                                 timeout_s=timeout_s, work=work / "proof")
+                                                 timeout_s=timeout_s, work=work / "proof", gate_top=sch.name)
             except SynthError as e:
                 out["proof"] = {"verdict": "not proven", "how": str(e)[:500]}
             out["proof"]["files"] = str(work / "proof")

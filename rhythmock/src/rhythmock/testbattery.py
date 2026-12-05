@@ -27,7 +27,7 @@ class CaseError(Exception):
 def cases(select: list[str] | None = None, root: Path | None = None) -> list[dict]:
     """The cases, simplest category first. `select`: names, categories ("2-simple" or
     just "2" or "simple"), or patterns ("*adder*"); none = all."""
-    base = (root or HERE) / "cases"
+    base = (root or Path(os.environ.get("RHYTHMOCK_TEST_BATTERY_DIR") or HERE)) / "cases"   # the variable: tests
     found = []
     for folder in sorted(base.glob("*/*")):
         if folder.parent.name not in CATEGORIES or not (folder / "case.toml").is_file():

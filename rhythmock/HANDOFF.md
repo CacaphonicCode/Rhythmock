@@ -16,6 +16,27 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.52.0 (2026-12-05): agent verify tests a program the way it is used; a grading fix
+
+The owner: verify "is insufficient to actually show if agents work well". Codex passed it
+and then failed every run of its first test battery (a model name from the menu it never
+tried); Antigravity passed it and could not run a battery from the page (another path).
+`autorun.verify` now runs, into `USER-DATA/agents/verify/<name>/`:
+1. its menus (`assistants.models`): a model list must give names;
+2. a test battery run of the case `and_or` through `testbattery.run_one` (a separate
+   `agent prompt` process, the case's files and limits, the page's pause or relay), graded
+   by `testbattery.grade`: the design must be proven correct (new required check);
+3. `MENU_REQUEST` (one call) with a model and effort level from the menus, as a battery
+   passes them; `--each-model` tries every listed model. Refusals quote the program's last
+   words (now in summary.json, `last_words`).
+`run_one` passes `--page-paused`; `RHYTHMOCK_TEST_BATTERY_DIR` points the battery at other
+cases (tests).
+
+**Grading fix found by it:** `equivalence.prove` looked for the Verilog's top module name in
+the schematic's netlist, whose module is named after the design; a design named otherwise
+than its module ("add2" from `add`) was graded "not decided" although correct. `prove` takes
+`gate_top` (the schematic's name). Test in `test_verify_against_verilog.py`.
+
 ## v0.51.0 (2026-12-05): describe a module in words, implement Verilog, agents ask the owner
 
 Asked by the owner: (A) describe a module in plain English instead of Verilog, (B) make it

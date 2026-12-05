@@ -604,10 +604,11 @@ def test_verify_tests_the_run_s_own_address_and_not_while_the_page_runs(tmp_path
                                     'setup = "connect it once: reader add {mcp_url}"'))
     asked = {}
 
-    def fake_prompt(*_, mcp_port, **__):
+    def fake_run(*_, mcp_port, **__):                  # verify's design run (a test battery run)
         asked["port"] = mcp_port
         raise autorun.RunError("stopped here")
-    monkeypatch.setattr(autorun, "prompt", fake_prompt)
+    from rhythmock import testbattery
+    monkeypatch.setattr(testbattery, "run_one", fake_run)
     monkeypatch.setattr(A, "FIXED_PORT", _free_port())
     with pytest.raises(autorun.RunError, match="stopped here"):
         autorun.verify("Reader", assistants_path=str(f), mcp_port=A.FIXED_PORT)

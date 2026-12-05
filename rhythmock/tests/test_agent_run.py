@@ -344,15 +344,15 @@ def test_a_run_of_an_untested_program_says_so_everywhere(tmp_path, monkeypatch, 
 
 @needs_sims
 def _verify_case(tmp_path, monkeypatch):
-    """verify's test battery case, as one the stand-in agent can do: the 2-bit adder."""
-    from rhythmock import testbattery
+    """verify's test battery case, as one the stand-in agent can do: the 2-bit adder (also for
+    an agent verify the page starts in a process of its own)."""
     case = tmp_path / "tb" / "cases" / "1-trivial" / autorun.VERIFY_CASE
     case.mkdir(parents=True)
     (case / "design.v").write_text("module add(input [1:0] a, input [1:0] b, output [2:0] s);\n"
                                    "  assign s = a + b;\nendmodule\n")
     (case / "tb.v").write_text(TB)
     (case / "case.toml").write_text('top = "add"\ntitle = "2-bit adder"\nkind = "combinational"\n')
-    monkeypatch.setattr(testbattery, "HERE", tmp_path / "tb")
+    monkeypatch.setenv("RHYTHMOCK_TEST_BATTERY_DIR", str(tmp_path / "tb"))
 
 
 @needs_sims
@@ -503,6 +503,7 @@ def test_an_agent_program_is_verified_from_the_page(pdk, tmp_path, monkeypatch):
     from rhythmock.api import Session
     from rhythmock.ui import serve
     conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json", verified=None)
+    _verify_case(tmp_path, monkeypatch)
     monkeypatch.setattr(agent_pause, "serving_port", A.FIXED_PORT)     # as under pixi run ui: the page's own server
     httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=conf)
     base = f"http://127.0.0.1:{httpd.server_address[1]}"

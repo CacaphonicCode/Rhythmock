@@ -61,16 +61,30 @@ others were not installed there.
 
         pixi run rhythmock agent verify -a "Codex" --record
 
-   It makes a workspace `verify-<program>-<time>` in `USER-DATA/workspaces/`,
-   asks the program for a small whole design (a 2-input AND gate), prints the
-   `tail -f` commands for the run's logs, and then checks:
+   It tests the program the way it is used (since v0.52.0: a program that
+   passed the older, smaller test failed in its first test battery twice).
+   Everything goes into `USER-DATA/agents/verify/verify-<program>-<time>/`:
+   1. *its menus*: the model list rhythmock reads from it must be real names;
+   2. *a test battery run* of one small case (`and_or`), through the test
+      battery's own code (a separate agent run with the case's files, and from
+      the page, the page's address handling), graded like any battery run;
+   3. *a short request with a model and an effort level from rhythmock's
+      menus*, as a test battery passes them (`--each-model`: every listed
+      model, one short run each; `-m` / `-e` choose them).
+
+   It prints the `tail -f` command for the run, and then checks:
    * the program exited normally;
    * it reached rhythmock and used its tools (at least 3 calls);
    * it finished the design (every stage passes);
+   * the design is graded correct: proven to do what the case's `design.v` says;
+   * it accepts the model and effort level chosen from rhythmock's menus;
    * its output was read in the declared format;
    * its rhythmock tool calls appear in its output (the reader sees its actions);
    * it reported its token use;
    * (not required) its reasoning appears.
+
+   The finished design opens with the command printed at the end
+   (`pixi run rhythmock --workspace ".../design/workspace" ui`).
 
    With `--record` (always, from the page), a pass is kept in
    `USER-DATA/agents/verified.toml` (`"Codex" = "<version>, <date>"`), read
