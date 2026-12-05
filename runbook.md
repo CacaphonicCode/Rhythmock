@@ -45,6 +45,8 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
   that cannot be found by looking) and your AI-program list (`USER-DATA/agents/`).
   Git ignores all of it except the READMEs, the example AI-program list and
   the open kits.
+* **Large layouts** (20,000 objects or more) also have `layout.journal` next to
+  `layout.json`: the edits since it was last written whole (`designfiles.py`).
 * **Logs:** each agent run keeps its own folder under its workspace's `runs/`
   (summary, full log, tool calls); test-run logs go to `rhythmock/.tests/`.
 
@@ -60,9 +62,10 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
 
 ## Context
 
-* **Planned, not implemented:** scaling to millions or billions of rectangles
-  (a layout database with cell hierarchy and incremental saving); steps in
-  `rhythmock/docs/BACKLOG.md`, item B13. Items for a commercial kit (bring-up, agreement
+* **Planned, not implemented:** the rest of scaling to billions of rectangles:
+  rhythmock's own DRC and LVS on windows, less memory per object, cells of the
+  design placed as arrays (`rhythmock/docs/BACKLOG.md`, item B13). Done in
+  v0.49.0: edits, undo and queries of a large layout cost what they change. Items for a commercial kit (bring-up, agreement
   with Calibre) wait for someone who has one: backlog part A.
 * **Deliberately left out:** parsing or running sign-off rule decks in licensed
   languages (Calibre, PVS, Assura): only their results are compared
