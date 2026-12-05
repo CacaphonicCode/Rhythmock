@@ -16,6 +16,19 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.49.4 (2026-12-05): a program's model list in JSON is read at its top level only
+
+A collaborator's test battery of Codex (verified the same day) ended all six runs
+within seconds, with no tool calls: Codex said "The 'standard' model is not
+supported when using Codex with a ChatGPT account". The battery's model menu had
+offered "standard" because `assistants._model_names` walked the whole JSON of
+`codex debug models` and took every name nested anywhere, including inside a
+model's details. It now reads only the models themselves (a list, or the list
+under "models" / "data" / "items"), each by its own slug / id / model / name.
+Test in `test_assistants.py`. Codex also warns in each run that "codex exec
+... immediately rejects approval requests"; its verify passed all the same, so
+rhythmock's tools are approved by the entry's `default_tools_approval_mode`.
+
 ## v0.49.3 (2026-12-05): Antigravity is connected once; the page does not verify such programs
 
 A user's Verify of Antigravity (1.5.25) from the page ran five minutes and made no
