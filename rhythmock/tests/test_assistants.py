@@ -393,6 +393,12 @@ def test_a_model_catalog_in_json_is_read_too(tmp_path):
     assert A._model_names('[{"slug": "gpt-a", "display_name": "GPT A"}, {"slug": "gpt-b"}]') == ["gpt-a", "gpt-b"]
     assert A._model_names('{"models": [{"id": "m1"}, {"id": "m2", "name": "Model 2"}]}') == ["m1", "m2"]
     assert A._model_names("p/a\np/b\nnot a name\n") == ["p/a", "p/b"]
+    # what is nested inside a model is not a model (codex debug models gave "standard", 2026-12-05)
+    catalog = {"models": [{"slug": "gpt-a", "service_tiers": [{"id": "standard"}, "flex"],
+                           "supported_reasoning_levels": [{"effort": "low"}, {"name": "medium"}]},
+                          {"slug": "gpt-b", "default": {"model": "inner"}}]}
+    assert A._model_names(json.dumps(catalog)) == ["gpt-a", "gpt-b"]
+    assert A._model_names('["m1", "m2", "has a space"]') == ["m1", "m2"]
     listing = "NAME                 DESCRIPTION\ngemini-4-neon-xhigh  Gemini 4 Neon, extra high\ngemini-3.8-flash-high  Flash\n"
     assert A._model_names(listing) == ["gemini-4-neon-xhigh", "gemini-3.8-flash-high"]     # agy models: name, description
     with pytest.raises(A.AssistantError, match="effort_in_model must be"):

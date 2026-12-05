@@ -235,8 +235,12 @@ def efforts(a: dict) -> dict:
 
 
 def _model_names(text: str) -> list[str]:
-    """Model names from a program's listing: one per line, or JSON (a list, or objects with
-    id / slug / model / name), as some programs print their catalog."""
+    """Model names from a program's listing: one per line, or JSON (a list of names or of
+    objects with id / slug / model / name, possibly under a key such as "models" or "data"),
+    as some programs print their catalog. In JSON only the models themselves are read, never
+    what is nested inside one: a model's details (its reasoning levels, service tiers, ...)
+    hold names too, and `codex debug models` gave "standard" that way (2026-12-05), which
+    a test battery then passed to Codex as a model."""
     import json as _json
     try:
         data = _json.loads(text)
@@ -249,22 +253,23 @@ def _model_names(text: str) -> list[str]:
             if first and _re.fullmatch(r"[\w.\-/:@#]+", first) and (len(line.split()) == 1 or _re.search(r"[\d/\-]", first)):
                 names.append(first)
         return list(dict.fromkeys(names))
-    found: list[str] = []
 
-    def walk(x):
+    def name_of(x) -> str | None:
+        if isinstance(x, str):
+            return x if x and " " not in x else None
         if isinstance(x, dict):
             for k in ("slug", "id", "model", "name"):
-                if isinstance(x.get(k), str) and " " not in x[k]:
-                    found.append(x[k])
-                    break
-            for v in x.values():
-                if isinstance(v, (list, dict)):
-                    walk(v)
-        elif isinstance(x, list):
-            for v in x:
-                walk(v) if not isinstance(v, str) else found.append(v)
-    walk(data)
-    return list(dict.fromkeys(n for n in found if n))
+                if isinstance(x.get(k), str) and x[k] and " " not in x[k]:
+                    return x[k]
+        return None
+
+    items = data
+    if isinstance(data, dict):           # {"models": [...]} or {"data": [...]}: the first list of models
+        items = next((v for k, v in data.items() if k in ("models", "data", "items") and isinstance(v, list)),
+                     next((v for v in data.values() if isinstance(v, list)), []))
+    if not isinstance(items, list):
+        return []
+    return list(dict.fromkeys(n for n in map(name_of, items) if n))
 
 
 GUIDE = "rhythmock/docs/TESTING_AGENTS.md"
