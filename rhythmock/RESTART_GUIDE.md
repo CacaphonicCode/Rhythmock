@@ -79,7 +79,7 @@ Best option when allowed: the kit never moves.
 ```sh
 ldd --version | head -1          # glibc must be 2.28 or newer for the klayout wheel (RHEL/Rocky 8+, Ubuntu 20.04+)
 python3 --version                # need 3.10+
-git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
+git clone git@github.com:CacaphonicCode/Rhythmock.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 pytest                           # 142 passed; tests that need ngspice, klayout or a browser are skipped without them
@@ -98,7 +98,7 @@ if the owner's licence allows it.
 sudo apt update && sudo apt install -y python3-venv git ngspice
 # KLayout application: Ubuntu's own package is too old on 22.04 (0.26.2 crashes on the deck);
 # install the current .deb for your Ubuntu version from https://www.klayout.de/build.html
-cd ~ && git clone git@github.com:CacaphonicCode/Rhythmock-public.git && cd Rhythmock/rhythmock
+cd ~ && git clone git@github.com:CacaphonicCode/Rhythmock.git && cd Rhythmock/rhythmock
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]" && pytest
 ```

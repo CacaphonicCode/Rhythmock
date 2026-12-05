@@ -81,7 +81,7 @@ cells, FreePDK45, this computer):
 ## v0.48.0 (2026-12-04): published under the GPL; larger layouts faster
 
 The owner is publishing Rhythmock on GitHub under GPL-3.0-or-later, in a new
-repository (`CacaphonicCode/Rhythmock-public`) with a cleaned history, and no
+repository (`CacaphonicCode/Rhythmock`) with a cleaned history, and no
 longer uses the confidential kit.
 
 * Licence: `LICENSE` is the GNU GPL version 3 (FSF text); the package header
