@@ -44,6 +44,8 @@ UI_ENDPOINTS = {
     "/api/testbattery": None,
     "/api/testbattery/runs": None,
     "/api/testbattery/chart": None,   # its charts (PNG files in the results folder)
+    "/api/testbattery/picture": None, # a run's layout picture (runs/<run>/layout.png)
+    "/api/testbattery/open": None,    # a run's workspace copied into the workspaces and opened in the page
     "/api/testbattery/plan": None,
     "/api/testbattery/start": None,
     "/api/testbattery/resume": None,
