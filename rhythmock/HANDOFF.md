@@ -16,6 +16,31 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.48.0 (2026-12-04): published under the GPL; larger layouts faster
+
+The owner is publishing Rhythmock on GitHub under GPL-3.0-or-later, in a new
+repository (`CacaphonicCode/Rhythmock-public`) with a cleaned history, and no
+longer uses the confidential kit.
+
+* Licence: `LICENSE` is the GNU GPL version 3 (FSF text); the package header
+  and `pyproject.toml` say GPL-3.0-or-later; `README.md` has the notice.
+* Documents no longer refer to the confidential kit, the university machine or
+  the owner's reminders list. The rules for licensed kits are general now
+  (`FOR_FUTURE_MODELS.md` section 2); backlog part A is the plan for bringing up
+  any commercial kit. `REMINDERS.md` is git-ignored and read by agents when
+  present. The test that read the old kit's names from its export script is gone
+  (`test_kits.py`); the `.gitignore` test still guards every licensed kit.
+* `runbook.md` (the basics on one page) and `pixi run test-short`.
+* Speed: `Layout.objects` keeps the ids of placed cells (`layout._Objects`), so
+  the device guard (`celldevices`) and instance lookups no longer go through all
+  objects for every edit. The history notes the working copy's file sizes and
+  times when it records a step, and the save passes what it wrote: saving an
+  edit and the page's refresh no longer read and hash the whole layout. 50,000
+  rectangles added 1,000 at a time: 43 s -> 9.4 s; the history check of a page
+  refresh at that size: 81 ms -> under 1 ms (backlog B13 has the rest).
+* Verified: full suite 450 passed, 30 skipped (the Magic, kpex and FasterCap
+  comparisons, not built here); short suite 353 passed in 87 s.
+
 ## v0.47.0 (2026-12-04): run folders that can be moved and analysed on their own
 
 The owner: every result of an agent's run in its own folder, easy to analyse
@@ -1510,14 +1535,14 @@ name to `SUPPORTED`, add a case to `tests/test_drc.py` using `mini.tf`.
 
 ## Things worth doing next
 
-**See `docs/BACKLOG.md`.** It lists everything that is left (real kit, agent
+**See `docs/BACKLOG.md`.** It lists everything that is left (bringing up a commercial kit, agent
 runs on the larger tasks, transistor generator, DEF, router, Virtuoso and
 Windows checks) with steps and acceptance checks.
 
 ## Development conventions
 
 * The rules for working on the project are in `../FOR_FUTURE_MODELS.md`
-  (git, commits, tests, confidential kit); the points below are the
+  (git, commits, tests, licensed kits); the points below are the
   code-level ones.
 * `pytest` must stay green; add a test with every rule type or tool.
 * Kit files are never edited in place and nothing kit-specific goes in code.

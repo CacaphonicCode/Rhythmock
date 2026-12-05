@@ -51,16 +51,73 @@ class LayoutError(Exception):
     pass
 
 
+class _Objects(dict):
+    """A layout's objects by id, which also keeps the ids of its placed cells, in order.
+    Placed cells are looked up for every edit (celldevices.guard, unique instance names);
+    finding them by going through all objects made adding N shapes take N * N steps. The
+    index follows every change made through the dictionary, whoever makes it."""
+
+    def __init__(self, *args, **kw):
+        super().__init__()
+        self.inst_ids: dict[str, None] = {}
+        self.update(*args, **kw)
+
+    def __setitem__(self, k, v):
+        super().__setitem__(k, v)
+        if v.get("type") == "inst":
+            self.inst_ids[k] = None
+        else:
+            self.inst_ids.pop(k, None)
+
+    def __delitem__(self, k):
+        super().__delitem__(k)
+        self.inst_ids.pop(k, None)
+
+    def pop(self, k, *default):
+        self.inst_ids.pop(k, None)
+        return super().pop(k, *default)
+
+    def popitem(self):
+        k, v = super().popitem()
+        self.inst_ids.pop(k, None)
+        return k, v
+
+    def clear(self):
+        super().clear()
+        self.inst_ids.clear()
+
+    def update(self, *args, **kw):
+        for k, v in dict(*args, **kw).items():
+            self[k] = v
+
+    def setdefault(self, k, default=None):
+        if k not in self:
+            self[k] = default
+        return self[k]
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
+
 class Layout:
     def __init__(self, pdk: Pdk, name: str = "top"):
         self.pdk = pdk
         self.name = name
-        self.objects: dict[str, dict] = {}
+        self.objects = {}
         self.constraints: list[dict] = []
         self._next = 1
         self._rev = 0
         self._cache: dict = {}
         self.constraints_frozen = False     # set by the harness to stop agents editing constraints
+
+    @property
+    def objects(self) -> _Objects:
+        return self._objects
+
+    @objects.setter
+    def objects(self, value: dict):
+        self._objects = value if isinstance(value, _Objects) else _Objects(value)
 
     # ------------------------------------------------------------ helpers
     def _d(self, v: float) -> int:
@@ -179,8 +236,8 @@ class Layout:
                 raise LayoutError(f"unknown library cell '{o['master']}'")
             if o.get("orient", "R0") not in ORIENTS:
                 raise LayoutError(f"orient must be one of {list(ORIENTS)}")
-            for other in self.objects.values():
-                if other["type"] == "inst" and other["name"] == o["name"] and other.get("id") != o.get("id"):
+            for other in self.instances():
+                if other["name"] == o["name"] and other.get("id") != o.get("id"):
                     raise LayoutError(f"instance name '{o['name']}' already placed (id {other['id']})")
         elif t in ("rect", "polygon", "path", "label"):
             if o["layer"] not in layers:
@@ -420,13 +477,14 @@ class Layout:
         return out
 
     def instance(self, name: str) -> dict | None:
-        for o in self.objects.values():
-            if o["type"] == "inst" and o["name"] == name:
+        for o in self.instances():
+            if o["name"] == name:
                 return o
         return None
 
     def instances(self) -> list[dict]:
-        return [o for o in self.objects.values() if o["type"] == "inst"]
+        objs = self.objects
+        return [objs[i] for i in objs.inst_ids]
 
     # --------------------------------------------------------- constraints
     def add_constraint(self, kind: str, bbox: list[float], layers="all", mode: str = "notify",

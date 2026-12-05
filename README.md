@@ -14,16 +14,14 @@ environment with an MCP server that AI agents use to lay out circuits. It:
   and edit.
 
 > **Models: read `FOR_FUTURE_MODELS.md` first** (rules, reading order,
-> checklists). Then `REMINDERS.md`: the owner's open items, which you mention
-> at the start of every session and after each task.
+> checklists). `runbook.md` has the basics on one page.
 >
 > **The owner is not a chip designer.** `OWNER_GUIDE.md` explains the project
-> and every term in plain words; `FILES_TO_COLLECT.md` tells them, step by
-> step, which files to fetch from the university machine and how.
+> and every term in plain words.
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.47.0, 464
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.48.0, 450
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -32,17 +30,10 @@ simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
 agents (Claude Sonnet and Haiku) have finished three small layout tasks with
 it. Details and how each part was verified: `rhythmock/HANDOFF.md`.
 
-**The goal now is to match a real kit:** the confidential kit on the owner's
-university Cadence machine, covered by a confidentiality agreement (NDA).
-Every needed kit file has been located there; what is known about it is only
-in `VM-PDK-Exporter.md` and `FILES_TO_COLLECT.md`, and the owner's own records
-stay in `USER-DATA/kit_records/`, which git ignores. What is open:
-
-* the owner's five items in `REMINDERS.md` (rule-deck path, NDA clearance and
-  export, reference results from Calibre, custom via cells, a fresh kit
-  summary);
-* everything else, with steps and a check for when it is done:
-  `rhythmock/docs/BACKLOG.md`.
+Commercial kits work the same way: anyone with one can load it on their own
+machine (it stays out of git, see `USER-DATA/` below); none has been tried
+yet. What is left, with steps and a check for when each item is done:
+`rhythmock/docs/BACKLOG.md`.
 
 ## Files
 
@@ -50,18 +41,12 @@ stay in `USER-DATA/kit_records/`, which git ignores. What is open:
 |---|---|
 | `README.md` | this file |
 | `pixi.toml`, `pixi.lock` | every dependency and its exact version, for every platform (see What you need) |
+| `runbook.md` | the basics on one page: what it does, how to use it, how it works |
 | `FOR_FUTURE_MODELS.md` | **instructions for models**: rules, reading order, checklists, supervision, pitfalls |
 | `OWNER_GUIDE.md` | for the owner: what the project is, glossary, what each open item means, how to start a new model |
-| `FILES_TO_COLLECT.md` | for the owner: every file and fact to fetch from the university machine by hand, with commands and checks |
-| `REMINDERS.md` | the owner's open items, and the `--nda-ok` deck fix to make before the export |
-| `USER-DATA/` | **everything that is yours, ignored by git**: workspaces, kits (`USER-DATA/ProcessDesignKit/`, one folder each; only the free `freepdk45/` is in git, so the real kit goes in its own folder there), your AI-program list (`agents/`), your kit records (`kit_records/`). See `USER-DATA/README.md` |
+| `USER-DATA/` | **everything that is yours, ignored by git**: workspaces, kits (`USER-DATA/ProcessDesignKit/`, one folder each; only the open kits `freepdk45/` and `gf180mcu/` are in git, so a licensed kit goes in its own folder there), your AI-program list (`agents/`). See `USER-DATA/README.md` |
 | `rhythmock/` | the mock environment. Start with `rhythmock/docs/BACKLOG.md` (what is left), `HANDOFF.md` (state, module map), `RESTART_GUIDE.md` (installation) |
-| `VM-PDK-Exporter.py` | runs on the university machine. Summarises the real kit without revealing NDA data, or (`--nda-ok`) exports it after clearance |
-| `test_VM-PDK-Exporter.sh` | regression test for `VM-PDK-Exporter.py` (`bash test_VM-PDK-Exporter.sh`, expect 43 passed) |
-| `VM-PDK-Exporter.md` | guide to `VM-PDK-Exporter.py`, and everything known about the real kit |
-
-Files travel to and from the university machine with the file-transfer helper, which lives
-in its own repository (cloned next to this one).
+| `LICENSE` | the GNU General Public License, version 3 |
 
 ## What you need
 
@@ -106,7 +91,7 @@ from `pixi.lock` by itself. `pixi run rhythmock` alone prints this guide.
 
 | command | what it does |
 |---|---|
-| `pixi run test` | **Checks the installation.** Runs all automatic tests (194, about a minute and a half). The last line should say `... passed` and no `failed`. |
+| `pixi run test` | **Checks the installation.** Runs all automatic tests (about 460; a few minutes). The last line should say `... passed` and no `failed`. |
 | `pixi run ui` | **Starts rhythmock**, for you and for AI agents, in one program: the **web UI** at http://127.0.0.1:8800 (open it in a browser once the terminal says `web UI ready`; the first start after an update or a restart can take a minute, and until then the browser says "unable to connect") and the **MCP server** agents connect to at http://127.0.0.1:8765/mcp. Everything can be done in the web UI, step by step from an empty workspace: Verilog, schematic, layout, DRC, LVS and SPICE simulation. An agent connected to it works on the same designs, and you watch it there. Stop with Ctrl+C. |
 | `pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4` | **Runs the whole chain once** on an example circuit, a 4-bit counter: Verilog, then schematic, placed and wired layout, DRC, LVS, and a GDS file plus a picture in `workspace/counter4/`. Should end with `DRC : clean` and `LVS : match`. |
 | `pixi run mcp` | **The same server, started by an agent's program.** Only for agent programs that cannot connect to a web address and must start the server themselves (it then talks through its input and output, and also serves the web UI at http://127.0.0.1:8800). You don't type this yourself; see "Connecting an AI agent". Options: `pixi run mcp --help`. |
@@ -311,9 +296,9 @@ the settings that cannot be found by looking at the files.
 
 **Your own data: `USER-DATA/`.** Workspaces (`USER-DATA/workspaces/`, with
 `default/` for commands that name none), kits (`USER-DATA/ProcessDesignKit/`),
-your own AI-program list, if you made one (`USER-DATA/agents/assistants.toml`), and your notes about
-the real kit (`USER-DATA/kit_records/`) are all in one folder, which git
-ignores except its READMEs, the example AI-program list and the free kit.
+and your own AI-program list, if you made one (`USER-DATA/agents/assistants.toml`), are
+all in one folder, which git ignores except its READMEs, the example AI-program
+list and the open kits.
 
 **Every tool from the command line.** Anything an AI agent can do through
 MCP, a script can do with `rhythmock tool`: the same 47 tools, with the same
@@ -344,5 +329,13 @@ together with `pixi.lock`. Setting up by hand without pixi:
 
 ## Licence
 
-Licensed under the GNU GPL, version 3 or later; see `LICENSE`. The bundled open kit files keep their own
-licences (`rhythmock/THIRD_PARTY.md`).
+Copyright (C) 2026 CacaphonicCode.
+
+Rhythmock is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version (`SPDX-License-Identifier: GPL-3.0-or-later`). It is distributed in the
+hope that it will be useful, but WITHOUT ANY WARRANTY; see `LICENSE` for the
+full text.
+
+The bundled open kit files keep their own licences (`rhythmock/THIRD_PARTY.md`).

@@ -15,7 +15,7 @@ Who can do an item:
 | mark | meaning |
 |---|---|
 | ANY | any machine with this repository (the development sandbox included) |
-| KIT | the machine where the owner's private kit is allowed to be |
+| KIT | a machine where a licensed (commercial) kit is allowed to be |
 | EDA | needs Virtuoso / Calibre: the owner does a step and brings files back |
 | OS | needs native Windows or macOS |
 
@@ -35,7 +35,7 @@ Who can do an item:
    goes there, or the owner's rule "whatever MCP can do, the GUI can do" breaks.
 5. A rule is either checked or listed under `unsupported_rules`. Never ignore
    one silently.
-6. **Private kit:** it lives in its own folder in `USER-DATA/ProcessDesignKit/`
+6. **Licensed kit:** it lives in its own folder in `USER-DATA/ProcessDesignKit/`
    (git ignores every folder there but the open-source kits). Nothing from it
    goes into git, tests, documents, commit messages or off the machine: no
    file, no value, no layer or cell name. Tests use `tests/data/minipdk`
@@ -44,7 +44,10 @@ Who can do an item:
 
 ---
 
-## Part A: the owner's real kit (in this order)
+## Part A: bringing up a commercial kit (in this order)
+
+No commercial kit has been loaded yet. These are the steps for whoever has one on a
+machine where it is allowed to be.
 
 ### A1. Bring the kit up — KIT
 
@@ -56,9 +59,8 @@ names the fix for each problem.
 **Steps.**
 1. `rhythmock pdk new <kit>` (makes `USER-DATA/ProcessDesignKit/<kit>/`, which
    git ignores, with labeled folders for the kit's files); put each file in
-   its folder (rhythmock reads them from there); take the settings from the
-   owner's half-filled template in `USER-DATA/kit_records/` into the kit's
-   `pdk.toml`, without its `[files]` paths. `docs/PDK_GUIDE.md` explains each key,
+   its folder (rhythmock reads them from there); fill in the kit's `pdk.toml`
+   (only the settings that cannot be found by looking). `docs/PDK_GUIDE.md` explains each key,
    `docs/FILES_NEEDED.md` says which files are needed and where they usually are.
 2. `rhythmock --pdk <kit> doctor`. Fix every `FAIL` it prints,
    re-run, repeat. Then read the `WARN` lines and decide for each (A2, A4, A5,
@@ -81,14 +83,14 @@ names the fix for each problem.
 | transistor LVS finds no devices or the wrong models | layer roles or model names | `[lvs.devices]`; doctor lists the MOS models the cell netlists use |
 | the flow leaves nets open | router limits (B5), or pins on a layer other than `[routing] pin_layer` | try `--utilization 0.4`; check `pin_layer` |
 
-### A2. Custom vias — EDA, then KIT (the owner's open item 4)
+### A2. Custom vias — EDA, then KIT
 
 **State.** Works end to end with a GDS of the via cells
 (`tests/test_doctor_compare.py`). The SKILL script that prepares the export
 has not been run in Virtuoso.
 
 **Steps.** `rhythmock --pdk <kit> via-cells --out via_export/` and
-follow the `README_via_cells.md` it writes (owner: run the SKILL script or
+follow the `README_via_cells.md` it writes (in Virtuoso: run the SKILL script or
 place the vias by hand, Stream Out, bring the GDS back; then add it to
 `[files] gds`).
 
@@ -100,16 +102,14 @@ name; if Stream Out renamed cells use `[custom_vias.<via>] cell = "..."`. If
 `via_cells.il` fails in Virtuoso, the README has the manual way; fix the
 script from the error message and keep it in sync with `doctor._SKILL`.
 
-### A3. Prove agreement with Calibre — EDA, then KIT (the owner's open item 3)
+### A3. Prove agreement with Calibre — EDA, then KIT
 
 **State.** `rhythmock compare` exists and is tested with results files that the
 tests write in Calibre's ASCII format. It has **never read a real Calibre
 file**. Against an independent *open* deck for FreePDK45, rhythmock agrees
 (`docs/LIMITATIONS.md`, `tests/test_crosscheck_deck.py`).
 
-**What the owner makes in Virtuoso** (the owner's step-by-step version, with
-every click, is items B1 to B4 of `FILES_TO_COLLECT.md` in the top
-folder; keep the two in agreement). Three small layouts are enough:
+**What to make in Virtuoso.** Three small layouts are enough:
 an inverter and a NAND that pass sign-off, and one layout with deliberate
 errors: a wire below minimum width, two wires too close, a via with too little
 metal around it, a contact partly outside its metal, a shape off the
@@ -153,7 +153,7 @@ kit, `compare` on the library's own NAND2_X1 with an empty (clean) results
 file reports 16 rhythmock-only markers (`minSpacing(poly,contact)`,
 `minEnclosure(nimplant|pimplant,contact)`), all inside the cell. The open
 deck does not flag them either, so for the open kit they are a difference of
-rule interpretation that nobody has resolved; on the real kit, rows like
+rule interpretation that nobody has resolved; on a commercial kit, rows like
 these are the first thing to explain (tried 2026-11-15; LVS agreed).
 
 ### A4. Rule kinds that are not checked — ANY (which kinds: KIT)
@@ -211,7 +211,7 @@ matches and `schematic_elements_not_compared` is empty.
 gives a `bulk_not_tied` error that says which tap to draw. **Missing:** the
 automatic placer does not insert tap cells, so a standard-cell design fails
 transistor LVS under `bulk = "extract"`. The open library has no tap cells,
-which is why it uses `assume_supply`; the owner's library has tap cells.
+which is why it uses `assume_supply`; commercial libraries usually have them.
 
 **Steps.**
 1. `pdk.toml`: new keys `[stdcell] tap_cell = "<cell>"` and
@@ -228,30 +228,23 @@ which is why it uses `assume_supply`; the owner's library has tap cells.
    in a temporary directory (the test in `tests/test_doctor_compare.py` that
    writes a via GDS shows how to create a cell with `klayout.db`).
 **Done when** `mux2` placed and routed with that kit copy matches at
-transistor level with `bulk = "extract"`, and on the real kit the flows of A1
+transistor level with `bulk = "extract"`, and on a kit with tap cells the flows of A1
 match at transistor level.
 
 ### A7. Simulation with the kit's models — KIT
 
 **State.** `[spice]` in `pdk.toml` takes `models` (files that are included) or
 `model_libs` (`[file, section]` pairs) and `compat = "hs"` for HSPICE-style
-model files; tested only with the open models. Model files stay on the
-owner's machine and are never exported.
+model files; tested with the open models (FreePDK45, GF180MCU). A licensed
+kit's model files stay on the machine where that kit is allowed to be.
 **Steps.** Fill `[spice]`; `rhythmock --pdk ... --workspace ws sim mux2 --source both`.
 **Done when** schematic and extracted layout give the same logic table. If
 ngspice rejects the model files, try `compat = "hs"`, then read ngspice's
 message: unsupported model levels cannot be fixed here; say so to the owner.
 
-### A8. Rule decks and the kit export script — the owner first
-
-The export script in the top folder (`VM-PDK-Exporter.py --nda-ok`) does not find
-the sign-off decks yet. That waits for two things from the owner (deck path,
-NDA clearance); the exact change is described in the top folder's
-`REMINDERS.md`. Do not change that script before the owner says so.
-
 ---
 
-## Part B: without the kit
+## Part B: without a commercial kit
 
 ### B1. Agent runs on the larger tasks — ANY (costs agent tokens)
 
@@ -464,6 +457,38 @@ gaps, so swapping to another open rule-based extractor would gain nothing.
 * Magic's technology file is made for GF180MCU only. Another open kit that
   open_pdks covers (sky130) would need its sources and options added to
   `tools/magic/build.py`.
+
+### B13. Large layouts: millions, then billions of rectangles — ANY
+
+**State (v0.48.0, measured 2026-12-04 on rectangles added 1,000 per call).** At
+50,000 rectangles: adding them took 9.4 s (43 s before v0.48.0, which indexed
+placed cells and stopped re-reading the layout for every save and page
+refresh); one more edit 0.38 s; a full check (`design_status`, DRC and LVS)
+4.6 s. What still grows with the layout on every edit: writing all of
+`layout.json`, and a full copy of it as the undo step (`history/steps/`). Every
+object is a Python dict (about 600 bytes per rectangle), so memory limits a
+layout to a few million rectangles. Real tools reach billions because a cell is
+drawn once and placed many times (hierarchy), in a C++ database.
+
+**Steps.**
+1. Keep geometry in KLayout's own database (`klayout.db.Layout`, already used for
+   checks and pictures) instead of dicts; keep ids and the agent-facing JSON
+   only for what an agent asks about (`layout_query` with a box or a limit).
+2. Hierarchy: cells of the design itself (not only library cells), placed as
+   arrays where possible; `rhythmock-layout-2` stores cells and placements.
+3. Saving: write only what changed (an edit log next to a periodic full copy),
+   and make undo steps differences instead of full copies; keep the on-disk
+   history readable by every process, as now (`history.py`).
+4. Checks: DRC area by area (KLayout's tiled or deep mode), and only where an
+   edit changed something; LVS hierarchical.
+5. A benchmark in `tests/` (marked slow) that pins the time per edit.
+
+**Done when** an edit at 1,000,000 rectangles takes under 0.1 s and a layout of
+a billion rectangles (as arrays of placed cells) opens, renders and checks.
+
+**Traps.** Every tool's answer and the web page read objects by id; keep that
+working for small designs while large ones are answered by area. The history
+is shared by several processes through files: keep it so.
 
 ### B7. Smaller items — ANY
 

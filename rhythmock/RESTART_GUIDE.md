@@ -20,14 +20,14 @@ The owner's goals, in their words and order of importance:
 4. A UI to watch agents and edit by hand; import and export of files Virtuoso can read.
 5. Everything reproducible from the repository.
 
-Why you are here: the bundled kit is open (FreePDK45). The owner has, or can
-get, real kit files that must not be uploaded to an online chat. Your job is
-to make rhythmock accurate for that kit, locally.
+The bundled kits are open (FreePDK45, GF180MCU). Someone with a licensed
+(commercial) kit can load it locally; its files must never be uploaded to an
+online chat or committed.
 
-## 2. Rules, including those for private kit files
+## 2. Rules, including those for licensed kit files
 
-`../FOR_FUTURE_MODELS.md`, section 2 (confidential kit) and section 5 (how to
-work). In short: private kits live in `USER-DATA/ProcessDesignKit/<name>/` (git-ignored) and
+`../FOR_FUTURE_MODELS.md`, section 2 (licensed kits) and section 5 (how to
+work). In short: licensed kits live in `USER-DATA/ProcessDesignKit/<name>/` (git-ignored) and
 nothing from them goes into code, tests, documents, commits or off the
 machine; tests for new rule kinds use the invented kit `tests/data/minipdk/`.
 
@@ -227,8 +227,8 @@ Not verified, in rough order of risk:
 ## 7. Work plan
 
 1. **Baseline.** Install, run `pixi run test` and the `counter4` flow (section 3.5). If
-   anything fails on this machine, fix that before touching a private kit.
-2. **Then follow `docs/BACKLOG.md`.** Part A is the owner's real kit, in order
+   anything fails on this machine, fix that before touching a licensed kit.
+2. **Then follow `docs/BACKLOG.md`.** Part A is bringing up a commercial kit, in order
    (bring-up with `rhythmock doctor`, custom vias, comparison with Calibre, rule
    gaps); part B is work that needs no kit; part C needs Virtuoso or another
    operating system. Every item there has steps and a "done when" check.

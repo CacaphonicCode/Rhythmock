@@ -22,7 +22,11 @@ and the command line see each other's work. Two things sit next to it, in
 
 A state is compared by a hash of its content, not by file times, so a call that
 changes nothing adds no step, and undoing back to the saved state counts as
-saved again.
+saved again. To avoid reading and hashing a large layout on every edit and every
+page refresh, the index also notes the size and modification time of both files
+as they were when the current step was recorded (`files`); while they are
+unchanged, the current step's hash is the working copy's. A file changed by
+anything else gets another time or size, and is then read and hashed again.
 """
 from __future__ import annotations
 
@@ -80,6 +84,27 @@ class History:
                 out[n] = None
         return out
 
+    def _stamp(self) -> dict:
+        """Size and modification time of the working copy's files (None: no file)."""
+        out = {}
+        for n in FILES:
+            try:
+                st = (self.dir / f"{n}.json").stat()
+                out[n] = [st.st_mtime_ns, st.st_size]
+            except FileNotFoundError:
+                out[n] = None
+        return out
+
+    def _known_hash(self, idx: dict) -> str | None:
+        """The working copy's hash without reading it, when its files are exactly as
+        they were when the current step was recorded; else None."""
+        if idx["cursor"] >= 0 and idx.get("files") is not None and idx["files"] == self._stamp():
+            return self._current_hash(idx)
+        return None
+
+    def _working_hash(self, idx: dict) -> str:
+        return self._known_hash(idx) or state_hash(self.read_state())
+
     def write_state(self, state: dict):
         """Put a recorded state back into the working copy."""
         for n in FILES:
@@ -128,7 +153,7 @@ class History:
             lock.unlink(missing_ok=True)
 
     # -------------------------------------------------------------- steps
-    def _append(self, idx: dict, state: dict, by: str, what: str):
+    def _append(self, idx: dict, state: dict, by: str, what: str, digest: str | None = None):
         for s in idx["steps"][idx["cursor"] + 1:]:          # a new change ends the redo branch
             (self.hdir / "steps" / s["file"]).unlink(missing_ok=True)
         del idx["steps"][idx["cursor"] + 1:]
@@ -137,7 +162,7 @@ class History:
         name = f"{n:06d}.json"
         _write_json(self.hdir / "steps" / name, state)
         idx["steps"].append({"n": n, "file": name, "by": by, "what": what,
-                             "time": time.strftime("%Y-%m-%d %H:%M:%S"), "hash": state_hash(state)})
+                             "time": time.strftime("%Y-%m-%d %H:%M:%S"), "hash": digest or state_hash(state)})
         while len(idx["steps"]) > MAX_STEPS:
             old = idx["steps"].pop(0)
             (self.hdir / "steps" / old["file"]).unlink(missing_ok=True)
@@ -152,29 +177,47 @@ class History:
         design's first recorded edit, or someone changed the files without rhythmock."""
         with self._locked():
             idx = self._index()
+            if self._known_hash(idx) is not None:
+                return                                  # the files are as last recorded
             state = self.read_state()
             if all(v is None for v in state.values()):
                 return
-            if state_hash(state) != self._current_hash(idx):
-                self._append(idx, state, "unknown", "as found" if not idx["steps"] else "changed outside rhythmock")
-                self._put_index(idx)
+            digest = state_hash(state)
+            if digest != self._current_hash(idx):
+                self._append(idx, state, "unknown", "as found" if not idx["steps"] else "changed outside rhythmock",
+                             digest)
+            idx["files"] = self._stamp()
+            self._put_index(idx)
 
-    def record(self, by: str, what: str) -> bool:
-        """Call after writing an edit. Returns False when nothing changed."""
+    def record(self, by: str, what: str, written: dict | None = None) -> bool:
+        """Call after writing an edit. `written`: the content just written to some of the
+        files ({"layout": ...}), so they need not be read back. Returns False when
+        nothing changed."""
         with self._locked():
             idx = self._index()
-            state = self.read_state()
-            if state_hash(state) == self._current_hash(idx):
-                return False
-            self._append(idx, state, by, what)
+            state = self.read_state() if not written else \
+                {n: written[n] if n in written else self._read_one(n) for n in FILES}
+            digest = state_hash(state)
+            if digest != self._current_hash(idx):
+                self._append(idx, state, by, what, digest)
+                changed = True
+            else:
+                changed = False
+            idx["files"] = self._stamp()
             self._put_index(idx)
-            return True
+            return changed
+
+    def _read_one(self, n: str):
+        try:
+            return json.loads((self.dir / f"{n}.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
 
     def _move(self, by: str, step: int, n: int) -> list[dict]:
         moved = []
         with self._locked():
             idx = self._index()
-            if idx["cursor"] >= 0 and state_hash(self.read_state()) != self._current_hash(idx):
+            if idx["cursor"] >= 0 and self._working_hash(idx) != self._current_hash(idx):
                 raise HistoryError("the design files were changed without rhythmock since the last recorded "
                                    "step; make any edit (or save) first so that state is recorded")
             for _ in range(n):
@@ -193,6 +236,7 @@ class History:
                 moved.append({k: s[k] for k in ("what", "by", "time")})
             if moved:
                 self.write_state(self._load("steps", idx["steps"][idx["cursor"]]["file"]))
+                idx["files"] = self._stamp()
                 self._put_index(idx)
         return moved
 
@@ -217,6 +261,7 @@ class History:
             idx["saved"].append(entry)
             if state_hash(state) != self._current_hash(idx):
                 self._append(idx, state, by, "changed outside rhythmock")
+                idx["files"] = self._stamp()
             self._put_index(idx)
         return {k: entry[k] for k in ("version", "label", "by", "time")}
 
@@ -237,7 +282,7 @@ class History:
     # ------------------------------------------------------------ summary
     def summary(self, limit: int = 10) -> dict:
         idx = self._index()
-        cur_hash = state_hash(self.read_state())
+        cur_hash = self._working_hash(idx)
         steps, c = idx["steps"], idx["cursor"]
         last = idx["saved"][-1] if idx["saved"] else None
         # changes since the last save: steps back from the current one to a step with the saved content

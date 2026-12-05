@@ -1,5 +1,6 @@
-# Copyright (c) 2026 the owner of the Rhythmock repository (GitHub user CacaphonicCode).
-# Licensed under the GNU GPL, version 3 or later.
-# See LICENSE in the Rhythmock repository.
+# Copyright (C) 2026 CacaphonicCode
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Rhythmock is free software: you can redistribute it and/or modify it under the terms of the
+# GNU General Public License, version 3 or (at your option) any later version; see LICENSE.
 """rhythmock - a mock Virtuoso-like schematic/layout environment driven by real PDK files."""
-__version__ = "0.31.0"
+__version__ = "0.48.0"

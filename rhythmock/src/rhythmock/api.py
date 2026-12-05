@@ -152,12 +152,15 @@ class Session:
             h.before_change()
         except HistoryError as e:
             raise ApiError(str(e)) from e
+        written = {}
         if design in self._sch:
-            self._write(design, "schematic", self._sch[design].to_json())
+            written["schematic"] = self._sch[design].to_json()
+            self._write(design, "schematic", written["schematic"])
         if design in self._lay:
-            self._write(design, "layout", self._lay[design].to_json())
+            written["layout"] = self._lay[design].to_json()
+            self._write(design, "layout", written["layout"])
         try:
-            h.record(self.role, what)
+            h.record(self.role, what, written)
         except HistoryError as e:
             raise ApiError(str(e)) from e
 

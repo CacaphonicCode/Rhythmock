@@ -2,7 +2,7 @@
 
 For a model (or person) starting fresh on a computer where an agent program
 that rhythmock has not been tested with is installed. Read
-`../../FOR_FUTURE_MODELS.md` first (rules: confidential kit, git, tests).
+`../../FOR_FUTURE_MODELS.md` first (rules: licensed kits, git, tests).
 
 ## Why this exists
 

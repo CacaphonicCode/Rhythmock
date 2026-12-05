@@ -284,20 +284,20 @@ def _refuse_cell_changes(layout: Layout, olds: list[dict], news: list[dict]):
     if not (layout.instances() or any(n["type"] == "inst" for n in news)):
         return
     gone = {o["id"] for o in olds}
-    kept = [o for o in layout.objects.values() if o["id"] not in gone]
     new_drawn = _drawn_boxes(layout, news)
     new_insts = [n for n in news if n["type"] == "inst"]
     if not new_drawn and not new_insts:
         return
     touched = list(new_insts)
     if new_drawn:
-        for o in kept:
-            if o["type"] == "inst":
+        for o in layout.instances():
+            if o["id"] not in gone:
                 box = _bbox(_placed(layout, o))
                 if not box.empty() and any(b.touches(box) for b, _ in new_drawn):
                     touched.append(o)
     if not touched:
         return
+    kept = [o for o in layout.objects.values() if o["id"] not in gone]
     after = _drawn_boxes(layout, kept) + new_drawn
     if not after:
         return
