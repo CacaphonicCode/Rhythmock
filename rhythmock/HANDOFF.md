@@ -16,6 +16,16 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.50.1 (2026-12-05): pictures of each test battery run's design
+
+Asked by the owner: a test battery's results folder shows what each run made.
+While grading (`testbattery.grade`), `render_design` writes `runs/<run>/layout.png`
+(with DRC markers when not clean) and `runs/<run>/schematic.svg`; `SUMMARY.md` shows
+both and `RESULTS.md` has a small layout picture per run (a new first-but-one column).
+`pixi run test-battery --render FOLDER` (`render_battery`) makes them for a battery
+graded before, e.g. one copied from another computer, and writes its pages again.
+Tests in `test_testbattery_run.py`.
+
 ## v0.50.0 (2026-12-05): the page lends its agent address to tests of programs connected once
 
 A collaborator's test battery of Antigravity from the page was refused: Antigravity is

@@ -51,6 +51,7 @@ nothing more; **Carry on** later runs what is not finished, with the same settin
     pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on and off: both, by default
     pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>            # finish a test battery that was stopped
+    pixi run test-battery --render USER-DATA/test-battery/<folder>            # pictures for a battery graded before v0.50.1
 
 Options: `--cases` (categories such as `2-simple`, `2` or `simple`; names; patterns
 such as `*adder*`; default all); for one agent program `-a` (its name in the agent
@@ -107,9 +108,12 @@ design with the helpers takes about a minute and a few hundred thousand tokens
 * At the end (and after a stop) the runner prints where everything is: the
   results folder, `RESULTS.md`, each chart, `runs/` and `stopped/`; the page shows
   the same under **Show**.
-* `RESULTS.md`: one table row per run, totals per setup (agent program, model, effort, helpers),
-  and what every column means. `results.json`: the same as data.
-* `runs/<run>/SUMMARY.md`: that run in a few lines, the check's full answer, and
+* `RESULTS.md`: one table row per run, with a small picture of its layout, totals per
+  setup (agent program, model, effort, helpers), and what every column means.
+  `results.json`: the same as data.
+* `runs/<run>/layout.png` and `runs/<run>/schematic.svg`: the design as the run left
+  it (DRC markers drawn on the layout when it is not clean), made while grading.
+* `runs/<run>/SUMMARY.md`: that run in a few lines, its two pictures, the check's full answer, and
   where to read more: `report.txt` (every step and tool call, in order) and
   `verbose-log.txt` (the agent's reasoning step by step) of its agent run, the
   request it was given, and its workspace (open it in the page).
