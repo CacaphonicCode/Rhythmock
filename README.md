@@ -148,6 +148,29 @@ to approve each change an agent makes (any provider) in a box on the page.
 The MCP server has no matching tools for these: starting an agent is not a
 design operation, and an agent must not answer its own approval request.
 
+**Three ways to have an AI agent make a design.** rhythmock itself has no AI: the
+agent you pick does the work, through rhythmock's tools. On the **AI agents** tab:
+
+1. *Describe a module in words.* Press **Start from: Describe a module in words**,
+   replace NAME and DESCRIBE IT HERE (inputs and outputs, what it computes, any
+   clock or reset), and press **Run**. The agent writes the Verilog and a
+   self-checking testbench, then takes it to a finished layout that passes every check.
+2. *Implement Verilog you have.* Open the design and press **Implement with an AI
+   agent...** under its Verilog (on the Design tab), or press **Start from: Implement
+   Verilog** and paste the Verilog where it says. The agent keeps what the Verilog
+   does and makes it into a checked layout.
+3. *Anything else*, in your own words, in the same box.
+
+The filled-in request is yours to change before you press Run. When something
+important is left open (say, whether to favour speed, area or power), the agent
+can ask you: the question appears at the top of the page with a button per choice
+and a box for your own answer. With no page open (a test battery, a run left
+alone) it is told at once that nobody is there, chooses itself, and says what it
+chose. The same from a terminal:
+
+    pixi run rhythmock agent prompt "Design an 8-bit counter with enable and synchronous reset. Name the design cnt8."
+    pixi run rhythmock agent prompt "Implement the provided Verilog file mine.v as a layout that passes every check. Name the design mine." -f mine.v
+
 **Letting an AI work alone.** One command starts rhythmock, gives an AI
 agent from `assistants.toml` your request, waits until it is done, and prints
 a summary:
@@ -205,8 +228,8 @@ documentation, so check their first summary once. Claude Code gives its
 reasoning as summaries (`--thinking-display summarized`); without that flag
 it leaves the text out.
 
-**Untested programs carry a WARNING.** Only Claude Code has been tested with
-rhythmock so far. Every run of another program says, at the start and at the
+**Untested programs carry a WARNING.** Claude Code, Codex and Antigravity CLI
+have been tested with rhythmock. Every run of another program says, at the start and at the
 top of its summary and logs (and the web UI shows it next to the program's
 name), that it is untested: its results, token counts and reasoning log are
 not confirmed. To test one on a computer where it is installed: on the page's

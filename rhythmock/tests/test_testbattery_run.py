@@ -47,7 +47,7 @@ def stand_in(tmp_path, monkeypatch):
     return conf
 
 
-def test_a_battery_runs_grades_and_writes_its_results(tmp_path, stand_in):
+def test_a_battery_runs_grades_and_writes_its_results(tmp_path, stand_in, monkeypatch):
     combos = B.combinations(B.cases(["inv", "dff_rst"]), [None], [None], [True, False])
     assert [c["key"] for c in combos] == [
         "1-trivial__inv__default__default__helpers", "1-trivial__inv__default__default__no-helpers",
@@ -83,6 +83,29 @@ def test_a_battery_runs_grades_and_writes_its_results(tmp_path, stand_in):
     assert all((folder / "charts" / c).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" for c in charts)
     assert "![outcomes](charts/outcomes.png)" in results and "## Where everything is" in results
     assert str(folder / "runs") in B.where_text(folder) and "outcomes.png" in B.where_text(folder)
+    # pictures of each finished design, on its page and in the results table
+    assert ok["renders"] == {"layout": "layout.png", "schematic": "schematic.svg"}
+    assert (run / "layout.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n" and "<svg" in (run / "schematic.svg").read_text()
+    assert "![layout](layout.png)" in page and "![schematic](schematic.svg)" in page
+    assert f'<img src="runs/{ok["key"]}/layout.png" width="120">' in results
+    assert not (folder / "runs" / no["key"] / "layout.png").exists()        # no layout: no picture
+    # a battery graded before pictures were made gets them afterwards (pixi run test-battery --render)
+    (run / "layout.png").unlink(), (run / "schematic.svg").unlink()
+    r = json.loads((run / "result.json").read_text())
+    r.pop("renders")
+    (run / "result.json").write_text(json.dumps(r))
+    assert B.render_battery(folder, out=lambda *_: None) == 1
+    assert (run / "layout.png").exists() and "![layout](layout.png)" in (run / "SUMMARY.md").read_text()
+    # a finished run's workspace, copied into the workspaces to open in the page; the battery's stays as graded
+    from rhythmock import workspaces as W
+    monkeypatch.setattr(B, "results_root", lambda: tmp_path)
+    name = B.open_run("battery", ok["key"])
+    assert name == "tb-battery-1-trivial-inv-default-default-helpers" and B.open_run("battery", ok["key"]) == name
+    assert "inv" in W.Workspace(W.root() / name).designs() and (run / "workspace").is_dir()
+    assert B.picture("battery", ok["key"])[:4] == b"\x89PNG"
+    with pytest.raises(B.CaseError):
+        B.open_run("battery", "../../etc")
+    assert [r for r in B.progress("battery")["runs"] if r["key"] == ok["key"]][0]["picture"]
 
 
 def test_a_stopped_battery_resumes_where_it_stopped(tmp_path, stand_in):
@@ -265,7 +288,9 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
     from rhythmock.ui import serve
     listed = tmp_path / "listed.toml"                    # the program names its models and effort levels
     listed.write_text(stand_in.read_text() + 'models = ["m1", "m2"]\nefforts = ["low", "high"]\n')
-    httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=listed)
+    restarted = []                                       # the page's restart on another workspace, as a note
+    httpd = serve(Session(pdk, tmp_path / "ws"), port=0, block=False, assistants_path=listed,
+                  restart=restarted.append)
     try:
         with pw.sync_playwright() as p:
             browser = _browser(p)
@@ -320,6 +345,12 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
                                    "[...document.querySelectorAll('.tbcharts img')].every(i => i.complete && i.naturalWidth > 0)")
             assert "Results folder: " in page.inner_text("#tbwhere")
             assert "finished" in page.inner_text("#tball") and not errors
+            # the run's layout, small, and a button that opens a copy of its workspace in the page
+            page.wait_for_function("[...document.querySelectorAll('#tbshow img.tbpic')].some(i => i.complete && i.naturalWidth > 0)")
+            page.click("#tbshow [data-tbopen]")
+            assert _wait_until(lambda: restarted, 20) and restarted[0].startswith("tb-") and "inv" in restarted[0]
+            from rhythmock import workspaces as W
+            assert "inv" in W.Workspace(W.root() / restarted[0]).designs()
             browser.close()
     finally:
         httpd.shutdown()

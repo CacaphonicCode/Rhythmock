@@ -49,7 +49,12 @@ def main(argv=None) -> int:
     ap.add_argument("--pdk", help="kit (default: freepdk45, the one the cases are checked on)")
     ap.add_argument("--folder", help="the results folder (default: USER-DATA/test-battery/<time>-<name>)")
     ap.add_argument("--dry-run", action="store_true", help="list the runs and stop")
+    ap.add_argument("--render", metavar="FOLDER", help="a results folder of an earlier battery: make the pictures of "
+                                                       "its designs it has not got (layout.png, schematic.svg per run)")
     a = ap.parse_args(argv)
+    if a.render:
+        B.render_battery(Path(a.render).resolve())
+        return 0
 
     if a.resume:
         folder = Path(a.resume).resolve()

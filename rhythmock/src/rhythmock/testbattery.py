@@ -77,6 +77,8 @@ NO_HELPERS = ("\nThe automatic placement and routing tools are not available in 
               "draw the wiring yourself.")
 
 DEFINITIONS = """\
+* **layout**: the design's layout as the run left it (click for the full picture; DRC
+  markers are drawn on it when it is not clean). Each run's page also has its schematic.
 * **result**: *correct* = the layout is proven to do what `design.v` says (Yosys proof on
   the schematic, LVS from the layout to the schematic, the layout in SPICE agrees with
   the Verilog's values); *correct for N cycles* = the same, but for designs with memory
@@ -476,6 +478,7 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
     well = next((l for l in ("nwell", "Nwell", "NWELL") if l in S.pdk.tech.functions or l in lay.regions()), None)
     res["nwell_area_um2"] = round(lay.regions()[well].area() * S.pdk.dbu ** 2, 2) if well and well in lay.regions() \
         else (0.0 if box else None)
+    res["renders"] = render_design(S, design, run_dir, show_drc=not res["drc_clean"])
     if not box or not S.has_schematic(design):
         res.update(outcome="unfinished", why="no layout" if not box else "no schematic")
         return _gist(res)
@@ -500,6 +503,52 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
         res["why"] = "the logic is right but DRC is not clean"
     res.setdefault("why", v["verdict"])
     return _gist(res)
+
+
+def render_design(S, design: str, run_dir: Path, show_drc: bool = False) -> dict:
+    """Pictures of the design as the run left it, in the run's folder: layout.png (with the
+    DRC markers when it is not clean) and schematic.svg. Names of the files made, and why one
+    could not be made; a picture never changes the grade."""
+    out = {}
+    if S.lay(design).bbox() is not None:
+        try:
+            S.render(design, path=str(run_dir / "layout.png"), width=1200, show_drc=show_drc)
+            out["layout"] = "layout.png"
+        except Exception as e:
+            out["layout_problem"] = f"{type(e).__name__}: {e}"
+    if S.has_schematic(design):
+        try:
+            (run_dir / "schematic.svg").write_text(S.sch(design).to_svg(), encoding="utf-8")
+            out["schematic"] = "schematic.svg"
+        except Exception as e:
+            out["schematic_problem"] = f"{type(e).__name__}: {e}"
+    return out
+
+
+def render_battery(folder: Path, out=print) -> int:
+    """Pictures for every graded run of a test battery that has none yet (one run before
+    they were made, or copied from another computer), and its pages written again."""
+    from . import kits
+    from .api import Session
+    folder = Path(folder)
+    _, settings = saved_plan(folder)
+    results, made = [], 0
+    for f in sorted((folder / "runs").glob("*/result.json")):
+        res = json.loads(f.read_text())
+        run_dir, ws = f.parent, f.parent / "workspace"
+        if res.get("design") and not (res.get("renders") or {}).get("layout"):
+            try:
+                S = Session(kits.for_workspace(settings.get("pdk"), ws), ws)
+                res["renders"] = render_design(S, res["design"], run_dir, show_drc=not res.get("drc_clean"))
+                made += bool(res["renders"].get("layout"))
+            except Exception as e:
+                res["renders"] = {"layout_problem": f"{type(e).__name__}: {e}"}
+            f.write_text(json.dumps(res, indent=1, default=str))
+            (run_dir / "SUMMARY.md").write_text(summary_page(res))
+        results.append(res)
+    write_results(folder, results, settings)
+    out(f"{made} run(s) rendered; {folder / 'RESULTS.md'} written again")
+    return made
 
 
 def _gist(res: dict) -> dict:
@@ -540,6 +589,14 @@ def summary_page(res: dict) -> str:
             ("n-well area (um2)", res.get("nwell_area_um2")), ("stopped by a limit", res.get("stopped_by") or "no")]
     text = [f"# {res['key']}", "", res["gist"], "", "| | |", "|---|---|"]
     text += [f"| {k} | {v if v is not None else ''} |" for k, v in rows]
+    pics = res.get("renders") or {}
+    if pics.get("layout") or pics.get("schematic"):
+        text += ["", "## The design as the run left it", ""]
+        if pics.get("layout"):
+            text += [f"![layout]({pics['layout']})" + (" (DRC markers drawn where rules are broken)"
+                                                       if not res.get("drc_clean") else ""), ""]
+        if pics.get("schematic"):
+            text += [f"![schematic]({pics['schematic']})", ""]
     if res.get("check"):
         text += ["", "## The check against design.v", "", "```", res["check"]["text"], "```"]
     link = lambda p: f"[`{p}`]({p})" if p else "(none)"
@@ -556,7 +613,7 @@ def summary_page(res: dict) -> str:
 
 def write_results(folder: Path, results: list[dict], settings: dict):
     (folder / "results.json").write_text(json.dumps(results, indent=1, default=str))
-    head = ["case", "category", "agent", "model", "effort", "helpers", "result", "minutes", "CPU s", "tokens (k)", "tool calls",
+    head = ["case", "layout", "category", "agent", "model", "effort", "helpers", "result", "minutes", "CPU s", "tokens (k)", "tool calls",
             "DRC runs", "LVS runs", "status checks", "cells", "area um2", "n-well um2", "stopped by"]
     fmt = lambda v: "" if v is None else (f"{v / 1000:.0f}" if isinstance(v, int) and v > 10000 else str(v))
     try:
@@ -592,7 +649,9 @@ def write_results(folder: Path, results: list[dict], settings: dict):
     for r in sorted(results, key=lambda r: (r["category"], r["case"], r.get("assistant") or "", r["model"], r["effort"],
                                             not r["helpers"])):
         tok = r.get("tokens")
-        cells = [f"[{r['case']}](runs/{r['key']}/SUMMARY.md)", r["category"], r.get("assistant") or "default", r["model"], r["effort"],
+        pic = (r.get("renders") or {}).get("layout")
+        thumb = f'<a href="runs/{r["key"]}/{pic}"><img src="runs/{r["key"]}/{pic}" width="120"></a>' if pic else ""
+        cells = [f"[{r['case']}](runs/{r['key']}/SUMMARY.md)", thumb, r["category"], r.get("assistant") or "default", r["model"], r["effort"],
                  "on" if r["helpers"] else "off", r.get("outcome", "unfinished"), r["minutes"], r.get("cpu_seconds"),
                  f"{tok / 1000:.0f}" if tok is not None else "", f"{r.get('tool_calls', '')} ({r.get('failed_calls', '')})",
                  r.get("drc_runs"), r.get("lvs_runs"), r.get("status_checks"), r.get("cells"), r.get("area_um2"),
@@ -607,6 +666,7 @@ def write_results(folder: Path, results: list[dict], settings: dict):
               "the plan: [`battery.json`](battery.json)",
               *([f"* the charts: [`charts/`](charts/) ({', '.join(p.name for p in charts)})"] if charts else []),
               "* every run: [`runs`](runs)`/<run>/`: `SUMMARY.md`, `result.json`, `agent.log`, `prompt.txt`, "
+              "the design's pictures (`layout.png`, `schematic.svg`), "
               "and its workspace with the agent's full log (`report.txt`), its reasoning (`verbose-log.txt`), "
               "its tool calls and its designs as they ended",
               *(["* runs stopped half-way, kept as they were: [`stopped/`](stopped/)"]
@@ -777,7 +837,9 @@ def progress(name: str) -> dict:
         f = folder / "runs" / c["key"] / "result.json"
         if f.exists():
             r = json.loads(f.read_text())
-            runs.append({"key": c["key"], "state": "done", "outcome": r.get("outcome", "unfinished"), "gist": r.get("gist")})
+            runs.append({"key": c["key"], "state": "done", "outcome": r.get("outcome", "unfinished"), "gist": r.get("gist"),
+                         "picture": (folder / "runs" / c["key"] / "layout.png").is_file(),
+                         "workspace": (folder / "runs" / c["key"] / "workspace").is_dir()})
         else:
             state = "running" if is_running and (folder / "runs" / c["key"]).exists() else "waiting"
             runs.append({"key": c["key"], "state": state, "outcome": None, "gist": None,
@@ -792,6 +854,32 @@ def progress(name: str) -> dict:
             "results": page.read_text() if page.exists() else None,
             "charts": sorted(p.name for p in (folder / "charts").glob("*.png")) if (folder / "charts").exists() else [],
             "where": where_text(folder) if page.exists() else None}
+
+
+def open_run(name: str, key: str) -> str:
+    """A finished run's workspace, copied into the workspaces so it can be opened in the page
+    (designs, inputs and its kit); the test battery's own copy stays as it was graded. The
+    copy's name says where it came from; a second call returns the copy made before. Returns
+    the workspace's name."""
+    from . import workspaces as W
+    folder = folder_of(name)
+    run = folder / "runs" / key
+    if "/" in key or ".." in key or not (run / "result.json").is_file():
+        raise CaseError(f"{name} has no finished run {key!r}")
+    if not (run / "workspace").is_dir():
+        raise CaseError(f"the run {key} has no workspace")
+    wname = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"tb-{name}-{key.replace('__', '-')}").strip("-.")[:120]
+    if not (W.root() / wname).exists():
+        W.create(wname, run / "workspace")
+    return wname
+
+
+def picture(name: str, key: str) -> bytes:
+    """A finished run's layout picture (runs/<key>/layout.png)."""
+    path = folder_of(name) / "runs" / key / "layout.png"
+    if "/" in key or ".." in key or not path.is_file():
+        raise CaseError(f"no picture of the run {key!r} in {name}")
+    return path.read_bytes()
 
 
 def chart(name: str, file: str) -> bytes:

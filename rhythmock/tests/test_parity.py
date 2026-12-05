@@ -44,6 +44,8 @@ UI_ENDPOINTS = {
     "/api/testbattery": None,
     "/api/testbattery/runs": None,
     "/api/testbattery/chart": None,   # its charts (PNG files in the results folder)
+    "/api/testbattery/picture": None, # a run's layout picture (runs/<run>/layout.png)
+    "/api/testbattery/open": None,    # a run's workspace copied into the workspaces and opened in the page
     "/api/testbattery/plan": None,
     "/api/testbattery/start": None,
     "/api/testbattery/resume": None,
@@ -56,6 +58,8 @@ UI_ENDPOINTS = {
     "/api/approvals": None,
     "/api/approvals/answer": None,
     "/api/approvals/settings": None,
+    "/api/questions": None,           # an agent's questions (ask_owner), shown to the owner; the page looking
+    "/api/questions/answer": None,    # the owner's answer: page only, so an agent cannot answer its own question
     # Workspaces and kits: the owner's choice. Opening another workspace or changing the kit
     # restarts the process (restart.py), which would cut off the agent that asked and move
     # every other user of this server; agents work in the workspace they were given. The

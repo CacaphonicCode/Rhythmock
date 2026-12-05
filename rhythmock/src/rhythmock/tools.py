@@ -520,4 +520,20 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
         return S.render(design, bbox, layers, width, show_drc)
 
     render.returns_image = True
+    # ---- asking the owner ---------------------------------------------
+    @tool
+    def ask_owner(question: str = "", options: list[str] | None = None, question_id: str | None = None) -> dict:
+        """Ask the owner a question when the request leaves something important open
+        that you should not guess (e.g. "favour speed, area or power?", a bit width,
+        reset behaviour). Give `options` (2-6 short choices) where you can; the owner
+        may also answer in their own words. It shows at the top of the owner's web
+        page and returns {"answered": true, "answer": ...}. Ask few questions, and
+        only ones that change the design. If nobody is watching the page (an
+        unattended run), it returns at once with nobody_watching: then choose
+        sensibly yourself and say what you chose. If the owner has not answered
+        within about 45 s it returns a question_id: call again with only
+        question_id to keep waiting, or carry on with a sensible choice."""
+        from .questions import Questions
+        return Questions(S.ws).ask(question, options, question_id)
+
     return tools

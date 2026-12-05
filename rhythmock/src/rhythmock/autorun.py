@@ -51,7 +51,8 @@ from . import workspaces as W
 MAX_INLINE_BYTES = 30_000
 
 PREAMBLE = """You are working alone and unattended in rhythmock, a mock of the Cadence Virtuoso chip-layout suite, \
-through its MCP tools (server: {mcp_url}). Nobody will answer questions during this run: where the request leaves \
+through its MCP tools (server: {mcp_url}). Nobody will answer questions during this run (the tool ask_owner \
+reaches the owner only if they watch this run's web page; otherwise it says so at once): where the request leaves \
 something open, choose sensibly and say what you chose. Do not stop half-way to ask.
 
 Do what the request asks. If it asks for only a part of the work (for example: route an existing layout, or only \
