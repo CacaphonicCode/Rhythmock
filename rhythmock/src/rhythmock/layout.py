@@ -188,7 +188,9 @@ class Layout:
         """Something changed that the layout was not told about (an object changed in
         place, e.g. by a test or an edited file): everything derived is made again."""
         self._changed()
-        for d in (self._live, self._grid):
+        states = [self._live, self._grid, self.__dict__.pop("_offgrid", None),
+                  *self.__dict__.pop("_deck_state", {}).values()]       # (drc.py, deck.py)
+        for d in states:
             if d is not None and d.get("dirty") is not None:
                 self.objects.unwatch(d["dirty"])
         self._live = self._grid = None

@@ -1302,12 +1302,12 @@ class Session:
                       "summary": d["summary"],
                       "decks": d["decks"],
                       "n_constraint_violations": d["n_constraint_violations"]}
-        v = self.lvs_summary(design)
+        v = self.lvs_summary(design, n_errors=200)     # once: the verdict and its first problems
         if v is not None:
-            v.pop("errors", None)
+            errors = v.pop("errors", None) or []
             if not v["match"]:          # name the first problems; run_lvs has the full list
-                full, per_type, first = self.lvs_summary(design, n_errors=200) or {}, {}, []
-                for e in full.get("errors", []):        # up to two of each kind, so one kind cannot hide another
+                per_type, first = {}, []
+                for e in errors:                        # up to two of each kind, so one kind cannot hide another
                     per_type[e.get("type")] = per_type.get(e.get("type"), 0) + 1
                     if per_type[e.get("type")] <= 2 and len(first) < 8:
                         first.append({k: e[k] for k in ("type", "net", "port", "instance", "pin", "detail", "nets", "pieces")

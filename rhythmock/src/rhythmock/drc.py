@@ -66,7 +66,7 @@ import math
 
 import klayout.db as kdb
 
-from .layout import Layout
+from .layout import _made_order, Layout
 from .techfile import Rule
 
 SUPPORTED = {"minWidth", "maxWidth", "minSpacing", "minSameNetSpacing", "minEnclosure",
@@ -373,6 +373,46 @@ def _master_markers(layout: Layout, master: str) -> list[tuple[str, tuple]]:
     return cache[master]
 
 
+def _offgrid_marker(layout: Layout, o: dict, g: int) -> dict | None:
+    pts = []
+    if o["type"] == "inst":
+        pts = [(layout._d(o["x"]), layout._d(o["y"]))]
+    elif o["type"] != "label":
+        for _, _, poly in layout.object_polygons(o):
+            pts += [(p.x, p.y) for p in poly.each_point_hull()]
+    bad = [p for p in pts if p[0] % g or p[1] % g]
+    if not bad:
+        return None
+    xs, ys = [p[0] for p in bad], [p[1] for p in bad]
+    return {"rule": "OFFGRID", "layers": [o.get("layer", o.get("viadef", o.get("master", "")))],
+            "required": layout.pdk.mfg_grid, "measured": None, "object": o["id"],
+            "_b": (min(xs), min(ys), max(xs), max(ys))}
+
+
+def _offgrid(layout: Layout) -> list[dict]:
+    """Objects off the manufacturing grid. Each object's verdict is kept until the object
+    changes (the layout tells which: Layout.objects.watch), so a check after an edit
+    looks again only at what the edit changed."""
+    g = max(1, int(round(layout.pdk.mfg_grid / layout.pdk.dbu)))
+    st = layout.__dict__.get("_offgrid")
+    if st is None or st["objs"] is not layout.objects or st["g"] != g:
+        if st is not None and st["objs"] is layout.objects:
+            layout.objects.unwatch(st["dirty"])
+        st = layout._offgrid = {"objs": layout.objects, "g": g, "bad": {}, "dirty": layout.objects.watch()}
+        ids = list(layout.objects)
+    else:
+        ids = list(st["dirty"])
+    st["dirty"].clear()
+    for i in ids:
+        st["bad"].pop(i, None)
+        o = layout.objects.get(i)
+        if o is not None:
+            m = _offgrid_marker(layout, o, g)
+            if m is not None:
+                st["bad"][i] = m
+    return [dict(st["bad"][i]) for i in sorted(st["bad"], key=_made_order)]
+
+
 def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
             include_library: bool = False, decks: bool = True) -> dict:
     """Run all checks. Violations that are already present inside an unmodified
@@ -394,20 +434,7 @@ def run_drc(layout: Layout, bbox: list[float] | None = None, limit: int = 200,
         (library if (m["rule"], m["_b"]) in known else design).append(m)
 
     # off-grid check
-    g = max(1, int(round(pdk.mfg_grid / dbu)))
-    for o in layout.objects.values():
-        pts = []
-        if o["type"] == "inst":
-            pts = [(layout._d(o["x"]), layout._d(o["y"]))]
-        elif o["type"] != "label":
-            for _, _, poly in layout.object_polygons(o):
-                pts += [(p.x, p.y) for p in poly.each_point_hull()]
-        bad = [p for p in pts if p[0] % g or p[1] % g]
-        if bad:
-            xs, ys = [p[0] for p in bad], [p[1] for p in bad]
-            design.append({"rule": "OFFGRID", "layers": [o.get("layer", o.get("viadef", o.get("master", "")))],
-                           "required": pdk.mfg_grid, "measured": None, "object": o["id"],
-                           "_b": (min(xs), min(ys), max(xs), max(ys))})
+    design += _offgrid(layout)
 
     def fmt(m: dict) -> dict:
         b = m.pop("_b")
