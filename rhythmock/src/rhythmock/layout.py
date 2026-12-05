@@ -52,17 +52,34 @@ class LayoutError(Exception):
 
 
 class _Objects(dict):
-    """A layout's objects by id, which also keeps the ids of its placed cells, in order.
-    Placed cells are looked up for every edit (celldevices.guard, unique instance names);
-    finding them by going through all objects made adding N shapes take N * N steps. The
-    index follows every change made through the dictionary, whoever makes it."""
+    """A layout's objects by id, which also keeps
+
+    * the ids of its placed cells, in order. Placed cells are looked up for every edit
+      (celldevices.guard, unique instance names); finding them by going through all
+      objects made adding N shapes take N * N steps;
+    * what changed since the layout was last written (`changes`: id -> the object as it
+      was then, None for an id that did not exist), so that a large layout's file
+      gets only those (designfiles.py) and an undo step stores only them (history.py).
+
+    Both follow every change made through the dictionary, whoever makes it. An object
+    is never changed in place: a change puts a new dict under its id."""
 
     def __init__(self, *args, **kw):
         super().__init__()
         self.inst_ids: dict[str, None] = {}
+        self.changes: dict[str, dict | None] = {}
         self.update(*args, **kw)
 
+    def _note(self, k):
+        if k not in self.changes:
+            self.changes[k] = super().get(k)
+
+    def take_changes(self) -> dict:
+        ch, self.changes = self.changes, {}
+        return ch
+
     def __setitem__(self, k, v):
+        self._note(k)
         super().__setitem__(k, v)
         if v.get("type") == "inst":
             self.inst_ids[k] = None
@@ -70,21 +87,23 @@ class _Objects(dict):
             self.inst_ids.pop(k, None)
 
     def __delitem__(self, k):
+        self._note(k)
         super().__delitem__(k)
         self.inst_ids.pop(k, None)
 
     def pop(self, k, *default):
+        if k in self:
+            self._note(k)
         self.inst_ids.pop(k, None)
         return super().pop(k, *default)
 
     def popitem(self):
-        k, v = super().popitem()
-        self.inst_ids.pop(k, None)
-        return k, v
+        k = next(reversed(self))
+        return k, self.pop(k)
 
     def clear(self):
-        super().clear()
-        self.inst_ids.clear()
+        for k in list(self):
+            del self[k]
 
     def update(self, *args, **kw):
         for k, v in dict(*args, **kw).items():
@@ -110,6 +129,11 @@ class Layout:
         self._rev = 0
         self._cache: dict = {}
         self.constraints_frozen = False     # set by the harness to stop agents editing constraints
+        # what the files hold, when this layout was read from them or written (api.Session):
+        # their stamp and the meta part (designfiles.py). None: never read or written.
+        self._disk_stamp = None
+        self._meta_saved: dict | None = None
+        self._journal_off = 0
 
     @property
     def objects(self) -> _Objects:
@@ -136,8 +160,15 @@ class Layout:
         return json.dumps({"o": self.objects, "n": self._next})
 
     def restore(self, cp: str):
+        """Back to a checkpoint, changing only what differs (so `objects.changes` stays right)."""
         s = json.loads(cp)
-        self.objects, self._next = s["o"], s["n"]
+        want = s["o"]
+        for i in [i for i in self.objects if i not in want]:
+            del self.objects[i]
+        for i, o in want.items():
+            if self.objects.get(i) != o:
+                self.objects[i] = o
+        self._next = s["n"]
         self._touch()
 
     def trans(self, inst: dict) -> kdb.Trans:
@@ -358,12 +389,19 @@ class Layout:
 
     def add_many(self, objs: list[dict], check_devices: bool = True) -> list[dict]:
         """All or nothing: if one object is refused, none is added. check_devices=False (an
-        import) takes a layout that changes devices of placed cells; LVS reports it."""
-        cp = self.checkpoint()
+        import) takes a layout that changes devices of placed cells; LVS reports it.
+        Adding changes nothing else, so undoing a failed batch removes what it added (a
+        copy of the whole layout to go back to cost as much as the layout is large)."""
+        first, out = self._next, []
         try:
-            return [self.add(o, _batch=True, check_devices=check_devices) for o in objs]
+            for o in objs:
+                out.append(self.add(o, _batch=True, check_devices=check_devices))
+            return out
         except Exception:
-            self.restore(cp)
+            for r in out:
+                del self.objects[r["id"]]
+            self._next = first
+            self._touch()
             raise
 
     def delete(self, ids: list[str]) -> int:
@@ -710,24 +748,40 @@ class Layout:
         return {k: v.merged() for k, v in out.items()}
 
     # --------------------------------------------------------------- I/O
-    def to_json(self) -> dict:
+    def meta(self) -> dict:
+        """Everything of `to_json` but the objects."""
         return {"format": "rhythmock-layout-1", "name": self.name, "next": self._next,
-                "objects": list(self.objects.values()), "constraints": self.constraints,
-                "constraints_frozen": self.constraints_frozen}
+                "constraints": self.constraints, "constraints_frozen": self.constraints_frozen}
+
+    def set_meta(self, meta: dict):
+        self.name = meta.get("name", self.name)
+        self._next = meta.get("next", self._next)
+        self.constraints = json.loads(json.dumps(meta.get("constraints", [])))   # its own copy: changed in place
+        self.constraints_frozen = meta.get("constraints_frozen", False)
+        self._touch()
+
+    def to_json(self) -> dict:
+        return {**self.meta(), "objects": list(self.objects.values())}
 
     @classmethod
     def from_json(cls, pdk: Pdk, data: dict) -> "Layout":
         l = cls(pdk, data.get("name", "top"))
         l.objects = {o["id"]: o for o in data.get("objects", [])}
-        for o in l.objects.values():                    # parametric cells are made again by the kit's program
+        l.objects.take_changes()                        # this is what the file holds
+        for i in list(l.objects.inst_ids):              # parametric cells are made again by the kit's program
+            o = l.objects[i]
             if o.get("pcell"):
-                was = o["pcell"].get("shape")
-                l._resolve_pcell(o)
-                if was and was != o["pcell"]["shape"] and "shape_when_placed" not in o["pcell"]:  # LVS reports it; setting its parameters accepts the new shapes
-                    o["pcell"]["shape_when_placed"] = was
+                n = json.loads(json.dumps(o))
+                was = n["pcell"].get("shape")
+                l._resolve_pcell(n)
+                if was and was != n["pcell"]["shape"] and "shape_when_placed" not in n["pcell"]:  # LVS reports it; setting its parameters accepts the new shapes
+                    n["pcell"]["shape_when_placed"] = was
+                if n != o:
+                    l.objects[i] = n                    # differs from the file: written with the next edit
         l.constraints = data.get("constraints", [])
         l.constraints_frozen = data.get("constraints_frozen", False)
         l._next = data.get("next", len(l.objects) + 1)
+        l._meta_saved = json.loads(json.dumps({k: v for k, v in data.items() if k != "objects"}))   # a copy: constraints change in place
         return l
 
     def save(self, path: str | Path):

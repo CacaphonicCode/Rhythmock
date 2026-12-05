@@ -16,7 +16,7 @@ edits). The edit and undo costs are writing and hashing the whole layout.
 
 **Plan** (tick when committed; each step is its own commit):
 
-1. [ ] Storage: large layouts write a journal of their changes
+1. [x] Storage: large layouts write a journal of their changes
    (`layout.journal`) next to `layout.json`, rewritten into it now and then;
    undo steps store only the changed objects; the state's hash is a sum of
    per-object hashes, updated per change. Small layouts are written as before.
@@ -34,6 +34,8 @@ Run `git status` and `pixi run test` first. Benchmarks:
 ## Log
 
 (newest first)
+
+* Step 1, storage: edit 1.36 s -> under 5 ms, undo 1.06 s -> under 5 ms at 200,000 rectangles; full suite also passes with the journal forced on for every design.
 
 ## Template
 
