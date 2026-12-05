@@ -16,6 +16,16 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.49.6 (2026-12-05): Codex and Antigravity are verified
+
+Both passed `rhythmock agent verify` on a collaborator's computer: Codex 0.174.0
+(after v0.49.2) and Antigravity 1.5.25 (after v0.49.5). Their default entries carry
+`verified`, their readers are in `agentlog.VERIFIED_FORMATS` (no more warnings in
+their runs), and Codex, given each run's address, now runs from the page and at the
+same time as other runs; Antigravity stays connected once (v0.49.3). TESTING_AGENTS.md,
+BACKLOG B10 and FOR_FUTURE_MODELS.md say so. The call_mcp_tool test of v0.49.5 had
+values from the real run; it now has made-up ones, as TESTING_AGENTS.md asks.
+
 ## v0.49.5 (2026-12-05): Antigravity's MCP calls are read from call_mcp_tool
 
 A collaborator's `agent verify -a "Antigravity"` (1.5.25, from a terminal) did the

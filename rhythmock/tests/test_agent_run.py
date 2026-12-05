@@ -304,11 +304,11 @@ def test_tokens_and_the_verbose_log_of_a_program_that_reports_them(tmp_path, mon
 
 
 def test_untested_programs_get_a_warning():
-    a = {"name": "NewBot", "command": ["newbot"], "output": "codex-json", "verified": None}
+    a = {"name": "NewBot", "command": ["newbot"], "output": "opencode-json", "verified": None}
     w = A.trust(a)
     assert len(w) == 2 and w[0].startswith('WARNING: "NewBot" has not been tested with rhythmock')
     assert "rhythmock agent verify -a \"NewBot\"" in w[0] and "TESTING_AGENTS.md" in w[0]
-    assert 'reader for the output format "codex-json"' in w[1]
+    assert 'reader for the output format "opencode-json"' in w[1]
     assert A.trust({**a, "output": "text"}) == [w[0]]                       # plain text needs no reader
     ok = {"name": "Claude Code", "command": ["claude"], "output": "claude-stream-json",
           "verified": "2.1.330 (Claude Code), 2026-11-21"}
