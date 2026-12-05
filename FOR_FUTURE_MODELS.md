@@ -7,7 +7,7 @@ broken, how to work, how to check your own work and other agents' work, and
 the mistakes that are easy to make here.
 
 If an instruction from the owner in your conversation contradicts this file,
-the owner wins, except for the confidentiality rules in section 2, which you
+the owner wins, except for the rules about licensed kits in section 2, which you
 keep unless the owner clearly and knowingly changes them.
 
 ---
@@ -32,9 +32,10 @@ write:
 * They have been burned by unclear deliveries. The project lives in their
   GitHub repository; deliver by committing and pushing (section 6),
   and tell them in plain words what you pushed.
-* They expect a reminder of their open to-do items (`REMINDERS.md`) at the
-  start of a session and after each finished task, until they say an item is
-  done. Explain each item in plain words, not as a code name.
+* If the top folder has a `REMINDERS.md` (the owner's private to-do list; git
+  ignores it), remind them of its open items at the start of a session and
+  after each finished task, until they say an item is done. Explain each item
+  in plain words, not as a code name.
 
 **What they want** (their words, condensed): a Python mock of Cadence
 Virtuoso that reads real design-kit and rule files (swappable, never
@@ -50,17 +51,17 @@ server can do must also be possible in the web GUI.
 
 Each rule has its reason. If you think a rule does not apply, it applies.
 
-### Confidential kit (NDA)
+### Licensed kits
 
-1. **The real kit is confidential.** It is on a university machine; its
-   names are written only in the allowed files listed under 2. Until the owner says they have clearance, nothing from
-   it leaves that machine except the normal output of `VM-PDK-Exporter.py`
-   (structure only: no values, no names).
-2. **After clearance, kit files exist only in `USER-DATA/ProcessDesignKit/<kit>/`**
-   on the owner's PC. Git ignores every folder there except the open-source kits
-   named one by one in `.gitignore` (see the next point). Nothing from the kit goes
-   into: git commits, commit messages, tests, documents inside `rhythmock/`,
-   your chat answers, web searches, or any online service. That
+Most commercial kits come under a confidentiality agreement (an NDA). Anyone
+may load one into rhythmock on their own machine; it must never reach this
+repository or any online service.
+
+1. **A licensed kit's files exist only in `USER-DATA/ProcessDesignKit/<kit>/`**
+   on a machine where the kit is allowed. Git ignores every folder there except
+   the open-source kits named one by one in `.gitignore` (see the next point).
+   Nothing from such a kit goes into: git commits, commit messages, tests,
+   documents, your chat answers, web searches, or any online service. That
    includes layer names, cell names, rule values and rule names.
    * **Open-source kits may be in the repository** (the owner's decision,
      2026-11-25): a kit whose licence allows copying it (FreePDK45, GF180MCU,
@@ -69,95 +70,79 @@ Each rule has its reason. If you think a rule does not apply, it applies.
      `rhythmock/THIRD_PARTY.md` saying where it came from, and its own `!`
      line in `.gitignore`. `test_kits.py` fails for a committed kit folder
      without a licence. Never un-ignore the folder pattern as a whole, and
-     never add the confidential kit, whatever it is called.
-   * **The project's files hold no data about the confidential kit, not
-     even its name or file names** (the owner's rule, 2026-11-21; open kits
-     may be named and described freely). The only
-     exceptions are the university-machine tools and the guides for fetching
-     files: `VM-PDK-Exporter.py`, `test_VM-PDK-Exporter.sh`,
-     `VM-PDK-Exporter.md` and `FILES_TO_COLLECT.md`. They may name the kit and
-     its file paths, never values. Everything else (`README.md`,
-     `REMINDERS.md`, `OWNER_GUIDE.md`, this file, all of `rhythmock/`) says
-     "the real kit" and points to them.
-   * Notes and records about the real kit go into `USER-DATA/kit_records/`
-     or `USER-DATA/ProcessDesignKit/<kit>/` (for example `NOTES.md`), which
-     git ignores.
-3. **Never ask the owner to upload or paste kit files into a chat.** If you
-   are running as an online chat and the task needs the real files, say that
-   this part has to be done by a model running on the owner's PC, and
-   prepare everything else.
-4. **Transistor simulation models are not exported at all.** Do not ask for
-   them. Simulation works on the open kit only.
-5. **Sign-off rule decks (Calibre, PVS, Assura) are never parsed or run by
+     never add a licensed kit, whatever it is called.
+   * Notes about a licensed kit go into its own folder (for example
+     `USER-DATA/ProcessDesignKit/<kit>/NOTES.md`), which git ignores.
+2. **Never ask anyone to upload or paste a licensed kit's files into a chat.**
+   If you are running as an online chat and the task needs such files, say
+   that this part has to be done by a model running on the machine where the
+   kit is allowed, and prepare everything else.
+3. **Sign-off rule decks (Calibre, PVS, Assura) are never parsed or run by
    rhythmock.** Their rule language is licensed. They may be kept as files
    for people to read. Agreement with them is tested through *results*
    (`rhythmock compare`).
-6. **Other people's data on the university machine is off limits.** It is a
-   shared machine. Never give the owner a command that lists, reads or copies
-   other users' folders or anything
-   outside the kit folders and the owner's own home. Keep every `find`
-   limited to the kit folders (`FILES_TO_COLLECT.md` shows the pattern).
-7. **Third-party files stay unmodified:** everything under
+4. **Other people's data on a shared machine is off limits.** Never give
+   anyone a command that lists, reads or copies other users' folders. Keep
+   every `find` limited to the kit's own folders.
+5. **Third-party files stay unmodified:** everything under
    each open kit's folder in `USER-DATA/ProcessDesignKit/` (licences in its `reference/licenses/` folder and in
-   `rhythmock/THIRD_PARTY.md`). The project's own files are Licensed under the GNU GPL, version 3 or later (`LICENSE`).
-   A file that may be copied or run away from the repository (a standalone
-   script, anything sent to the VM) starts with the three-line licence
-   comment that `VM-PDK-Exporter.py` has.
+   `rhythmock/THIRD_PARTY.md`). The project's own files are licensed under the
+   GNU General Public License, version 3 or later (`LICENSE`). A file that may
+   be copied or run away from the repository (a standalone script) starts with
+   the short licence notice that `rhythmock/src/rhythmock/__init__.py` has.
 
 ### Process
 
-8. **Use git, with the identity already configured** in the repository's own
+6. **Use git, with the identity already configured** in the repository's own
    config (the owner's GitHub account with its noreply address; older commits
    carry the earlier dummy identity `Local Dev <local@localhost>`). The whole
-   project, `rhythmock/` included, is **one repository** ("Rhythmock"), with a
-   **private** GitHub remote. Until 2026-11-15 `rhythmock/` was a separate
-   repository; its history was merged in and is all still there. Because
-   commits now reach GitHub, the confidentiality rules in section 2 apply to
-   every commit: kit files and values never go in (the `.gitignore` files
-   exclude `USER-DATA/` (all but the READMEs, the example AI-program list and the open kits in `USER-DATA/ProcessDesignKit/`), `VM-PDK-export*/`, `kit_manual/` and
-   `via_export/`).
-9. **Write the goal down before you start.** Before any piece of work longer
+   project, `rhythmock/` included, is **one repository**
+   (`CacaphonicCode/Rhythmock-public` on GitHub). Until 2026-11-15 `rhythmock/`
+   was a separate repository; its history was merged in and is all still
+   there. Every commit is published, so the rules in section 2 apply to every
+   commit: licensed kit files and values never go in (the `.gitignore` files
+   exclude `USER-DATA/` (all but the READMEs, the example AI-program list and
+   the open kits in `USER-DATA/ProcessDesignKit/`), `REMINDERS.md`,
+   `kit_export*/`, `VM-PDK-export*/`, `kit_manual/` and `via_export/`).
+7. **Write the goal down before you start.** Before any piece of work longer
    than a few minutes, put the goal, the reason and the plan at the top of
    `rhythmock/WORK_IN_PROGRESS.md` and commit that. Tick steps as they are
    committed. Reason: your session can end without warning; the next model
    must be able to tell a finished step from a half-finished one.
-10. **Explain in the commit message what you did and why**, in sentences, as
+8. **Explain in the commit message what you did and why**, in sentences, as
     if to someone who has not seen the conversation. Look at `git log` in
     `rhythmock/` for the expected level of detail.
-11. **Tests pass before every commit.** `pixi run test` in the top folder, or
-    `pixi run pytest -q` from anywhere in the repository (under a minute;
-    142 tests on 2026-11-20). Never write
+9. **Tests pass before every commit.** `pixi run test-short` (about 1.5
+    minutes) while working; `pixi run test` (all of them, about 5 minutes)
+    before finishing a version or a pull request. Say which one ran. Never write
     `pytest | tail && git commit`: the pipe hides a failure, and a broken
     commit has happened that way. Run the tests, read the last line, then
     commit as a separate command. Do not delete, skip or weaken a test to
     make it pass; if a test is wrong, say why in the commit message.
-12. **Deliver by pushing to GitHub** (section 6). **Text meant for agents
+10. **Deliver by pushing to GitHub** (section 6). **Text meant for agents
     lives only in the repository**, never as a separate file sent to the owner
     (the owner's explicit wish). Documents written for the owner
-    (`OWNER_GUIDE.md`, `FILES_TO_COLLECT.md`) may also be sent on their own.
-13. **Do not change `VM-PDK-Exporter.py` unless the owner asks.** It runs on the
-    university machine, where a mistake costs the owner a lot of time. The
-    one planned change is written out in `REMINDERS.md`.
-14. **Agents used for testing:** standard models (Sonnet, Haiku, Opus) at
+    (`OWNER_GUIDE.md`) may also be sent on their own.
+11. **Agents used for testing:** standard models (Sonnet, Haiku, Opus) at
     moderate effort. The purpose is to test the software, not the models.
     Keep the cost down: one small run, learn from it, then decide.
 
 ### Engineering
 
-15. **Nothing kit-specific in Python code.** Layer names, model names,
+12. **Nothing kit-specific in Python code.** Layer names, model names,
     widths, file paths belong in a kit's `pdk.toml`. The owner will swap
     kits. If you catch yourself writing `"metal1"` in `src/rhythmock/`, stop.
-16. **Every tool goes in `rhythmock/src/rhythmock/tools.py`.** The MCP server
+13. **Every tool goes in `rhythmock/src/rhythmock/tools.py`.** The MCP server
     and the web GUI both build their tool list from that file. A capability
     added anywhere else breaks the owner's rule that the GUI can do whatever
     MCP can.
-17. **A design rule is either checked or reported as unsupported.** Never
+14. **A design rule is either checked or reported as unsupported.** Never
     silently ignore a rule or a rule parameter (`unsupported_rules` in the
     DRC answer exists for this).
-18. **Smallest change that solves the problem.** No rewrites, no renaming
+15. **Smallest change that solves the problem.** No rewrites, no renaming
     sprees, no "clean-up" of working code, no new dependencies without need.
     The code has been tested as it is.
-19. **Python 3.10 or newer** must keep working (the owner asked for it).
+16. **Python 3.10 or newer** must keep working (the owner asked for it).
     Supported MCP SDK: 1.x and 2.x; `server.py` handles both.
 
 ---
@@ -168,14 +153,13 @@ Read in this order at the start of a session:
 
 1. this file;
 2. `rhythmock/WORK_IN_PROGRESS.md` (top section: is something half-finished?);
-3. `REMINDERS.md` (the owner's open items);
+3. `REMINDERS.md` if it exists (the owner's open items; not in git);
 4. `README.md` (what the project is, where it stands, which file is which);
 5. `rhythmock/docs/BACKLOG.md` (everything left to do, with steps);
 6. then, as needed: `rhythmock/HANDOFF.md` (technical state, module map,
    record of agent runs), `rhythmock/RESTART_GUIDE.md` (installation per
    platform), `rhythmock/README.md` (usage), `rhythmock/docs/` (`LIMITATIONS`,
-   `PDK_GUIDE`, `AGENT_GUIDE`, `FILES_NEEDED`), `VM-PDK-Exporter.md` (the real
-   kit and the collection script).
+   `PDK_GUIDE`, `AGENT_GUIDE`, `FILES_NEEDED`).
 
 Each fact has **one home**. Change it there, and nowhere else:
 
@@ -186,11 +170,10 @@ Each fact has **one home**. Change it there, and nowhere else:
 | what works, how it was verified, module map, agent-run record | `rhythmock/HANDOFF.md` |
 | which rule kinds are checked and how exactly | `rhythmock/docs/LIMITATIONS.md` (and the text at the top of `drc.py`) |
 | keys of `pdk.toml` | `rhythmock/docs/PDK_GUIDE.md` |
-| the owner's open items | `REMINDERS.md` |
+| the owner's open items | `REMINDERS.md` (on the owner's machine only; git ignores it) |
 | testing an agent program rhythmock has not been tested with (Codex, Gemini CLI, OpenCode, Copilot) | `rhythmock/docs/TESTING_AGENTS.md` (`rhythmock agent verify`) |
 | plain-language explanations and glossary | `OWNER_GUIDE.md` |
-| files to fetch from the university machine | `FILES_TO_COLLECT.md` (owner version), `rhythmock/docs/FILES_NEEDED.md` (generic) |
-| the real kit: paths, counts, structure | `VM-PDK-Exporter.md`; the owner's records in `USER-DATA/kit_records/` (on their PC only) |
+| which files a kit needs, and where they usually are | `rhythmock/docs/FILES_NEEDED.md` |
 | these rules | this file; `CLAUDE.md` and `AGENTS.md` only point here |
 
 When you finish something, update its home and remove statements elsewhere
@@ -199,21 +182,11 @@ project (a list of "open" items that were long finished).
 
 ---
 
-## 4. The owner's setup (do not rediscover this)
+## 4. Setup (do not rediscover this)
 
-* **University machine ("the VM")**: Virtuoso and Calibre. Reached only through copy and paste. The shell is **csh**;
-  Python 3 is there as `python3`; **nothing can be installed**. So rhythmock
-  itself cannot run there. Commands for the VM must be csh, and scripts for
-  it must use only the standard library and Python 3.6 syntax. The owner
-  pastes scripts into `nano` (not `vim`) and copies out with Ctrl+Shift+C.
-  Files travel with the file-transfer helper (its own repository,
-  cloned next to this one), which turns them into
-  pasteable text.
-* **The owner's PC**: Windows with **WSL Ubuntu**; Python 3, git and csh
-  there; Windows itself has no Python. rhythmock is developed and run in WSL.
 * **Online chat sandboxes** (if you are one): fine for work on the open kit;
   background processes may be stopped between your replies; never a place for
-  kit files.
+  licensed kit files.
 * **Install:** pixi (https://pixi.sh), then `pixi run test` in the top
   folder. `pixi.toml` / `pixi.lock` hold every dependency and its exact
   version (Python, the Python packages, ngspice, the test browser). Change
@@ -269,11 +242,13 @@ project (a list of "open" items that were long finished).
 The project is the GitHub repository `CacaphonicCode/Rhythmock-public`
 (branch `master`). Delivering means committing and pushing:
 
-    git status                     # read the list: nothing from a private kit or a VM export
+    git status                     # read the list: nothing from a licensed kit
     git push
 
-The `.gitignore` files keep `USER-DATA/` (all but the READMEs, the example AI-program list and the open kits in `USER-DATA/ProcessDesignKit/`), `VM-PDK-export*/`,
-`kit_manual/` and `via_export/` out of git; never override them (`git add -f`).
+The `.gitignore` files keep `USER-DATA/` (all but the READMEs, the example
+AI-program list and the open kits in `USER-DATA/ProcessDesignKit/`),
+`REMINDERS.md`, `kit_export*/`, `VM-PDK-export*/`, `kit_manual/` and
+`via_export/` out of git; never override them (`git add -f`).
 Larger or experimental work goes on a branch first and is merged into
 `master` when its tests pass.
 
@@ -300,11 +275,11 @@ until you have done them:
 
 * rhythmock against real Cadence or Calibre results (no real results file has
   been seen; `rhythmock compare` has only read files written by its own tests);
-* any real kit file loaded into rhythmock;
+* any commercial kit loaded into rhythmock;
 * anything written by rhythmock loaded into Virtuoso (GDS, SKILL), including
   the SKILL script that `rhythmock via-cells` writes;
-* the Virtuoso and Calibre menu names in `FILES_TO_COLLECT.md` on the owner's
-  installation (they are from general knowledge of those programs);
+* the Virtuoso and Calibre menu names in `rhythmock/docs/BACKLOG.md` (A2, A3)
+  (they are from general knowledge of those programs);
 * native Windows and macOS;
 * an agent attached through a native MCP client (runs so far used the
   command-line bridge), and agents on the larger tasks t2 to t4.
@@ -350,9 +325,9 @@ Each of these has happened in this project or nearly happened.
 * **Hiding a failure behind a pipe** (`pytest | tail && git commit`).
 * **Committing private files** with `git add -f`, or by copying kit files
   outside the ignored folders. Read `git status` before every commit.
-* **Putting a kit name or value into `rhythmock/`** (a document, a test, a
-  commit message). Check with `grep -rn "<kit name>" rhythmock --include=*.md
-  --include=*.py --include=*.toml` before committing.
+* **Putting a licensed kit's name or value into the repository** (a document,
+  a test, a commit message). Check with `git grep -n "<kit name>"` before
+  committing.
 * **Hard-coding the open kit's layer names** in code because the tests use
   that kit. Tests may name them; `src/rhythmock/` may not.
 * **Adding a tool to `server.py` or `ui.py` instead of `tools.py`.**
@@ -364,19 +339,11 @@ Each of these has happened in this project or nearly happened.
 * **Sending the owner jargon.** Re-read your message as someone who does not
   know what DRC means. Replace code names ("item A3") with what they are.
 * **Asking the owner to choose between technical options.**
-* **Giving bash commands for the VM.** It is csh: `set R = ...`, not `R=...`;
-  no `$(...)`; redirect stderr with `>&`.
-  Hide permission errors with `|& grep -v 'Permission denied'`. To put a
-  script on the PATH: `~/bin`, `chmod +x`, `set path = ( $HOME/bin $path )`
-  at the end of `~/.cshrc`, then `source ~/.cshrc` and `rehash`.
 * **Assuming a Virtuoso or Calibre detail.** You have no access to those
   programs. Say "this is the usual menu name; I could not check it on your
   version".
 * **Starting a long or costly agent run without saying so.**
-* **Editing `VM-PDK-Exporter.py` casually.** It has a regression test
-  (`bash test_VM-PDK-Exporter.sh`, 43 checks) and a version table; a change needs
-  both updated, and the owner's request.
-* **Forgetting the reminders** at the end of a task.
+* **Forgetting the reminders** (`REMINDERS.md`, if present) at the end of a task.
 
 ---
 
@@ -384,20 +351,18 @@ Each of these has happened in this project or nearly happened.
 
 | the owner says | what to do |
 |---|---|
-| "I have NDA clearance" | Confirm that kit files will only ever be on their PC. Then `REMINDERS.md`: apply the written-out deck fix to `VM-PDK-Exporter.py`, test it, give them the commands from `VM-PDK-Exporter.md`. If the script fails on the VM, `FILES_TO_COLLECT.md` is the manual route. |
-| "the script failed" / pastes an error from the VM | Mind the VM's shell and Python version. Fix the script for that, test with `bash test_VM-PDK-Exporter.sh`, or switch to `FILES_TO_COLLECT.md`. Do not ask for more than the error text. |
-| "I have the kit files on my PC" | You must be running on that PC. `rhythmock/docs/BACKLOG.md` part A, starting with `rhythmock --pdk <kit> doctor`. |
+| "I have a commercial kit's files" | You must be running on the machine where they are allowed. `rhythmock/docs/BACKLOG.md` part A, starting with `rhythmock --pdk <kit> doctor`. |
 | "here are Calibre results" | Backlog A3: `rhythmock compare`. The parser has never seen a real file; expect to fix it, and add the offending lines to the tests with names and numbers replaced. |
-| "which file do I need / where is it" | `FILES_TO_COLLECT.md`. If the answer is not there, add it there. |
+| "which file do I need / where is it" | `rhythmock/docs/FILES_NEEDED.md`. If the answer is not there, add it there. |
 | "I don't understand" | Explain in plain words, add the term to `OWNER_GUIDE.md`, and check whether the document that confused them needs rewriting. |
 | "test whether AIs can do X" | Backlog B1: `rhythmock task prepare-run`; write a new task file in `rhythmock/tasks/` if needed (copy an existing one). Smallest run first. |
 | "add feature X" | Find or create the backlog item; tool in `tools.py`; test; documents. For a transistor generator, DEF, router work: the specifications are in backlog part B. |
 | "is it done?" | Answer with what was verified and what was not (section 7). |
 | "make it match my real environment exactly" | Explain the limit honestly: rhythmock checks the technology-file rules and can run open rule decks; the official sign-off decks cannot be run outside Calibre. `rhythmock compare` measures how close it is. |
 
-Stop and ask the owner before: anything involving permission to move kit
-files; deleting files you did not create; changing the scripts that run on
-the VM; an agent run that will cost many tokens; anything you cannot undo.
+Stop and ask the owner before: anything involving permission to move licensed
+kit files; deleting files you did not create; an agent run that will cost many
+tokens; anything you cannot undo.
 
 ---
 
@@ -468,6 +433,6 @@ a `Co-Authored-By:` line naming the model), add them at the end as it says.
 Prefer, in this order: (1) the smaller change; (2) saying "I do not know" or
 "untested"; (3) asking the owner one short question, only if the answer
 changes what you do and you cannot find it in the documents. Do not guess
-about the real kit, about Virtuoso or about Calibre and present the guess as
+about a kit, about Virtuoso or about Calibre and present the guess as
 fact. Do not expand the task. When you leave, leave the project in a state
 where the next model can start from this file.

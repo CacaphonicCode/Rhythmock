@@ -12,7 +12,7 @@ cannot be found by looking (`rhythmock/docs/PDK_GUIDE.md`).
   parametric cells (transistors drawn by the kit's program from their sizes).
 * Only these open-source kits are kept by git, each named in `.gitignore`.
 * **Every other folder here is ignored by git** (see `.gitignore` in the Rhythmock folder), so a
-  confidential kit put here never reaches the repository. Make a kit's folder
+  licensed (commercial) kit put here never reaches the repository. Make a kit's folder
   with `pixi run rhythmock pdk new mykit`, put its files in, then check it with
   `pixi run rhythmock --pdk mykit doctor`.
 

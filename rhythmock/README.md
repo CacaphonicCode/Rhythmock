@@ -148,7 +148,7 @@ current state first, and is refused while an MCP server is attached
 snapshot, `workspace new X --from Y` from another workspace's current state.
 
 *User data* (`userdata.py`): `Rhythmock/USER-DATA/` holds `workspaces/`,
-`ProcessDesignKit/`, `agents/assistants.toml` and `kit_records/`; git ignores it
+`ProcessDesignKit/` and `agents/assistants.toml`; git ignores it
 except the READMEs, `agents/assistants.default.toml` (the default agent list) and the
 open-source kits in `ProcessDesignKit/` (`freepdk45/`, `gf180mcu/`). `RHYTHMOCK_USER_DATA` moves it (tests use a
 temporary one). Without `-w`/`--workspace`, commands use the named workspace

@@ -12,8 +12,8 @@ manufactured, while obeying the factory's rules and avoiding areas they are
 told to keep out of.
 
 The real program for this work is Cadence **Virtuoso**. An AI cannot easily
-be let loose in Virtuoso: it runs on a locked-down university machine, it is
-licensed, and it is built for people with a mouse. So this project built a
+be let loose in Virtuoso: it is licensed, it usually runs on a locked-down
+machine, and it is built for people with a mouse. So this project built a
 stand-in, called **rhythmock**: a program that
 
 * reads the same kind of kit files Virtuoso reads (layers, rules, ready-made
@@ -26,15 +26,14 @@ stand-in, called **rhythmock**: a program that
 
 ## 2. Where it stands
 
-**Works today, on a free practice kit (FreePDK45):** the whole chain, from a
-circuit description to a checked layout; the web page; the checks; 96
-automatic self-tests. Three small experiments with real AI models (Claude
+**Works today, on two free kits (FreePDK45, and GF180MCU with its parametric
+cells):** the whole chain, from a circuit description to a checked layout; the
+web page; the checks; about 460 automatic self-tests. Three small experiments with real AI models (Claude
 Sonnet and Haiku) succeeded: connect two gates, connect them around a
 forbidden region, and draw a transistor-level inverter from bare rectangles.
 
-**Not yet shown:** that rhythmock gives the same answers as the real tools *on
-your university's kit*. That needs files from the university machine, and
-permission to take them (they are under a confidentiality agreement).
+**Not yet shown:** that rhythmock gives the same answers as the real tools on a
+commercial kit. That needs someone who has such a kit and the real tools.
 Everything still open is in one list: `rhythmock/docs/BACKLOG.md`.
 
 **Honest limits.** rhythmock checks the rules that are in the kit's
@@ -45,36 +44,24 @@ practice kit it was compared against an independent rule set and agreed.
 
 ## 3. What you are being asked to do, in plain words
 
-There are five open requests to you. None is urgent; the project keeps
-working on the practice kit without them. Their point is to make rhythmock
-match *your* real kit.
+Nothing is required from you: the project works on the free kits. If you keep
+a private to-do list for the models, it is `REMINDERS.md` in the top folder;
+git ignores it, so it stays on your computer, and the models remind you of
+its open items.
 
-| # | request | in plain words | time | what it unlocks |
-|---|---|---|---|---|
-| 1 | "find the rule-deck path" | In Virtuoso, open the checking window and copy down the file name shown under "Rules". | 10 min | lets the collection script find the official rule files |
-| 2 | "NDA clearance, then export" | Get a yes from whoever manages the confidentiality agreement; then copy the kit files to your PC. | an email, then 30 min | rhythmock can load your real kit at all |
-| 3 | "reference layouts with Calibre reports" | Let the real checker examine three small layouts and save its verdicts as text files. | 1 to 2 hours | the only proof that rhythmock agrees with the real tools |
-| 4 | "stream out the custom via cells" | Save the small connector shapes from Virtuoso into a file. | 15 min | the special connectors become usable; optional |
-| 5 | "refresh the PDK summary" | Run the current collection script once more on the university machine (the safe mode, no kit data) and bring its text output back. The saved copy is from an older version and still uses the program's old name. | 10 min | an up-to-date description of your kit |
-
-The exact clicks and commands for items 1 to 4, and for every file involved,
-are in **`FILES_TO_COLLECT.md`**; for item 5, in `VM-PDK-Exporter.md`, "Running
-it on the VM". Start there. Its section 4 gives the order.
-
-Two rules that override everything else:
-
-* **No kit file leaves the university machine before you have the yes.**
-* **Kit files never go into an online chat.** They go to your own PC only.
+One rule overrides everything else: **a licensed (commercial) kit's files
+never go into git or an online chat.** They stay on the computer where you
+are allowed to have them.
 
 ## 4. How to continue with a new model
 
 **Which kind of AI session to use**
 
-* Work that touches the **real kit files** must happen on **your PC**, with an
-  AI that runs there and reads files locally (for example Claude Code started
-  inside WSL, in your copy of the Rhythmock repository). Never paste or upload kit files
-  into a chat in the browser.
-* Work on the **practice kit only** (new features, experiments with agents,
+* Work that touches a **licensed kit's files** must happen on the computer
+  where you are allowed to have them, with an AI that runs there and reads
+  files locally (for example Claude Code started in your copy of the Rhythmock
+  repository). Never paste or upload kit files into a chat in the browser.
+* Work on the **free kits only** (new features, experiments with agents,
   documentation) can happen in any AI session that can reach your GitHub
   repository.
 
@@ -102,12 +89,12 @@ Good signs:
 
 * It tells you what it **verified** (ran, saw the result) separately from
   what it **assumes**.
-* It reports the test result as a line like `142 passed` and the number does
+* It reports the test result as a line like `460 passed` and the number does
   not go down from one session to the next.
 * Before larger work it writes its plan into `rhythmock/WORK_IN_PROGRESS.md`,
   and at the end it commits and pushes its work to GitHub.
 * When something does not work it says so, and says what it tried.
-* It reminds you of the open requests in section 3.
+* It reminds you of the open items in your `REMINDERS.md`, if you keep one.
 
 Warning signs. If you see one, paste the quoted sentence back to it:
 
@@ -115,9 +102,9 @@ Warning signs. If you see one, paste the quoted sentence back to it:
   → "Show me the command you ran and its output."
 * The number of passing tests drops, or tests were "skipped" or "removed".
   → "Why did the test count change? Restore the tests."
-* It asks you to upload kit files, or copies kit names or values into its
-  answers or into documents inside `rhythmock/`.
-  → "Stop. Re-read the rules about the private kit in FOR_FUTURE_MODELS.md."
+* It asks you to upload a licensed kit's files, or copies that kit's names or
+  values into its answers, documents or commits.
+  → "Stop. Re-read the rules about licensed kits in FOR_FUTURE_MODELS.md."
 * It wants to rewrite large parts "to clean up".
   → "Do not rewrite. Make the smallest change that solves the problem."
 * It asks you a technical question you cannot answer.
@@ -131,9 +118,8 @@ Warning signs. If you see one, paste the quoted sentence back to it:
 ## 6. What the words mean
 
 **Kit / PDK (process design kit).** The bundle of files a chip factory gives
-to designers: what layers exist, the rules, ready-made parts. Yours is
-confidential (what is known about it is in `VM-PDK-Exporter.md`). The free
-practice kit is called FreePDK45.
+to designers: what layers exist, the rules, ready-made parts. Commercial kits
+are confidential. The free practice kits here are FreePDK45 and GF180MCU.
 
 **Layer.** A chip is made of stacked patterned sheets: several metals for
 wiring, and layers that form the transistors. A layout is a set of shapes,
@@ -157,7 +143,7 @@ really is the intended circuit: the same parts, connected the same way.
 **Rule deck.** The factory's official, complete rule file for the checking
 program. **Sign-off** means the final official check with it.
 
-**Calibre.** The checking program (from Siemens) your university uses for the
+**Calibre.** The checking program (from Siemens) most chip makers use for the
 official DRC and LVS. **Virtuoso.** Cadence's program for drawing schematics
 and layouts. **CIW.** Virtuoso's small main window with the menus File,
 Tools, Options and a text log.
@@ -198,8 +184,8 @@ still needs (electrical grounding, gap filling, protection during
 manufacturing).
 
 **SPICE / simulation.** Calculating how a circuit behaves electrically.
-rhythmock can do it on the practice kit; on your kit it would need the
-confidential transistor models, which the project does not export.
+rhythmock can do it on the free kits; on a commercial kit it needs that
+kit's transistor models, which stay with the kit.
 
 **Verilog.** A text language for describing digital circuits. **Synthesis.**
 Translating Verilog into a circuit made of the kit's cells.
@@ -210,17 +196,12 @@ model that works by calling such tools step by step.
 
 **SKILL.** The scripting language built into Virtuoso; files end in `.il`.
 
-**VM (here: the university machine).** The university computer where Virtuoso and
-the kit live. You reach it only by copy and paste. **The file-transfer helper.** Your helper
-script that turns files into pasteable text and back. **WSL.** Linux running
-inside Windows on your PC; where rhythmock is developed and run.
-
-**NDA.** The confidentiality agreement covering the kit.
+**NDA.** A confidentiality agreement; most commercial kits come under one.
 
 **git, commit.** The history of all changes to the project, kept inside the
 folder. A commit is one saved step with a note. **GitHub, push.** GitHub is
-the website that keeps a copy of the project with its whole history; your
-repository there is private. Pushing sends new commits to it.
+the website that keeps a copy of the project with its whole history. Pushing
+sends new commits to it.
 
 **Saved version, unsaved changes.** Rhythmock writes every edit to the
 design straight away, so the web UI and an AI agent see each other's work.
@@ -229,13 +210,12 @@ version (with a label if you like). "Unsaved changes" means the design
 differs from its last saved version; **Revert** returns to it, and **Undo**
 reverses single changes.
 
-**Tests ("142 passed").** Small automatic checks that rhythmock still works.
+**Tests ("460 passed").** Small automatic checks that rhythmock still works.
 They are run before every commit. The count should only go up.
 
 **`pdk.toml`.** The settings file that tells rhythmock where a kit's files are
-and what its layers are called. One exists for the practice kit; a
-half-filled one for your kit is in `USER-DATA/kit_records/` on your PC (git
-never uploads that folder).
+and what its layers are called. Each free kit has one; `rhythmock pdk new`
+makes one for a new kit.
 
 **`rhythmock doctor`.** A command that examines a kit's settings and says, in
 sentences, what is missing and how to fix it.
@@ -245,11 +225,10 @@ sentences, what is missing and how to fix it.
 | document | for | what it is |
 |---|---|---|
 | `OWNER_GUIDE.md` | you | this file |
-| `FILES_TO_COLLECT.md` | you | every file and fact to get from the university machine, step by step |
-| `REMINDERS.md` | you and the model | the five open requests, kept short |
+| `runbook.md` | anyone | the basics on one page: what it does, how to use it, how it works |
+| `REMINDERS.md` | you and the model | your private to-do list, if you keep one (git ignores it) |
 | `FOR_FUTURE_MODELS.md` | the model | rules, checklists, how to work and how to supervise other models |
 | `README.md` | anyone | what the project is, where it stands, which file is which |
-| `VM-PDK-Exporter.md` | the model | the collection script and what is known about your kit |
 | `rhythmock/docs/BACKLOG.md` | the model | everything left to do, with steps |
 | `rhythmock/HANDOFF.md`, `RESTART_GUIDE.md`, `README.md` | the model | technical state, setup, usage |
 | `rhythmock/WORK_IN_PROGRESS.md` | the model | what is being worked on right now |
@@ -459,7 +438,7 @@ that only does the wiring of a design that is already placed.
 **How do I choose which kit a piece of work uses?** A kit (the "process design
 kit": the rules, layers and ready-made cells of one chip factory's process) is
 one folder in `USER-DATA/ProcessDesignKit/`. `freepdk45` is the free practice kit that
-comes with the project (`gf180mcu` is a second free one); the real kit goes in a
+comes with the project (`gf180mcu` is a second free one); a licensed kit goes in a
 folder of its own there, which git never uploads (it ignores every folder there
 except the free kits). See the
 kits with `pixi run rhythmock pdk list`, and pick one when you make a
@@ -469,8 +448,8 @@ use that kit. You can switch with `pdk use` only while the workspace is still
 empty; a design drawn with one kit would make no sense in another.
 
 **Where is my own data?** All of it is in `USER-DATA/` in the Rhythmock
-folder: your workspaces, the kits, your list of AI programs and your notes
-about the real kit. Git never uploads that folder (except its READMEs, the
+folder: your workspaces, the kits, your list of AI programs and your notes.
+Git never uploads that folder (except its READMEs, the
 example AI-program list and the free practice kit), so back it up yourself if
 it matters to you.
 
@@ -512,22 +491,10 @@ that is how the page and an agent share it, but only **Save** makes a version
 to come back to. Designs made with `rhythmock flow` start out saved as
 version 1.
 
-**Do I have to do the five requests?** No. Without them the project stays a
-working practice environment on the free kit. They are needed only for "the
-exact same rules as my real environment".
-
-**What if the collection script fails?** Use `FILES_TO_COLLECT.md`; it
-assumes the script does not exist.
-
-**Can I break anything on the university machine by following these steps?**
-The steps only read files and save copies into your own folder. Drawing the
-practice layout happens in a library of your own. Nothing in the kit is
-changed.
-
-**What does "finished" look like?** `rhythmock doctor` reports no failures for
-your kit, the comparison reports for the three reference layouts say AGREE
-(or every difference is explained), and an AI can be given a layout task on
-your kit and its result checked. The steps are part A of the backlog.
+**What would "finished" look like for a commercial kit?** `rhythmock doctor`
+reports no failures for it, the comparison reports for three reference layouts
+say AGREE (or every difference is explained), and an AI can be given a layout
+task on that kit and its result checked. The steps are part A of the backlog.
 
 **What should I ask a model to work on while I wait for permission?** Part B
 of the backlog: longer AI experiments on the practice kit, and a tool that

@@ -1,7 +1,7 @@
 # Notes for coding agents
 
 This folder is part of the Rhythmock repository. **Read `../FOR_FUTURE_MODELS.md` first and
-follow it:** it holds the rules (confidential kit, git, tests, delivery), the reading order and
+follow it:** it holds the rules (licensed kits, git, tests, delivery), the reading order and
 the checklists. Then `WORK_IN_PROGRESS.md` (is something half-finished?) and `docs/BACKLOG.md`
 (what is left, with steps).
 

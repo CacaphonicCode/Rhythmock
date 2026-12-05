@@ -6,14 +6,13 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-12-04, v0.47.0)
+## Status: nothing is half-finished (2026-12-04, v0.48.0)
 
-Run folders that can be moved and analysed on their own: relative paths, and
-each run's tool calls, designs and files in its own folder (`HANDOFF.md`,
-v0.47.0). Before that: verify from the page (v0.46.0). Parasitics work (B12)
-on hold; for now, no deep or highly technical changes (the owner,
-2026-11-30). Write the next goal and plan here (template below) and commit
-before starting.
+Published under the GPL in the new repository with a cleaned history, documents
+free of the old kit, `runbook.md`, `pixi run test-short`, and the easy speed
+fixes (`HANDOFF.md`, v0.48.0). Next, allowed by the owner: the deep rework for
+large layouts (backlog B13). Write the next goal and plan here (template below)
+and commit before starting.
 
 ## Template
 

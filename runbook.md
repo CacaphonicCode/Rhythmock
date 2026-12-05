@@ -1,0 +1,75 @@
+# Runbook
+
+## What it does
+
+Rhythmock is a test bench for one question: **can AI models do chip layout?**
+It is a stand-in ("mock") for Cadence Virtuoso, written in Python: it reads a
+chip kit's files, turns Verilog into a schematic, and lets an AI agent (or a
+person, in a web page) draw the layout, which it checks with DRC (the design
+rules) and LVS (is it the intended circuit), and can simulate. Agents connect
+through an MCP server. Two open kits come with it: FreePDK45 (with the Nangate
+cell library) and GF180MCU (with its parametric cells). Licence: GPL-3.0-or-later
+(`LICENSE`); the bundled kits keep their own (`rhythmock/THIRD_PARTY.md`).
+
+## How to use it
+
+Needs only [pixi](https://pixi.sh); it installs everything else (Python,
+Yosys, ngspice, Icarus Verilog, the test browser) into its own storage on the
+first run. Run these in the top folder:
+
+    pixi run test                                                   # the full test suite (installs everything the first time)
+    pixi run ui                                                     # the web UI (http://127.0.0.1:8800) and the MCP server for agents (http://127.0.0.1:8765/mcp)
+    pixi run rhythmock flow rhythmock/examples/counter4.v --top counter4   # the whole chain on the open kit
+    pixi run rhythmock pdk list                                     # the kits
+    pixi run rhythmock --pdk gf180mcu doctor                        # check a kit
+    pixi run rhythmock tool --list                                  # every tool an agent has, for scripts too
+    pixi run test-battery --cases 1 --models sonnet --dry-run       # the AI test battery: what would run (drop --dry-run to run; costs tokens)
+
+More: `README.md` (user manual), `rhythmock/README.md` (command reference),
+`rhythmock/RESTART_GUIDE.md` (installing by hand, other platforms).
+
+## How it works
+
+* `rhythmock/src/rhythmock/`: the program. `pdk.py` and `techfile.py` read a
+  kit; `layout.py` holds a layout; `drc.py`, `lvs.py`, `lvs_devices.py` check
+  it; `place.py`, `route.py` are the helper placer and router; `spice.py`
+  simulates; `tools.py` defines every tool once, and both `server.py` (MCP)
+  and `ui.py` (web page) take their tools from it; `api.py` is the session
+  that stores designs. Module map: `rhythmock/HANDOFF.md`.
+* Geometry is done by KLayout's `klayout.db` module, synthesis by Yosys
+  (`yowasp-yosys`), simulation by ngspice.
+* **Data:** `USER-DATA/` holds everything that is yours: workspaces
+  (`USER-DATA/workspaces/<name>/`, one folder per design with `layout.json`,
+  `schematic.json` and its undo history in `history/`), kits
+  (`USER-DATA/ProcessDesignKit/<kit>/`, each with a `pdk.toml` of the settings
+  that cannot be found by looking) and your AI-program list (`USER-DATA/agents/`).
+  Git ignores all of it except the READMEs, the example AI-program list and
+  the open kits.
+* **Logs:** each agent run keeps its own folder under its workspace's `runs/`
+  (summary, full log, tool calls); test-run logs go to `rhythmock/.tests/`.
+
+## Testing
+
+* **Full suite:** `pixi run test` (450 tests and 30 skipped comparisons; about
+  5 minutes). Run it before finishing a version.
+* **Short suite**, the default while working: `pixi run test-short` (everything
+  but the agent runs, the test battery, SPICE, MCP and the browser tests: about
+  350 tests in 1.5 minutes). Say which one ran.
+* Optional, slower comparisons with other programs: `pixi run -e extract test-extract`
+  (needs `pixi run build-magic` and `pixi run build-fastercap` once).
+
+## Context
+
+* **Planned, not implemented:** scaling to millions or billions of rectangles
+  (a layout database with cell hierarchy and incremental saving); steps in
+  `rhythmock/docs/BACKLOG.md`, item B13. Items for a commercial kit (bring-up, agreement
+  with Calibre) wait for someone who has one: backlog part A.
+* **Deliberately left out:** parsing or running sign-off rule decks in licensed
+  languages (Calibre, PVS, Assura): only their results are compared
+  (`rhythmock compare`). Licensed kits never go into the repository.
+* **Open decisions:** none recorded here; the backlog says per item what is
+  undecided.
+
+## Known problems
+
+`rhythmock/docs/LIMITATIONS.md` lists what is checked and what is not.

@@ -3,11 +3,11 @@
 __pycache__/
 
 # USER-DATA/: everything that is yours (workspaces, kits, your AI-program list,
-# the real kit's records) and never goes into git. Only these are committed:
+# your notes) and never goes into git. Only these are committed:
 # the READMEs, the example AI-program list, and the open-source kits listed
 # one by one below (each with its licence in reference/licenses/).
 # Every other kit folder in USER-DATA/ProcessDesignKit/ is ignored, so a
-# confidential kit put there never reaches the repository.
+# licensed (commercial) kit put there never reaches the repository.
 /USER-DATA/*
 !/USER-DATA/README.md
 !/USER-DATA/agents/
@@ -26,8 +26,11 @@ __pycache__/
 /kit_data/
 assistants.toml
 
-# NDA: files exported from the university machine never go into git, wherever
-# they are put (rhythmock/.gitignore also excludes rhythmock/pdks/).
+# The owner's private to-do list (read by agents when present).
+/REMINDERS.md
+
+# Exports of a licensed kit never go into git, wherever they are put
+# (rhythmock/.gitignore also excludes rhythmock/pdks/).
 kit_export*/
 VM-PDK-export*/
 kit_manual/
