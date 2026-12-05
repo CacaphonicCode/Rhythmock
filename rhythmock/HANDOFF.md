@@ -16,6 +16,25 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.49.3 (2026-12-05): Antigravity is connected once; the page does not verify such programs
+
+A user's Verify of Antigravity (1.5.25) from the page ran five minutes and made no
+rhythmock calls: every call was turned away with the page's "rhythmock is verifying
+the agent program" message. Its entry gave each run its address in the run's
+`.agents/mcp_config.json`, but Antigravity's settings docs say that when two files
+use the same server name, "the server that is already running keeps it", and it has
+no flag or variable for its MCP settings: with `rhythmock` in its global settings
+(our own setup advice) it always reaches the fixed address, which the page holds
+and pauses while it verifies.
+
+* `assistants.default.toml`: Antigravity has no per-run file; it is connected once
+  (`fixed_address`, never `per_run_address`), and its comment says why.
+* `assistants.not_verifiable_from_the_page()`: a program that only uses the fixed
+  address is refused by the page's Verify at once (`ui.start_verify`) and by
+  `agent verify --page-paused`, with the way that works: a terminal, the page stopped.
+  The terminal check's own refusal no longer recommends the page for such programs.
+* Tests: `test_assistants.py` (the default entry), `test_agent_run.py` (refused at once).
+
 ## v0.49.2 (2026-12-05): Codex starts outside a git repository
 
 A collaborator's `rhythmock agent verify -a "Codex"` (codex-cli 0.174.0) ended at

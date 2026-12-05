@@ -410,6 +410,18 @@ def test_codex_starts_outside_a_git_repository():
     assert codex["command"][:2] == ["codex", "exec"] and "--skip-git-repo-check" in codex["command"]
 
 
+def test_antigravity_is_connected_once_and_not_verified_from_the_page():
+    """Its run's own MCP file loses to a global server of the same name (its settings docs;
+    seen 2026-12-05 with 1.5.25), so it always reaches the fixed address: the page, which
+    turns calls there away while it verifies, could never verify it."""
+    from rhythmock.userdata import assistants_default
+    found = {a["name"]: a for a in A.load(assistants_default())}
+    agy = found["Antigravity"]
+    assert A.fixed_address(agy) and not A.per_run_address(agy)
+    assert "cannot be verified from the page" in A.not_verifiable_from_the_page(agy)
+    assert A.not_verifiable_from_the_page(found["Codex"]) is None      # given its address: the pause guards
+
+
 def test_the_default_list_is_used_until_the_owner_has_their_own():
     from rhythmock.userdata import assistants_default, assistants_file, assistants_own
     assert not assistants_own().exists() and assistants_file() == assistants_default()
@@ -568,10 +580,13 @@ def test_files_must_stay_in_the_working_folder(tmp_path):
             A.load(f)
 
 
+CONNECTED_ONCE = {"Antigravity"}       # cannot be given a run's address (its entry says why)
+
+
 def test_every_program_in_the_default_list_gets_its_own_address_per_run():
     from rhythmock.userdata import assistants_default
     for a in A.load(assistants_default()):
-        assert A.per_run_address(a), a["name"]
+        assert A.per_run_address(a) == (a["name"] not in CONNECTED_ONCE), a["name"]
         # until agent verify has confirmed it, a program connected once counts as at the fixed address
         assert A.fixed_address(a) == (not a.get("verified") and "{mcp_url}" in a["setup"]), a["name"]
 

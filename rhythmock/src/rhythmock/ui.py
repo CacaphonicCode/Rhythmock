@@ -135,6 +135,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
         if name not in found:
             raise _assist.AssistantError(f"no agent program called {name!r} in {apath()}")
         here = agent_pause.serving_port == _assist.FIXED_PORT          # this page holds the fixed address
+        if here and _assist.not_verifiable_from_the_page(found[name]):
+            raise _assist.AssistantError(_assist.not_verifiable_from_the_page(found[name]))
         if not here and _assist.fixed_address(found[name]) and _R._listening(_assist.FIXED_PORT):
             raise _assist.AssistantError(
                 f"another program holds the fixed address (port {_assist.FIXED_PORT}), not this page, so its agent "

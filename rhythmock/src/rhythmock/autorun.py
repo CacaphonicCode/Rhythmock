@@ -691,11 +691,16 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
     when every required check passes, 1 otherwise. Uses the program's AI allowance."""
     apath = _assistants_path(assistants_path)
     a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
+    if page_paused and A.not_verifiable_from_the_page(a):
+        raise RunError(A.not_verifiable_from_the_page(a))
     if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused:
         raise RunError(f'"{a["name"]}" reaches rhythmock at the fixed address http://127.0.0.1:{A.FIXED_PORT}/mcp '
-                       "(or may, until this test has shown that it uses the run's own address), and something "
-                       "holds that address, normally the page (pixi run ui). Stop the page first, then test; or use "
-                       "Verify on the page's AI agents tab, which turns agent calls at that address away meanwhile.")
+                       + ("(or may, until this test has shown that it uses the run's own address), and something "
+                          "holds that address, normally the page (pixi run ui). Stop the page first, then test; or use "
+                          "Verify on the page's AI agents tab, which turns agent calls at that address away meanwhile."
+                          if A.per_run_address(a) else
+                          "(it is connected there once), and something holds that address, normally the page "
+                          "(pixi run ui). Stop the page first (Ctrl+C where pixi run ui runs), then test."))
     if A.per_run_address(a) and mcp_port == A.FIXED_PORT:
         # deliberately not the fixed address: a program that ignored the run's address would find nothing
         # there, make no rhythmock calls and fail the test, instead of passing by luck
