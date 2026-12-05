@@ -326,6 +326,19 @@ def fixed_address(a: dict) -> bool:
     return not (per_run_address(a) and a.get("verified"))
 
 
+def not_verifiable_from_the_page(a: dict) -> str | None:
+    """Why a program cannot be verified from the page, or None. The page holds the fixed
+    address and turns agent calls there away while it verifies, so that a program that
+    ignored its run's address cannot change the open workspace; a program that only ever
+    uses the fixed address would be turned away every time and could never pass."""
+    if not fixed_address(a) or per_run_address(a):
+        return None
+    return (f'"{a["name"]}" reaches rhythmock only at the fixed address http://127.0.0.1:{FIXED_PORT}/mcp, which '
+            "the page holds, so it cannot be verified from the page: during the test its calls would reach the "
+            "page instead of the test's own workspace. Stop the page (Ctrl+C where pixi run ui runs), then run in "
+            f'a terminal: pixi run rhythmock agent verify -a "{a["name"]}" --record')
+
+
 def health(a: dict, mcp_url: str | None, workdir: Path) -> dict:
     """What can be known about an assistant without asking its AI anything (free, a few
     seconds): installed? starts? connected to rhythmock? `ready` is the overall verdict."""

@@ -138,7 +138,12 @@ others were not installed there.
   `cost`. Whether its `tokens.input` includes cached tokens is not confirmed
   (the reader assumes it does not).
 * **Antigravity CLI** (Gemini CLI's successor): `agy -p "{prompt}" --output-format
-  stream-json`; one `init`, then `step_update` events (`step_index`, `state`
+  stream-json`. It is connected once, at the fixed address (8765): it has no
+  flag or variable for its MCP settings, and a run's own `.agents/mcp_config.json`
+  loses to a server of the same name in its global settings ("the server that
+  is already running keeps it"; seen 2026-12-05 with 1.5.25, whose calls went to
+  the page while the page verified it). So verify it from a terminal with the
+  page stopped; the page refuses to. Its output: one `init`, then `step_update` events (`step_index`, `state`
   ACTIVE / DONE, `step_type` user_input / agent_response / tool / checkpoint,
   `text_delta` pieces, `tool_info` with `name`, `parameters`, `output` or
   `error`, per-step `usage`), then one `result` (`status`, `response`, `usage`

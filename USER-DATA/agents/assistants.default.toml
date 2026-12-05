@@ -137,12 +137,19 @@ install = "https://geminicli.com/docs"
 # another user (1.5.20, 2026-11-30: a whole design, every stage passing); this entry and
 # its output reader follow its headless documentation (antigravity.google/docs/cli/headless)
 # and that run's lines, and are not yet verified with `rhythmock agent verify`.
-# Connect rhythmock once: in ~/.gemini/config/mcp_config.json (or the interactive /mcp),
-#   {"mcpServers": {"rhythmock": {"serverUrl": "<the MCP address>"}}}
-# and allow its tools in ~/.gemini/antigravity-cli/settings.json (permissions.allow; see
+# It is connected to rhythmock once, at the fixed address: in ~/.gemini/config/mcp_config.json
+# (or the interactive /mcp),
+#   {"mcpServers": {"rhythmock": {"serverUrl": "http://127.0.0.1:8765/mcp"}}}
+# and its tools are allowed in ~/.gemini/antigravity-cli/settings.json (permissions.allow; see
 # its Permissions guide). In headless mode a tool that needs approval is "soft-denied":
 # the run still ends with exit 0, having done nothing. Its --dangerously-skip-permissions
 # would approve every action, shell commands included, so it is not used here.
+# It cannot be given each run's own address: it has no flag or variable for its MCP settings
+# (its CLI reference), and a run's workspace file (.agents/mcp_config.json) loses to a server
+# of the same name in the global file (its settings docs: "when two files use the same name,
+# the server that is already running keeps it"; seen 2026-12-05 with 1.5.25, whose calls went
+# to the page while it was being verified from there). So its runs reach whatever holds 8765:
+# run it from the page, or from a terminal with the page stopped (also `agent verify`).
 [[assistant]]
 name = "Antigravity"
 command = ["agy", "-p", "{prompt}", "--output-format", "stream-json"]
@@ -151,11 +158,7 @@ model_args = ["--model", "{model}"]
 models_command = ["agy", "models"]           # its model slugs (some name an effort, e.g. gemini-4-neon-xhigh)
 effort_args = ["--effort", "{effort}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]   # "depending on the model"
-# each run: the workspace MCP settings in the run's working folder (its MCP docs:
-# "<workspace>/.agents/mcp_config.json, which applies only to that workspace"), with the run's
-# address. Whether they replace a rhythmock server in ~/.gemini/config is not documented.
-files = { ".agents/mcp_config.json" = '{"mcpServers": {"rhythmock": {"serverUrl": "{mcp_url}"}}}' }
-setup = "allow its tools once in ~/.gemini/antigravity-cli/settings.json (permissions.allow, mcp(rhythmock/*)); runs from rhythmock get their address themselves. For your own sessions: add rhythmock to ~/.gemini/config/mcp_config.json as {\"mcpServers\": {\"rhythmock\": {\"serverUrl\": \"{mcp_url}\"}}}"
+setup = "connect it once: add rhythmock to ~/.gemini/config/mcp_config.json as {\"mcpServers\": {\"rhythmock\": {\"serverUrl\": \"{mcp_url}\"}}}, and allow its tools in ~/.gemini/antigravity-cli/settings.json (permissions.allow, mcp(rhythmock/*))"
 install = "https://antigravity.google/docs/cli"
 
 # OpenCode (many model providers, including local models). Installed here, command

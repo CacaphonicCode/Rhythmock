@@ -446,6 +446,17 @@ def test_without_helpers_the_automatic_tools_are_not_offered(tmp_path, monkeypat
     assert "auto_place" in (run / "report.txt").read_text()
 
 
+def test_a_program_connected_once_is_not_verified_from_the_page(tmp_path, monkeypatch):
+    """The page pauses the fixed address while it verifies; a program that only uses that
+    address would be turned away for the whole test, so it is refused at once, with the way
+    that works (a terminal, the page stopped)."""
+    conf = _stand_in(tmp_path, monkeypatch, verified=None)
+    conf.write_text(conf.read_text() + 'setup = "connect it once: stand-in mcp add rhythmock {mcp_url}"\n')
+    monkeypatch.setenv("RHYTHMOCK_USER_DATA", str(tmp_path / "ud"))
+    with pytest.raises(autorun.RunError, match="cannot be verified from the page.*agent verify -a"):
+        autorun.verify("Stand-in", assistants_path=str(conf), page_paused=True)
+
+
 def test_a_program_connected_at_a_fixed_address_is_not_sent_to_a_busy_one(tmp_path, monkeypatch):
     """Codex, Antigravity, ... are connected once at 8765. While the page holds that address,
     a run of theirs would work on the page's open workspace: refused, with the reason."""
