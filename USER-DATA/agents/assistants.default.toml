@@ -103,8 +103,11 @@ name = "Codex"
 # configuration override for the non-interactive run"; key mcp_servers.<name>.url), and lets it
 # use rhythmock's tools without asking (default_tools_approval_mode). Whether the override
 # replaces a rhythmock server in its own config is not documented: until `agent verify` has
-# shown it, it runs one at a time and not while the page runs.
-command = ["codex", "exec", "--json", "-c", 'mcp_servers.rhythmock.url="{mcp_url}"',
+# shown it, it runs one at a time and not while the page runs. --skip-git-repo-check: codex exec
+# refuses to start outside a git repository ("Not inside a trusted directory and
+# --skip-git-repo-check was not specified", seen 2026-12-05 with codex-cli 0.174.0), and a run
+# starts in an empty folder of its own, often a temporary one outside any repository.
+command = ["codex", "exec", "--skip-git-repo-check", "--json", "-c", 'mcp_servers.rhythmock.url="{mcp_url}"',
            "-c", 'mcp_servers.rhythmock.default_tools_approval_mode="approve"', "{prompt}"]
 output = "codex-json"
 model_args = ["-m", "{model}"]

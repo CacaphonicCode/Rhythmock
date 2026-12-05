@@ -401,6 +401,15 @@ def test_a_model_catalog_in_json_is_read_too(tmp_path):
 
 
 # ---------------------------------------------------------------- the default list, and setting agents up
+def test_codex_starts_outside_a_git_repository():
+    """A run starts the agent in an empty folder of its own, often a temporary one
+    outside any git repository; `codex exec` refuses that without --skip-git-repo-check
+    (seen 2026-12-05 with codex-cli 0.174.0)."""
+    from rhythmock.userdata import assistants_default
+    codex = next(a for a in A.load(assistants_default()) if a["name"] == "Codex")
+    assert codex["command"][:2] == ["codex", "exec"] and "--skip-git-repo-check" in codex["command"]
+
+
 def test_the_default_list_is_used_until_the_owner_has_their_own():
     from rhythmock.userdata import assistants_default, assistants_file, assistants_own
     assert not assistants_own().exists() and assistants_file() == assistants_default()
