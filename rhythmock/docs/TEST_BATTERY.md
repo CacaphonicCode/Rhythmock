@@ -42,6 +42,10 @@ AI agents tab, **Test battery**, **New test battery...**:
 The list below shows every test battery: running, stopped or finished, and how
 many runs are done. **Show** gives each run's result as it finishes, the complete
 `tail -f` command to follow it in a terminal, and the results page once written.
+Each finished run shows a small picture of its layout and **Open in the page**: it
+copies the run's workspace into your workspaces (named `tb-<battery>-<run>`) and
+opens it, to look at the finished design or carry on with it; the test battery's
+own copy stays as it was graded. Opening it again later opens the same copy.
 **Stop** stops the agent working now (cleanly: its report is written) and starts
 nothing more; **Carry on** later runs what is not finished, with the same settings.
 

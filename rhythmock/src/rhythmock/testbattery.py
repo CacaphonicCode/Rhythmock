@@ -834,7 +834,9 @@ def progress(name: str) -> dict:
         f = folder / "runs" / c["key"] / "result.json"
         if f.exists():
             r = json.loads(f.read_text())
-            runs.append({"key": c["key"], "state": "done", "outcome": r.get("outcome", "unfinished"), "gist": r.get("gist")})
+            runs.append({"key": c["key"], "state": "done", "outcome": r.get("outcome", "unfinished"), "gist": r.get("gist"),
+                         "picture": (folder / "runs" / c["key"] / "layout.png").is_file(),
+                         "workspace": (folder / "runs" / c["key"] / "workspace").is_dir()})
         else:
             state = "running" if is_running and (folder / "runs" / c["key"]).exists() else "waiting"
             runs.append({"key": c["key"], "state": state, "outcome": None, "gist": None,
@@ -849,6 +851,32 @@ def progress(name: str) -> dict:
             "results": page.read_text() if page.exists() else None,
             "charts": sorted(p.name for p in (folder / "charts").glob("*.png")) if (folder / "charts").exists() else [],
             "where": where_text(folder) if page.exists() else None}
+
+
+def open_run(name: str, key: str) -> str:
+    """A finished run's workspace, copied into the workspaces so it can be opened in the page
+    (designs, inputs and its kit); the test battery's own copy stays as it was graded. The
+    copy's name says where it came from; a second call returns the copy made before. Returns
+    the workspace's name."""
+    from . import workspaces as W
+    folder = folder_of(name)
+    run = folder / "runs" / key
+    if "/" in key or ".." in key or not (run / "result.json").is_file():
+        raise CaseError(f"{name} has no finished run {key!r}")
+    if not (run / "workspace").is_dir():
+        raise CaseError(f"the run {key} has no workspace")
+    wname = re.sub(r"[^A-Za-z0-9_.-]+", "-", f"tb-{name}-{key.replace('__', '-')}").strip("-.")[:120]
+    if not (W.root() / wname).exists():
+        W.create(wname, run / "workspace")
+    return wname
+
+
+def picture(name: str, key: str) -> bytes:
+    """A finished run's layout picture (runs/<key>/layout.png)."""
+    path = folder_of(name) / "runs" / key / "layout.png"
+    if "/" in key or ".." in key or not path.is_file():
+        raise CaseError(f"no picture of the run {key!r} in {name}")
+    return path.read_bytes()
 
 
 def chart(name: str, file: str) -> bytes:
