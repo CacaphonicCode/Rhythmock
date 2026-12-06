@@ -16,6 +16,36 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.57.0 (2026-12-06): a run the agent program stopped itself is said so in the results
+
+The owner: a failure for a reason internal to the program or its provider (a denied
+permission) is documented in the test's results. `limits.program_problem` reads the last
+words of a run that did not succeed (`PROBLEM`: refused permissions, sign-in, the provider's
+errors; a usage limit stays a cut-off). Kept as `program_problem` in result.json, added to
+`why` and the gist, a row on the run's page, and a section of RESULTS.md, "Stopped by the
+agent program itself". `--render` adds it to older batteries. Checked on real runs: none of
+the 252 of the 2026-12-05 trial; the two of a collaborator's Antigravity battery that
+Antigravity stopped itself ("a tool required the read_file permission that headless mode
+cannot prompt for, so it was auto-denied").
+
+## v0.56.0 - v0.56.2 (2026-12-06): Antigravity side by side, from the page and a terminal alike
+
+The owner: the parallelism option must make Antigravity runs parallel, and every interface
+must behave the same.
+* v0.56.0: several runs may borrow the page's fixed address at once (`relay-<port>/<pid>.json`
+  each); the page routes each request (`agent_pause.route`): by its MCP session to the run
+  whose server made it (`remember_session`, from the answer's mcp-session-id), a first request
+  to the run that started the calling process (`caller_pid` from /proc/net/tcp and the
+  processes' fds, then up through `_parent`). On Linux/WSL (`routes_by_caller`) a
+  connected-once program's runs no longer take turns; each run's own server is on its slot's port.
+* v0.56.1: a test battery started from a terminal holds the fixed address itself
+  (`server.relay_only_server`, `testbattery._lend_the_fixed_address`) as the page does.
+* v0.56.2: with the page open, runs started from a terminal (battery, agent prompt, verify)
+  take the page's offer (`offer_relay` writes `relay-<port>/offer.txt` when the page starts;
+  `borrow_offer`) instead of being refused.
+Tests in test_relay.py (several runs at once, each reaching its own; routing rules; terminal
+batteries; borrowing an open page's address).
+
 ## v0.55.1 (2026-12-06): runs at the fixed address no longer overlap; helpers on by default
 
 A collaborator's Antigravity test battery (8 at a time, 32-thread computer) failed 24 of 28

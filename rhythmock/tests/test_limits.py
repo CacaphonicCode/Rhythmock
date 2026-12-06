@@ -357,3 +357,29 @@ def test_the_default_number_of_runs_at_once_suits_the_computer(monkeypatch, core
     monkeypatch.setattr(os, "cpu_count", lambda: cores)
     monkeypatch.setattr(B, "_free_memory_gb", lambda: free_gb)
     assert B.default_parallel() == expected
+
+
+ANTIGRAVITY_DENIED = ('jetski: no output produced — a tool required the "read_file" permission that headless mode '
+                      'cannot prompt for, so it was auto-denied. Add an allow-rule under permissions.allow in '
+                      'settings.json (e.g. read_file(<target>)).')
+
+
+def test_a_run_the_agent_program_stopped_itself_is_documented_as_such(tmp_path):
+    """The owner, 2026-12-06: a failure for a reason internal to the program or its provider
+    (a denied permission) is said so in the results. Seen in a collaborator's Antigravity runs."""
+    assert limits.program_problem(["I placed the cells.", ANTIGRAVITY_DENIED]) == ANTIGRAVITY_DENIED[:400]
+    assert limits.program_problem(["Error: not logged in. Please log in with `agy login`."])
+    assert limits.program_problem([ANTIGRAVITY_DENIED], succeeded=True) is None            # it finished anyway
+    assert limits.program_problem(["DRC is not clean at the pin vias; LVS matches."]) is None
+    assert limits.program_problem(["You've hit your usage limit. Try again in 2 hours."]) is None   # a cut-off instead
+    run = {"key": "1-trivial__nand2__Antigravity__default__default__helpers", "case": "nand2", "category": "1-trivial",
+           "title": "nand", "chosen_agent": "Antigravity", "assistant": "Antigravity", "model": "default",
+           "effort": "default", "helpers": True, "minutes": 0.7, "outcome": "unfinished", "why": "no layout",
+           "program_problem": ANTIGRAVITY_DENIED}
+    run = B._gist(run)
+    assert "the agent program reported: jetski" in run["why"] and "the agent program reported" in run["gist"]
+    assert "| stopped by the agent program itself | jetski" in B.summary_page(run)
+    (tmp_path / "battery.json").write_text("{}")
+    B.write_results(tmp_path, [run], {"minutes": 30, "spice_vectors": 24})
+    page = (tmp_path / "RESULTS.md").read_text()
+    assert "## Stopped by the agent program itself" in page and "read_file" in page

@@ -60,6 +60,31 @@ AT = re.compile(r"(?:resets?|try again|retry)\s+(?:at\s+|on\s+)?"
                 r"(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?(?:\s*\(([\w/+\-]+)\))?", re.I)
 
 
+# The agent program (or its provider) stopped the run for a reason of its own, not the
+# agent's work: a tool it refused itself (headless mode cannot ask), not signed in, the
+# provider's own error. Seen: Antigravity, 2026-12-06: "jetski: no output produced — a tool
+# required the "read_file" permission that headless mode cannot prompt for, so it was
+# auto-denied." The others from the programs' documentation and issue reports.
+PROBLEM = re.compile(
+    r"\bpermissions?\b|auto-?denied|requires? (?:your )?approval|approval (?:is )?(?:required|needed)|"
+    r"not (?:logged|signed) in|please (?:log|sign) in|authenticat\w* (?:failed|error|required)|unauthori[sz]ed|"
+    r"\bforbidden\b|invalid api key|api key (?:is )?(?:missing|invalid|not set)|internal (?:server )?error|"
+    r"service unavailable|bad gateway|no output produced|unknown model|model (?:is )?not (?:available|found)|"
+    r"could not connect|connection (?:refused|reset|error)",
+    re.I)
+
+
+def program_problem(last_words: list[str] | str, succeeded: bool = False) -> str | None:
+    """The line where the agent program says it stopped for a reason of its own (a refused
+    permission, sign-in, its provider's error), for a run that did not succeed; None when
+    it says nothing of the kind (or the run is a usage-limit cut-off: cut_off)."""
+    if succeeded or cut_off(last_words):
+        return None
+    lines = last_words.splitlines() if isinstance(last_words, str) else list(last_words or [])
+    hits = [l.strip() for l in lines if PROBLEM.search(l or "")]
+    return hits[-1][:400] if hits else None
+
+
 def reset_time(text: str, now: float | None = None) -> float | None:
     """When the limit resets, from the message: an epoch after "|"; a while ("try again in
     2 hours 13 minutes", "reset after 144h24m50s", "resetting in 85h 38m", "retry in
