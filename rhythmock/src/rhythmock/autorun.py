@@ -367,7 +367,7 @@ def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port:
     stopping it stops everything it started. Returns (process, its log file)."""
     cmd = [sys.executable, "-m", "rhythmock.server", "--workspace", str(ws_path), "--transport", "streamable-http",
            "--port", str(mcp_port), "--ui-port", str(ui_port), "--assistants", str(apath), "--fixed-workspace",
-           "--exit-with-parent"]
+           "--exit-with-parent", str(os.getpid())]
     if pdk:
         cmd[3:3] = ["--pdk", pdk]
     if no_helpers:
