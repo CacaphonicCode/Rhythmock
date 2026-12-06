@@ -41,6 +41,12 @@ another, the most important first, stalling at a session limit and carrying on l
   trivial cases) showed most of a run is waiting for the model (0.5-1.8 min per run,
   15-20 s of CPU, 0.6 GB). The help texts no longer list Codex among the programs at
   the fixed address (it is verified with a per-run address since v0.49.6).
+* A run's server is made sure to be its own (`autorun._own_server`, `_ours`): a port free
+  when chosen could be taken by another program before the server bound it; the server
+  then exited and the other one answered there. In the first trial one run (nand2, Haiku,
+  low) was stopped at once that way while tests ran beside it; it was graded "unfinished".
+  Now the server must still run 1.5 s after its port answers, else the next free port is
+  tried; it is stopped with the run from its first moment.
 * Tests: `test_limits.py` (the messages and reset times; a stand-in agent cut off once:
   not graded, waited for, run again and graded; without waiting: stopped, then carried
   on; the queue in order; the page's queue controls in a browser).

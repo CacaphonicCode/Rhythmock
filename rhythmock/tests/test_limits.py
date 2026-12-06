@@ -159,3 +159,32 @@ def test_the_page_queues_a_test_battery_and_shows_the_queue(pdk, tmp_path, monke
             browser.close()
     finally:
         httpd.shutdown()
+
+
+def test_a_run_whose_port_is_taken_meanwhile_starts_its_server_on_another(tmp_path, monkeypatch):
+    """A port free when chosen, taken by another program before the run's server binds it:
+    the server exits, the other answers there. The run must notice and use another port."""
+    import socket
+    from rhythmock import autorun
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    taken.listen()
+    port = taken.getsockname()[1]
+    real = autorun._free_port
+    calls = []
+    monkeypatch.setattr(autorun, "_free_port", lambda start: (calls.append(start), port if len(calls) == 1 else real(start))[1])
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    folder = tmp_path / "run"
+    folder.mkdir()
+    conf = tmp_path / "a.toml"
+    conf.write_text("")
+    try:
+        server, log, got, ui = autorun._own_server(ws, folder, conf, None, port, 0)
+        try:
+            assert got != port and autorun._ours(server, got, settle_s=0.2)
+        finally:
+            autorun._stop(server, ws)
+            log.close()
+    finally:
+        taken.close()
