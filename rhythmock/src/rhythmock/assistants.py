@@ -136,7 +136,7 @@ def load(path: Path) -> list[dict]:
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
                     "output": fmt, "verified": verified or recorded_verifications().get(name),
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs, "effort_args": eargs,
-                    "resume_args": rargs,
+                    "resume_args": rargs, "model_names_carry_effort": bool(a.get("model_names_carry_effort")),
                     "models": list(listed or []), "models_command": mcmd, "efforts": list(levels or []),
                     "effort_in_model": in_model, "files": dict(files), "env": dict(env),
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),

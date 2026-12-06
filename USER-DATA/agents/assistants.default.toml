@@ -29,6 +29,9 @@
 #             (a paused test-battery run): "{session}" is replaced by its id (read from
 #             its output); put just before the request. `rhythmock agent verify` checks
 #             that it works (its step 4) and records what it found.
+#   model_names_carry_effort (optional) true when its model names end in their effort level
+#             (Antigravity: gemini-4-hydrogen-high): a chosen effort replaces that ending
+#             instead of adding effort_args, which the program would refuse as a conflict.
 #   effort_args (optional) appended when an effort level is chosen (`rhythmock
 #             agent prompt -e LEVEL`, the test battery); "{effort}" is replaced by it.
 #             Programs name their levels differently, or have none.
@@ -171,6 +174,7 @@ models_command = ["agy", "models"]           # its model slugs (some name an eff
 effort_args = ["--effort", "{effort}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]   # "depending on the model"
 resume_args = ["--conversation", "{session}"]   # its CLI docs: `agy --conversation <id>` loads that conversation; per folder
+model_names_carry_effort = true   # its model names end in their effort (gemini-4-hydrogen-high); a different --effort beside one is refused ("conflicts with --effort=medium", 1.5.25): the chosen effort replaces the name's ending
 setup = "connect it once: add rhythmock to ~/.gemini/config/mcp_config.json as {\"mcpServers\": {\"rhythmock\": {\"serverUrl\": \"{mcp_url}\"}}}, and allow its tools in ~/.gemini/antigravity-cli/settings.json (permissions.allow, mcp(rhythmock/*))"
 install = "https://antigravity.google/docs/cli"
 

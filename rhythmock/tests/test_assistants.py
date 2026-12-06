@@ -660,3 +660,23 @@ def test_what_verify_found_about_continuing_is_kept_beside_the_verifications(tmp
     assert A.resume_works(entry) is True and A.resume_works({**entry, "name": "Other"}) is None
     A.record_resume("Prog", "fails (it did not run), 2026-12-07")
     assert A.resume_works(entry) is False and A.resume_works({"name": "Prog"}) is False
+
+
+def test_a_program_whose_model_names_carry_their_effort_gets_the_matching_name():
+    """A collaborator's verify of Antigravity, 2026-12-06: --model gemini-4-hydrogen-high with
+    --effort medium was refused ("conflicts with --effort=medium"). The chosen effort replaces
+    the name's ending; no effort option is added."""
+    from rhythmock import autorun
+    from rhythmock.userdata import assistants_default
+    path = assistants_default()
+    agy = next(a for a in A.load(path) if a["name"] == "Antigravity")
+    assert agy["model_names_carry_effort"]
+    cmd = autorun.with_model_and_effort(agy, "gemini-4-hydrogen-high", "medium", path)["command"]
+    assert cmd[-2:] == ["--model", "gemini-4-hydrogen-medium"] and "--effort" not in cmd
+    cmd = autorun.with_model_and_effort(agy, "gemini-4-hydrogen-xhigh", "low", path)["command"]
+    assert cmd[-2:] == ["--model", "gemini-4-hydrogen-low"]                 # the longest ending first
+    cmd = autorun.with_model_and_effort(agy, None, "high", path)["command"]
+    assert cmd[-2:] == ["--effort", "high"]                                  # no model chosen: the option
+    claude = next(a for a in A.load(path) if a["name"] == "Claude Code")
+    cmd = autorun.with_model_and_effort(claude, "opus", "high", path)["command"]
+    assert cmd[-4:] == ["--model", "opus", "--effort", "high"]               # other programs unchanged
