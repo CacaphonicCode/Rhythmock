@@ -269,10 +269,14 @@ def computer_text(c: dict | None) -> str:
 
 
 def _fixed_address_programs(combos: list[dict], assistant: str | None, assistants_path: str | None) -> set:
-    """The programs of these runs that are connected once at the fixed address: they cannot
-    run at the same time as each other (they would all reach the same server)."""
+    """The programs of these runs that reach rhythmock at the fixed address: they take turns
+    (they would all reach the same server). Except a program connected once (Antigravity)
+    whose runs reach the page lending its address, where the page can tell their calls apart
+    (Linux, WSL): its runs go side by side (agent_pause.route)."""
+    from . import agent_pause
     from . import assistants as A
     from . import autorun
+    apart = _page_lends_its_address() and agent_pause.routes_by_caller()
     names = {c.get("assistant") or assistant for c in combos}
     try:
         path = autorun._assistants_path(assistants_path)
@@ -282,7 +286,8 @@ def _fixed_address_programs(combos: list[dict], assistant: str | None, assistant
     fixed = set()
     for name in names:
         try:
-            if A.fixed_address(autorun.pick_assistant(found, name, Path.home(), path)):
+            a = autorun.pick_assistant(found, name, Path.home(), path)
+            if A.fixed_address(a) and not (apart and A.connected_once(a)):
                 fixed.add(name)
         except Exception:
             fixed.add(name)

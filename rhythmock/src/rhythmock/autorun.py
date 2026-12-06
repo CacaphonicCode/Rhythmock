@@ -573,8 +573,10 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     cwd = Path(agent_workdir) if agent_workdir else tmp_cwd or folder / "agent-workdir"
     cwd.mkdir(parents=True, exist_ok=True)
 
-    server, server_log, mcp_port, ui_port = _own_server(ws.path, folder, apath, pdk,
-                                                        A.FIXED_PORT + 1 if relayed else mcp_port, ui_port, no_helpers)
+    # relayed: the page holds the fixed address; this run's own server is elsewhere (its slot's
+    # port in a test battery running several at once)
+    own = (mcp_port if mcp_port != A.FIXED_PORT else A.FIXED_PORT + 1) if relayed else mcp_port
+    server, server_log, mcp_port, ui_port = _own_server(ws.path, folder, apath, pdk, own, ui_port, no_helpers)
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
     import atexit
     atexit.register(_stop, server, ws.path)              # also when this ends early (a stop at an awkward moment)
