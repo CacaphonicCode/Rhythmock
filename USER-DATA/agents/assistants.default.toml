@@ -25,6 +25,10 @@
 #   install   (optional) where to get the program, shown when it is missing
 #   model_args (optional) appended to the command when a model is chosen
 #             (`rhythmock agent -m MODEL ...`); "{model}" is replaced by it
+#   resume_args (optional) continue the program's own conversation of an earlier run
+#             (a paused test-battery run): "{session}" is replaced by its id (read from
+#             its output); put just before the request. `rhythmock agent verify` checks
+#             that it works (its step 4) and records what it found.
 #   effort_args (optional) appended when an effort level is chosen (`rhythmock
 #             agent prompt -e LEVEL`, the test battery); "{effort}" is replaced by it.
 #             Programs name their levels differently, or have none.
@@ -91,6 +95,7 @@ verified = "2.1.330 (Claude Code), 2026-11-21"   # tested with rhythmock (rhythm
 model_args = ["--model", "{model}"]          # e.g. -m opus, -m sonnet, or a full model name
 efforts = ["low", "medium", "high", "xhigh", "max"]   # its --help (2.1.332)
 effort_args = ["--effort", "{effort}"]       # -e low | medium | high | xhigh | max (rhythmock agent prompt, the test battery)
+resume_args = ["--resume", "{session}"]      # its --help (2.1.337): "-r, --resume: resume a conversation by session ID"
 models = ["fable", "opus", "sonnet", "haiku"]   # the page's model menu; each checked with Claude Code 2.1.332 (2026-11-30)
 install = "https://code.claude.com/docs"
 
@@ -115,6 +120,7 @@ verified = "codex-cli 0.174.0, 2026-12-05"   # tested with rhythmock (rhythmock 
 model_args = ["-m", "{model}"]
 models_command = ["codex", "debug", "models"]   # its docs: "the raw model catalog Codex sees"; JSON, of which only each model's own slug is read
 effort_args = ["-c", 'model_reasoning_effort="{effort}"']   # its config reference; -c works with codex exec
+resume_args = ["resume", "{session}"]        # its non-interactive docs: `codex exec resume <SESSION_ID> "<prompt>"` (the id: thread.started's thread_id)
 efforts = ["low", "medium", "high", "xhigh", "max", "ultra"]   # "available levels depend on the model"
 setup = "only for your own Codex sessions (runs from rhythmock get their address themselves): codex mcp add rhythmock --url {mcp_url}"
 install = "https://developers.openai.com/codex/cli"
@@ -128,6 +134,7 @@ command = ["gemini", "-p", "{prompt}", "--allowed-mcp-server-names", "rhythmock"
 output = "gemini-stream-json"
 model_args = ["-m", "{model}"]
 models = ["auto", "pro", "flash", "flash-lite"]   # its CLI reference's model aliases
+resume_args = ["--resume", "{session}"]      # its session-management docs: `gemini -r <session-id> "<query>"`; sessions are per folder
 # no effort per run: Gemini CLI sets thinking only in settings.json (thinkingConfig), not per command
 # each run: its workspace settings in the run's working folder ("Workspace settings override user
 # settings"), with the run's address; trust = no confirmation for rhythmock's tools
@@ -163,6 +170,7 @@ model_args = ["--model", "{model}"]
 models_command = ["agy", "models"]           # its model slugs (some name an effort, e.g. gemini-4-neon-xhigh)
 effort_args = ["--effort", "{effort}"]
 efforts = ["low", "medium", "high", "xhigh", "max"]   # "depending on the model"
+resume_args = ["--conversation", "{session}"]   # its CLI docs: `agy --conversation <id>` loads that conversation; per folder
 setup = "connect it once: add rhythmock to ~/.gemini/config/mcp_config.json as {\"mcpServers\": {\"rhythmock\": {\"serverUrl\": \"{mcp_url}\"}}}, and allow its tools in ~/.gemini/antigravity-cli/settings.json (permissions.allow, mcp(rhythmock/*))"
 install = "https://antigravity.google/docs/cli"
 
@@ -182,6 +190,7 @@ output = "opencode-json"
 model_args = ["--model", "{model}"]          # provider/model, e.g. anthropic/claude-opus-5-5
 effort_in_model = "#{effort}"   # its docs: the level is a variant of the model, provider/model#high
 efforts = ["low", "medium", "high", "xhigh", "max"]   # names in its docs; which ones exist depends on the model
+resume_args = ["--session", "{session}"]     # its CLI docs: `opencode run --session <id> "<prompt>"` (the id: sessionID in its events)
 setup = "only for your own OpenCode sessions (runs from rhythmock get their address themselves): run `opencode mcp add` and add a remote server named rhythmock at {mcp_url}"
 install = "https://opencode.ai/docs"
 
@@ -194,6 +203,7 @@ command = ["copilot", "-p", "{prompt}", "--allow-tool", "rhythmock", "--output-f
 output = "json-lines"                        # its JSON has no published schema: best effort
 model_args = ["--model", "{model}"]
 models = ["auto"]   # its docs: auto lets Copilot pick; other names: /model in copilot (plan-dependent)
+resume_args = ["--resume", "{session}"]      # its command reference: `copilot --resume SESSION-ID`; with -p not documented
 effort_args = ["--effort", "{effort}"]   # its command reference
 efforts = ["low", "medium", "high", "xhigh", "max"]
 # each run: .mcp.json in the run's working folder with the run's address ("Project-level

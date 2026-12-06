@@ -4,8 +4,8 @@
     pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high --helpers both
     pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>      # carry on after a stop
-    pixi run test-battery --halt <folder name>      # stop gracefully: running runs finish, none starts
-    pixi run test-battery --halt                    # the same for the queue
+    pixi run test-battery --pause <folder name>     # pause: running runs stop and are kept as paused
+    pixi run test-battery --pause                   # the same for the queue (start it again to carry on)
 
 Every combination of case x agent program x model x effort x helpers on/off is one unattended
 agent run (`rhythmock agent prompt`) in a workspace of its own, then graded by rhythmock against
@@ -63,17 +63,18 @@ def main(argv=None) -> int:
     ap.add_argument("--render", metavar="FOLDER", help="a results folder of an earlier battery: bring its pages up to "
                                                        "date (pictures of the designs, the schematic of what each case "
                                                        "asks for, each run's price); the grades are not touched")
-    ap.add_argument("--halt", nargs="?", const="", metavar="NAME",
-                    help="halt a running test battery gracefully (its folder name): the runs in progress finish and "
-                         "are graded, nothing new starts, then it ends; without a name, the queue. Carry on later "
-                         "with --resume or --queue. (Ctrl+C stops at once instead.)")
+    ap.add_argument("--pause", nargs="?", const="", metavar="NAME",
+                    help="pause a running test battery (its folder name): the runs in progress stop now and are kept "
+                         "as paused, nothing new starts; without a name, the queue. Carrying on (--resume, --queue, "
+                         "the page) continues each paused run in its agent's own conversation where the program can "
+                         "(agent verify checks it), else starts it over. (Ctrl+C stops instead: those runs start over.)")
     a = ap.parse_args(argv)
-    if a.halt is not None:
+    if a.pause is not None:
         try:
-            r = B.queue_halt() if not a.halt else B.halt(Path(a.halt).name)
+            r = B.queue_pause() if not a.pause else B.pause(Path(a.pause).name)
         except B.CaseError as e:
             sys.exit(str(e))
-        print(("Halting: " + r["how"] + ".") if r.get("halting") else f"Nothing to halt: {r['why']}.")
+        print(("Pausing: " + r["how"] + ".") if r.get("pausing") else f"Nothing to pause: {r['why']}.")
         return 0
     if a.render:
         B.render_battery(Path(a.render).resolve())

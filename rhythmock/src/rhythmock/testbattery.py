@@ -312,9 +312,11 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
     `parallel` at the same time, grade each, and write RESULTS.md / results.json over all runs.
     Programs connected at the fixed address run one at a time whatever `parallel` says; the
     grading is one at a time. A stop (Ctrl+C, the page's Stop) stops every running run; none
-    of them is graded, so carrying on runs them again. A halt (halt(), --halt, the page's
-    Halt) is the graceful stop: nothing new starts, the runs in progress finish and are
-    graded, then it ends, to carry on later. A run cut off by the provider's usage
+    of them is graded, so carrying on runs them again. A pause (pause(), --pause, the page's
+    Pause) is the graceful stop: the runs in progress stop now and are kept as paused (their
+    agent's conversation and the time and tokens used so far), nothing new starts; carrying
+    on continues each paused run in its agent's own conversation (resume_args, checked by
+    `agent verify`), or starts it over where the program cannot. A run cut off by the provider's usage
     limit (limits.py) is not graded either: the battery waits until the limit resets and
     runs it again (wait_for_limits=False: it stops instead, to carry on later)."""
     import threading
@@ -329,59 +331,68 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
         out(f"(the cases' schematics could not be made: {type(e).__name__}: {e})")
     fixed = _fixed_address_programs(combos, assistant, assistants_path) if parallel > 1 else set()
     stopping, fixed_turn, grading = threading.Event(), threading.Lock(), threading.Lock()
-    halt_file(folder).unlink(missing_ok=True)         # a halt asked before this start is over
-    told = threading.Event()
+    pause_file(folder).unlink(missing_ok=True)        # a pause asked before this start is over
+    pausing, ended = threading.Event(), threading.Event()
 
-    def halted() -> bool:
-        if not halt_file(folder).exists():
-            return False
-        if not told.is_set():
-            told.set()
-            out("halt asked: the runs in progress finish and are graded; nothing new starts")
-        return True
-    limit = _Limit(folder, out, stopping, halted)
+    def watch_for_pause():                            # asked from the page or another terminal: a file
+        while not ended.is_set():
+            if not pausing.is_set() and pause_file(folder).exists():
+                pausing.set()
+                out("pause asked: the runs in progress stop now and are kept as paused; nothing new starts")
+            ended.wait(1.0)
+    threading.Thread(target=watch_for_pause, daemon=True).start()
+    pausing_now = pausing.is_set                          # nothing new starts; a limit's wait ends
+    limit = _Limit(folder, out, stopping, pausing_now)
     (folder / "waiting.json").unlink(missing_ok=True)
     slots = list(range(parallel))
     slot_lock = threading.Lock()
 
     def work(k: int, c: dict):
-        if stopping.is_set() or halted():
+        if stopping.is_set() or pausing_now():
             return
         run_dir = folder / "runs" / c["key"]
         if (run_dir / "result.json").exists():
             out(f"[{k}/{len(combos)}] {c['key']}: done before, kept")
             return
-        if run_dir.exists():                          # stopped half-way before: start that run afresh, keep the old
+        program = c.get("assistant") or assistant
+        paused = _paused(run_dir)
+        if paused and not _can_continue(paused, program, assistants_path, out, f"[{k}/{len(combos)}] {c['key']}"):
+            paused = None
+        if run_dir.exists() and not paused:          # stopped half-way before: start that run afresh, keep the old
             aside = folder / "stopped" / f"{c['key']}-{time.strftime('%Y%m%d-%H%M%S')}"
             aside.parent.mkdir(exist_ok=True)
             run_dir.rename(aside)
             out(f"[{k}/{len(combos)}] {c['key']}: stopped half-way before; that attempt is kept in {aside}")
-        program = c.get("assistant") or assistant
         turn = fixed_turn if program in fixed else None
         with slot_lock:
             slot = slots.pop()
         try:
             if turn:
                 turn.acquire()
-            if stopping.is_set() or halted():
+            if stopping.is_set() or pausing_now():
                 return
             while True:
                 limit.wait()                          # a usage limit seen by any run: until it resets
-                if stopping.is_set() or halted():
+                if stopping.is_set() or pausing_now():
                     return
-                out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
+                out(f"[{k}/{len(combos)}] {c['key']}: " + ("continuing after its pause" if paused else "running")
+                    + f" (log: {run_dir / 'agent.log'})")
                 res = run_one(run_dir, c, assistant=program, assistants_path=assistants_path, minutes=minutes,
                               max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk,
                               stopping=stopping, grading=grading, release=turn,
                               mcp_port=None if (turn or parallel == 1) else 9100 + 20 * slot,
-                              computer_info=settings["computer"])
+                              computer_info=settings["computer"], pausing=pausing, paused=paused)
+                paused = None
+                if res and res.get("paused"):
+                    out(f"    paused after {res['minutes']:.1f} min; it continues when the test battery carries on")
+                    return
                 if not (res and res.get("cut_off")):
                     break
                 out(f"    cut off by the usage limit, not graded: {res['cut_off'].get('why')}")
                 aside = folder / "stopped" / f"{c['key']}-{time.strftime('%Y%m%d-%H%M%S')}-cut-off"
                 aside.parent.mkdir(exist_ok=True)
                 run_dir.rename(aside)
-                if halted():
+                if pausing_now():
                     return                            # it runs again when the test battery carries on
                 if not wait_for_limits:
                     stopping.set()
@@ -415,15 +426,17 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
         raise
     finally:                                          # also when stopped: the results page covers what finished
         pool.shutdown(wait=True)
+        ended.set()
         results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
                    if (folder / "runs" / c["key"] / "result.json").exists()]
         charts = write_results(folder, results, settings)
-    was_halted = halt_file(folder).exists() and len(results) < len(combos)
-    if was_halted:
-        out(f"halted: {len(results)} of {len(combos)} run(s) finished. Carry on later: "
-            f"pixi run test-battery --resume \"{folder}\" (or Carry on on the page)")
+    was_paused = pausing.is_set() and len(results) < len(combos)
+    if was_paused:
+        n = sum(_paused(folder / "runs" / c["key"]) is not None for c in combos)
+        out(f"paused: {len(results)} of {len(combos)} run(s) finished, {n} paused part-way. Carry on later: "
+            f"pixi run test-battery --resume \"{folder}\" (or Carry on on the page, or start the queue)")
     return {"folder": str(folder), "runs": len(results), "results_page": str(folder / "RESULTS.md"),
-            "charts": [str(p) for p in charts], "halted": was_halted}
+            "charts": [str(p) for p in charts], "paused": was_paused}
 
 
 def where_text(folder: Path) -> str:
@@ -440,17 +453,30 @@ def where_text(folder: Path) -> str:
 
 def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_tokens, max_calls, spice_vectors,
             pdk=None, stopping=None, grading=None, release=None, mcp_port=None, computer_info=None,
-            page_paused: bool = False) -> dict | None:
-    """One agent run and its grading. None when it was stopped (then it is not graded)."""
+            page_paused: bool = False, pausing=None, paused: dict | None = None) -> dict | None:
+    """One agent run and its grading. None when it was stopped (then it is not graded);
+    {"paused": True, ...} when a pause stopped it (paused.json: its agent's conversation and
+    what it used so far). `paused`: such a record: the run continues that conversation, with
+    the time it has left, and is graded on everything it did."""
     case = c["case"]
     ws = run_dir / "workspace"
     run_dir.mkdir(parents=True, exist_ok=True)
-    memory = MEMORY.format(clock=case["clock"], reset=case["reset"]) if case["kind"] == "sequential" else ""
-    prompt = PROMPT.format(top=case["top"], memory=memory, helpers="" if c["helpers"] else NO_HELPERS)
-    (run_dir / "prompt.txt").write_text(prompt + "\n")
-    cmd = [sys.executable, "-m", "rhythmock", *(["--pdk", pdk] if pdk else []), "--workspace", str(ws), "agent",
-           "prompt", "--prompt-file", str(run_dir / "prompt.txt"), "-f", str(case["design"]), "-f", str(case["tb"]),
-           "--ui-port", "0", "--no-snapshot", "--timeout", str(minutes * 60)]
+    before = (paused or {}).get("parts", [])
+    left = max(1.0, minutes - sum(p["minutes"] for p in before))
+    if paused:
+        (run_dir / "prompt-continued.txt").write_text(CONTINUE_PROMPT + "\n")
+        (run_dir / "paused.json").unlink(missing_ok=True)
+        cmd = [sys.executable, "-m", "rhythmock", *(["--pdk", pdk] if pdk else []), "--workspace", str(ws), "agent",
+               "prompt", "--prompt-file", str(run_dir / "prompt-continued.txt"), "--resume-session",
+               paused["session"], "--agent-workdir", paused["agent_workdir"],
+               "--ui-port", "0", "--no-snapshot", "--timeout", str(left * 60)]
+    else:
+        memory = MEMORY.format(clock=case["clock"], reset=case["reset"]) if case["kind"] == "sequential" else ""
+        prompt = PROMPT.format(top=case["top"], memory=memory, helpers="" if c["helpers"] else NO_HELPERS)
+        (run_dir / "prompt.txt").write_text(prompt + "\n")
+        cmd = [sys.executable, "-m", "rhythmock", *(["--pdk", pdk] if pdk else []), "--workspace", str(ws), "agent",
+               "prompt", "--prompt-file", str(run_dir / "prompt.txt"), "-f", str(case["design"]), "-f",
+               str(case["tb"]), "--ui-port", "0", "--no-snapshot", "--timeout", str(minutes * 60)]
     for flag, value in (("-a", assistant), ("-m", c["model"]), ("-e", c["effort"]), ("--assistants", assistants_path),
                         ("--max-tokens", max_tokens), ("--max-calls", max_calls), ("--mcp-port", mcp_port)):
         if value:
@@ -460,22 +486,32 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
     if page_paused:                                   # agent verify started by the page (autorun.verify)
         cmd.append("--page-paused")
     t0 = time.time()
-    with open(run_dir / "agent.log", "w") as log:
+    with open(run_dir / "agent.log", "a" if paused else "w") as log:
+        if paused:
+            log.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}: continued after its pause =====\n")
+            log.flush()
         p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
-        code, cpu, stopped = _wait_and_count(p, t0 + minutes * 60 + 600, stopping)
+        code, cpu, stopped = _wait_and_count(p, t0 + left * 60 + 600, stopping, pausing)
     if release is not None and release.locked():      # the next program at the fixed address may start
         try:
             release.release()
         except RuntimeError:
             pass
+    if stopped and pausing is not None and pausing.is_set():
+        return _record_pause(run_dir, ws, before, time.time() - t0, cpu)
     if stopped:
         return None
     cut = _cut_off(ws)
     if cut:                                           # the provider's usage limit, not the agent: never graded
         (run_dir / "cut_off.json").write_text(json.dumps(cut, indent=1))
         return {"cut_off": cut, "key": c["key"]}
+    seconds = time.time() - t0 + 60 * sum(p["minutes"] for p in before)
+    if before and cpu:
+        cpu = {k: round(cpu[k] + sum((p.get("cpu") or {}).get(k, 0) for p in before), 2) for k in cpu}
     with grading if grading is not None else _nothing():
-        res = grade(run_dir, c, ws, code, time.time() - t0, spice_vectors, pdk, cpu=cpu, computer_info=computer_info)
+        res = grade(run_dir, c, ws, code, seconds, spice_vectors, pdk, cpu=cpu, computer_info=computer_info)
+    if before:
+        res["pauses"] = len(before)
     (run_dir / "result.json").write_text(json.dumps(res, indent=1, default=str))
     (run_dir / "SUMMARY.md").write_text(summary_page(res))
     return res
@@ -490,13 +526,69 @@ def _cut_off(ws: Path) -> dict | None:
         return None
 
 
+CONTINUE_PROMPT = ("This run was paused and now continues, with the same task and the same workspace. Carry on "
+                   "from where you stopped; check the design's state first if you are unsure what was done.")
+
+
+def _record_pause(run_dir: Path, ws: Path, before: list, seconds: float, cpu) -> dict:
+    """paused.json: what continuing the run needs (its agent's conversation and the folder it
+    began in) and what each part used (minutes, CPU), added up when it is graded."""
+    runs = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
+    try:
+        s = json.loads(runs[-1].read_text()) if runs else {}
+    except (OSError, ValueError):
+        s = {}
+    session = next((json.loads(r.read_text()).get("session") for r in reversed(runs)
+                    if json.loads(r.read_text()).get("session")), None) if runs else None
+    rec = {"paused_at": time.strftime("%Y-%m-%d %H:%M:%S"), "session": session,
+           "agent_workdir": s.get("agent_workdir"),
+           "parts": before + [{"minutes": round(seconds / 60, 2), "cpu": cpu}]}
+    (run_dir / "paused.json").write_text(json.dumps(rec, indent=1))
+    return {"paused": True, "minutes": seconds / 60}
+
+
+def _paused(run_dir: Path) -> dict | None:
+    try:
+        return json.loads((run_dir / "paused.json").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def _can_continue(paused: dict, program: str | None, assistants_path: str | None, out, label: str) -> bool:
+    """Whether a paused run can go on in its agent's own conversation: the program has
+    resume_args, the run recorded its conversation id, and `agent verify` did not find
+    that continuing fails. Says why not, and that the run starts over then."""
+    from . import assistants as A
+    from . import autorun
+    why = None
+    try:
+        path = autorun._assistants_path(assistants_path)
+        a = autorun.pick_assistant(A.load(path), program, Path.home(), path)
+    except Exception as e:
+        a, why = None, f"its agent program is not available ({e})"
+    if a is not None:
+        works = A.resume_works(a)
+        if not a.get("resume_args"):
+            why = f'"{a["name"]}" cannot continue a conversation (no resume_args in its entry)'
+        elif not paused.get("session") or not paused.get("agent_workdir"):
+            why = "its agent's output named no conversation to continue"
+        elif works is False:
+            why = f'agent verify found that "{a["name"]}" cannot continue its conversations'
+        elif works is None:
+            out(f"{label}: continuing its conversation (not yet checked by agent verify for this program)")
+    if why:
+        out(f"{label}: paused before, but {why}: it starts over")
+        return False
+    return True
+
+
 class _Limit:
     """A usage limit seen by one run holds every run of the battery until it resets: runs
     started meanwhile would be cut off too. Written to waiting.json for the page."""
 
-    def __init__(self, folder: Path, out, stopping, halted=lambda: False):
+    def __init__(self, folder: Path, out, stopping, pausing_now=lambda: False):
         import threading
-        self.folder, self.out, self.stopping, self.halted = folder, out, stopping, halted
+        self.folder, self.out, self.stopping, self.pausing_now = folder, out, stopping, pausing_now
         self.lock, self.until, self.why = threading.Lock(), 0.0, None
 
     def hit(self, cut: dict):
@@ -513,7 +605,7 @@ class _Limit:
                          "nothing starts meanwhile. Stop it to carry on later instead.")
 
     def wait(self):
-        while not self.stopping.is_set() and not self.halted():
+        while not self.stopping.is_set() and not self.pausing_now():
             with self.lock:
                 left = self.until - time.time()
                 if left <= 0:
@@ -530,12 +622,13 @@ class _nothing:
         return False
 
 
-def _wait_and_count(p: subprocess.Popen, deadline: float, stopping) -> tuple:
+def _wait_and_count(p: subprocess.Popen, deadline: float, stopping, pausing=None) -> tuple:
     """Wait for the agent run; (exit code, CPU time, stopped). The CPU time is the operating
     system's account of the finished run and everything it started and waited for: the agent
     program, rhythmock's server and the tools it ran (Yosys, ngspice, KLayout). None where the
     system does not give it (Windows)."""
     stop_seen, asked_again, timed_out, cpu = None, False, False, None
+    pause_asked = False
     while True:
         if hasattr(os, "wait4"):
             pid, status, use = os.wait4(p.pid, os.WNOHANG)
@@ -547,7 +640,15 @@ def _wait_and_count(p: subprocess.Popen, deadline: float, stopping) -> tuple:
         elif p.poll() is not None:
             break
         now = time.time()
-        if stopping is not None and stopping.is_set():
+        if pausing is not None and pausing.is_set() and not pause_asked:
+            pause_asked = True                        # a pause comes as a file, not a Ctrl+C: ask it to stop now
+            try:
+                p.send_signal(signal.SIGINT)
+            except OSError:
+                pass
+            stop_seen = now
+            asked_again = True
+        if (stopping is not None and stopping.is_set()) or pause_asked:
             # it got the stop signal too (Ctrl+C, the page's Stop): time to stop its agent and write
             # its report; after 30 s it is asked once more, after 120 s it is ended
             stop_seen = stop_seen or now
@@ -563,7 +664,8 @@ def _wait_and_count(p: subprocess.Popen, deadline: float, stopping) -> tuple:
             timed_out = True
             p.kill()
         time.sleep(0.5)
-    return (None if timed_out else p.returncode), cpu, bool(stopping is not None and stopping.is_set())
+    return (None if timed_out else p.returncode), cpu, \
+        bool((stopping is not None and stopping.is_set()) or pause_asked)
 
 
 def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors: int, pdk=None, cpu=None,
@@ -582,12 +684,14 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
            "target": _target_of(run_dir, case["name"])}
     runs = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
     if runs:
-        s = json.loads(runs[-1].read_text())
+        parts = [json.loads(r.read_text()) for r in runs]    # more than one when it was paused and continued
+        s = parts[-1]
         rel = runs[-1].parent.relative_to(run_dir).as_posix()           # workspace/runs/<its run>
-        res.update(_price_of(s))
-        res.update(agent_run=rel, tokens=s.get("tokens_used"), stopped_by=s.get("stopped_by_limit"),
-                   tool_calls=(s.get("calls") or {}).get("n"), failed_calls=(s.get("calls") or {}).get("failed"),
+        res.update(_added_up(parts))
+        res.update(agent_run=rel, stopped_by=s.get("stopped_by_limit"),
                    assistant=s.get("assistant"), log=f"{rel}/report.txt", reasoning=f"{rel}/verbose-log.txt")
+        if len(parts) > 1:
+            res["agent_runs"] = [r.parent.relative_to(run_dir).as_posix() for r in runs]
     else:
         res["problem"] = "the agent run did not start (see agent.log)"
     try:
@@ -698,6 +802,21 @@ def _cases_of(combos: list[dict]) -> list[dict]:
     return list(seen.values())
 
 
+def _added_up(parts: list[dict]) -> dict:
+    """Tokens, tool calls and price over every part of a run (a paused run continued is
+    several agent runs in one workspace); None where no part reports it."""
+    priced = [_price_of(s) for s in parts]
+    total = lambda xs: sum(x for x in xs if x is not None) if any(x is not None for x in xs) else None
+    out = priced[-1]
+    if len(parts) > 1:
+        usd = [p["price_usd"] for p in priced]
+        out = {**out, "price_usd": round(sum(usd), 4) if None not in usd else None,
+               "price_how": out["price_how"] + f" (added up over its {len(parts)} parts)"}
+    return {**out, "tokens": total([s.get("tokens_used") for s in parts]),
+            "tool_calls": total([(s.get("calls") or {}).get("n") for s in parts]),
+            "failed_calls": total([(s.get("calls") or {}).get("failed") for s in parts])}
+
+
 def _price_of(summary: dict) -> dict:
     """The run's price at the provider's API prices (prices.py), from the agent run's summary."""
     from . import prices
@@ -751,8 +870,10 @@ def render_battery(folder: Path, out=print) -> int:
             except Exception as e:
                 res["renders"] = {"layout_problem": f"{type(e).__name__}: {e}"}
         res["target"] = _target_of(run_dir, res["case"])
-        if res.get("agent_run") and (run_dir / res["agent_run"] / "summary.json").exists():
-            res.update(_price_of(json.loads((run_dir / res["agent_run"] / "summary.json").read_text())))
+        found = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
+        if found:
+            p = _added_up([json.loads(r.read_text()) for r in found])
+            res.update({k: p[k] for k in ("price_usd", "price_how", "model_reported")})
         res = _gist(res)
         if json.dumps(res, sort_keys=True, default=str) != before:
             changed += 1
@@ -1082,27 +1203,28 @@ def stop(name: str) -> dict:
     return {"stopped": True, "how": "at once" if sig == signal.SIGTERM else "after the current agent stops"}
 
 
-def halt_file(folder: Path) -> Path:
-    return Path(folder) / "halt.json"
+def pause_file(folder: Path) -> Path:
+    return Path(folder) / "pause.json"
 
 
-def halt(name: str) -> dict:
-    """Halt a test battery gracefully: nothing new starts, the runs in progress finish and
-    are graded, then it ends; carry on later where it stopped. Works whether it was started
-    from the page, from a terminal or by the queue (then the queue stops after it too)."""
+def pause(name: str) -> dict:
+    """Pause a test battery: its runs in progress stop now and are kept as paused (each
+    continues in its agent's own conversation when the battery carries on), and nothing new
+    starts. Works whether it was started from the page, a terminal or the queue (then the
+    queue pauses too)."""
     folder = folder_of(name)
     if finished(folder):
-        return {"halting": False, "why": "it has finished"}
-    halt_file(folder).write_text(json.dumps({"asked": time.time()}))
+        return {"pausing": False, "why": "it has finished"}
+    pause_file(folder).write_text(json.dumps({"asked": time.time()}))
     try:
         by_queue = json.loads((folder / "process.json").read_text()).get("queue")
     except (OSError, ValueError):
         by_queue = False
     if by_queue and queue_running():
-        halt_file(results_root() / "queue-process").write_text(json.dumps({"asked": time.time()}))
-    return {"halting": True, "running": running(folder) or bool(by_queue and queue_running()),
-            "how": "the runs in progress finish and are graded; nothing new starts" +
-                   ("; the queue stops after it" if by_queue else "")}
+        pause_file(results_root() / "queue-process").write_text(json.dumps({"asked": time.time()}))
+    return {"pausing": True, "running": running(folder) or bool(by_queue and queue_running()),
+            "how": "the runs in progress stop now and are kept as paused; nothing new starts" +
+                   ("; the queue pauses too" if by_queue else "")}
 
 
 def overview() -> list[dict]:
@@ -1123,8 +1245,10 @@ def overview() -> list[dict]:
                                               "queued" if folder.name in queue_names() else "stopped")
         if is_running and (folder / "waiting.json").exists():
             state = "waiting for the usage limit"
-        if halt_file(folder).exists() and state != "finished":
-            state = "halting: finishing the runs in progress" if is_running else "halted"
+        paused_runs = sum(_paused(folder / "runs" / k) is not None for k in saved["runs"])
+        if state != "finished" and (pause_file(folder).exists() or paused_runs):
+            state = "pausing" if is_running and pause_file(folder).exists() else \
+                "paused" if not is_running else state
         out.append({"name": folder.name, "started": saved.get("started"), "runs": len(saved["runs"]), "done": done,
                     "running": is_running, "state": state})
     return out
@@ -1148,7 +1272,9 @@ def progress(name: str) -> dict:
                          "picture": (folder / "runs" / c["key"] / "layout.png").is_file(),
                          "workspace": (folder / "runs" / c["key"] / "workspace").is_dir()})
         else:
-            state = "running" if is_running and (folder / "runs" / c["key"]).exists() else "waiting"
+            # paused until it continues (its paused.json goes when it does)
+            state = "paused" if _paused(folder / "runs" / c["key"]) else \
+                "running" if is_running and (folder / "runs" / c["key"]).exists() else "waiting"
             runs.append({"key": c["key"], "state": state, "outcome": None, "gist": None,
                          "log": str(folder / "runs" / c["key"] / "agent.log") if state == "running" else None})
     log = folder / "test-battery.log"
@@ -1270,15 +1396,16 @@ def queue_running() -> bool:
 def run_queue(out=print, stop_when_empty: bool = True) -> int:
     """Run the queue: the first battery not finished, then the next (the order is read
     again after each, so it can be changed meanwhile), until none is left. A stop (Ctrl+C,
-    the page's Stop) ends the queue; what is not finished stays queued. A halt (queue_halt)
-    lets the battery in progress finish its running runs, then ends the queue."""
+    the page's Stop) ends the queue; what is not finished stays queued. A pause (queue_pause)
+    pauses the battery in progress (its running runs are kept as paused) and ends the queue;
+    started again, the queue continues them first."""
     done_any = 0
-    asked = halt_file(results_root() / "queue-process")
-    asked.unlink(missing_ok=True)                     # a halt from before this start is over
+    asked = pause_file(results_root() / "queue-process")
+    asked.unlink(missing_ok=True)                     # a pause from before this start is over
     while True:
         if asked.exists():
             asked.unlink(missing_ok=True)
-            out("The queue halted; what is not finished stays queued. Carry on: pixi run test-battery --queue")
+            out("The queue paused; what is not finished stays queued. Carry on: pixi run test-battery --queue")
             return 0
         todo = [n for n in queue_names() if (results_root() / n / "battery.json").exists()
                 and not finished(results_root() / n)]
@@ -1300,9 +1427,10 @@ def run_queue(out=print, stop_when_empty: bool = True) -> int:
             return 130
         done_any += 1
         out(f"{folder.name}: {done['runs']} run(s) graded.\n" + where_text(folder))
-        if done.get("halted"):
+        if done.get("paused"):
             asked.unlink(missing_ok=True)
-            out("The queue halted; what is not finished stays queued. Carry on: pixi run test-battery --queue")
+            out("The queue paused; what is not finished stays queued, its paused runs continue first. "
+                "Carry on: pixi run test-battery --queue")
             return 0
         if not finished(folder):              # stopped by a cut-off without waiting, or a failure: do not loop on it
             out(f"{folder.name} did not finish; the queue stops here. Carry on: pixi run test-battery --queue")
@@ -1345,16 +1473,17 @@ def queue_stop() -> dict:
             else "at once"}
 
 
-def queue_halt() -> dict:
-    """Halt the queue gracefully: its test battery in progress halts (halt()), and no other starts."""
+def queue_pause() -> dict:
+    """Pause the queue: its test battery in progress pauses (pause()), and no other starts."""
     if not queue_running():
-        return {"halting": False, "why": "the queue is not running"}
-    halt_file(results_root() / "queue-process").write_text(json.dumps({"asked": time.time()}))
+        return {"pausing": False, "why": "the queue is not running"}
+    pause_file(results_root() / "queue-process").write_text(json.dumps({"asked": time.time()}))
     current = next((n for n in queue_names() if running(results_root() / n)), None)
     if current:
-        halt_file(results_root() / current).write_text(json.dumps({"asked": time.time()}))
-    return {"halting": True, "battery": current,
-            "how": "the runs in progress finish and are graded; then the queue stops"}
+        pause_file(results_root() / current).write_text(json.dumps({"asked": time.time()}))
+    return {"pausing": True, "battery": current,
+            "how": "the runs in progress stop now and are kept as paused; the queue stops; started again, it "
+                   "continues them first"}
 
 
 def chart(name: str, file: str) -> bytes:

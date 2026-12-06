@@ -113,6 +113,11 @@ def load(path: Path) -> list[dict]:
         if eargs is not None and not (isinstance(eargs, list) and all(isinstance(c, str) for c in eargs)):
             raise AssistantError(f'{path}: assistant "{name}": effort_args must be a list of strings, '
                                  'e.g. ["--effort", "{effort}"]')
+        rargs = a.get("resume_args")
+        if rargs is not None and not (isinstance(rargs, list) and all(isinstance(c, str) for c in rargs)
+                                      and any("{session}" in c for c in rargs)):
+            raise AssistantError(f'{path}: assistant "{name}": resume_args must be a list of strings with '
+                                 '{{session}} in one, e.g. ["--resume", "{{session}}"]')
         files, env = a.get("files") or {}, a.get("env") or {}
         if not (isinstance(files, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in files.items())):
             raise AssistantError(f'{path}: assistant "{name}": files must name each file and its text, '
@@ -131,6 +136,7 @@ def load(path: Path) -> list[dict]:
         out.append({"name": name, "command": cmd, "cwd": a.get("cwd"), "timeout_s": float(a.get("timeout_s", 1800)),
                     "output": fmt, "verified": verified or recorded_verifications().get(name),
                     "context": bool(a.get("context", True)), "check": check, "model_args": margs, "effort_args": eargs,
+                    "resume_args": rargs,
                     "models": list(listed or []), "models_command": mcmd, "efforts": list(levels or []),
                     "effort_in_model": in_model, "files": dict(files), "env": dict(env),
                     "setup": str(a.get("setup", "")), "install": str(a.get("install", "")),
@@ -146,25 +152,59 @@ def verified_file() -> Path:
     return user_data() / "agents" / "verified.toml"
 
 
-def recorded_verifications() -> dict:
+def _verified_tables() -> dict:
     try:
         data = tomllib.loads(verified_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return {k: v for k, v in (data.get("verified") or {}).items() if isinstance(v, str)}
+    return {t: {k: v for k, v in (data.get(t) or {}).items() if isinstance(v, str)} for t in ("verified", "resume")}
 
 
-def record_verification(name: str, stamp: str) -> Path:
-    found = {**recorded_verifications(), name: stamp}
+def recorded_verifications() -> dict:
+    return _verified_tables().get("verified", {})
+
+
+def resume_checks() -> dict:
+    """{program: "works: <version>, <date>" | "fails: <why>, <date>"}: what `agent verify`
+    found when it resumed a program's session (its resume step)."""
+    return _verified_tables().get("resume", {})
+
+
+def resume_works(a: dict) -> bool | None:
+    """Whether a paused run of this program can be continued in its own session: True when
+    verify saw it work, False when verify saw it fail (or the entry has no resume_args),
+    None when it has resume_args but was never checked."""
+    if not a.get("resume_args"):
+        return False
+    seen = resume_checks().get(a["name"])
+    return None if seen is None else seen.startswith("works")
+
+
+def _write_verified(tables: dict) -> Path:
     f = verified_file()
     f.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# Agent programs that passed `rhythmock agent verify` (or Verify on the page), and when.",
              "# Read with whichever agent list is in use; an entry's own `verified` line comes first.",
-             "[verified]"] + [f"{json.dumps(k)} = {json.dumps(v)}" for k, v in sorted(found.items())]
+             "# [resume]: whether verify could continue the program's session (a paused test-battery run).",
+             "[verified]"] + [f"{json.dumps(k)} = {json.dumps(v)}" for k, v in sorted(tables.get("verified", {}).items())]
+    if tables.get("resume"):
+        lines += ["", "[resume]"] + [f"{json.dumps(k)} = {json.dumps(v)}" for k, v in sorted(tables["resume"].items())]
     text = "\n".join(lines) + "\n"
     tomllib.loads(text)                                   # never write a file that does not read
     f.write_text(text, encoding="utf-8")
     return f
+
+
+def record_verification(name: str, stamp: str) -> Path:
+    tables = _verified_tables() or {"verified": {}, "resume": {}}
+    tables["verified"] = {**tables.get("verified", {}), name: stamp}
+    return _write_verified(tables)
+
+
+def record_resume(name: str, result: str) -> Path:
+    tables = _verified_tables() or {"verified": {}, "resume": {}}
+    tables["resume"] = {**tables.get("resume", {}), name: result}
+    return _write_verified(tables)
 
 
 def _fill(text: str, values: dict) -> str:

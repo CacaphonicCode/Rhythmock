@@ -62,6 +62,21 @@ STAND_IN = r'''
 import os, re, sys, json
 from rhythmock import client
 url, prompt = os.environ["RHYTHMOCK_MCP_URL"], os.environ["RHYTHMOCK_PROMPT"]
+# its conversations, kept per folder it was started in (as Claude Code, Gemini and Antigravity keep them)
+memory, args = os.path.join(os.getcwd(), ".conversations"), sys.argv[1:]
+if "--resume" in args:                               # continuing a conversation: it remembers, or it cannot
+    sid = args[args.index("--resume") + 1]
+    kept = os.path.join(memory, sid)
+    said = f"I made {open(kept).read()}." if os.path.exists(kept) else "I do not know: this is a new conversation."
+    if os.environ.get("STAND_IN_JSON") == "1":
+        for d in ({"type": "system", "subtype": "init", "model": "stand-in-model", "session_id": sid},
+                  {"type": "assistant", "message": {"id": "r", "content": [{"type": "text", "text": said}]}},
+                  {"type": "result", "subtype": "success", "is_error": False, "num_turns": 1, "result": said,
+                   "usage": {"input_tokens": 10, "output_tokens": 5}}):
+            print(json.dumps(d), flush=True)
+    else:
+        print(said)
+    sys.exit(0)
 m = re.search(r"Provided file: (\S+)", prompt)
 if m:
     path = m.group(1)
@@ -93,6 +108,8 @@ call("verilog_simulate", design="add2", testbench_source=os.environ["TB"])
 call("auto_place", design="add2"); call("add_power_straps", design="add2"); call("auto_route", design="add2")
 call("simulate_logic", design="add2", source="both", vectors=json.loads(os.environ["VEC"]), expected=json.loads(os.environ["EXP"]))
 call("design_save", design="add2", label="finished")
+os.makedirs(memory, exist_ok=True)
+open(os.path.join(memory, "s"), "w").write("add")    # what this conversation made (its top module)
 if JSON:
     emit({"type": "assistant", "message": {"id": "last", "content": [
         {"type": "text", "text": "All done: add2 is placed, routed and checked."}]}})
@@ -361,7 +378,8 @@ def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, caps
     code, graded; then a model and an effort level from rhythmock's menus."""
     from rhythmock import cli
     conf = _stand_in(tmp_path, monkeypatch, output="claude-stream-json", verified=None)
-    conf.write_text(conf.read_text() + 'models = ["m1", "m2"]\nefforts = ["low", "medium"]\n')
+    conf.write_text(conf.read_text() + 'models = ["m1", "m2"]\nefforts = ["low", "medium"]\n'
+                    'resume_args = ["--resume", "{session}"]\n')
     _verify_case(tmp_path, monkeypatch)
     code = cli.main(["agent", "verify", "-a", "stand", "--assistants", str(conf), "--record",
                      "--ui-port", "0", "--mcp-port", "18768", "--each-model"])
@@ -373,8 +391,10 @@ def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, caps
                   "[pass] its rhythmock tool calls appear in its output", "[pass] it reported its token use",
                   "[pass] its reasoning appears", "[pass] its model list was read (2 model(s))",
                   "[pass] it accepts model m1, effort medium as chosen from rhythmock's menus",
-                  "[pass] it accepts model m2, effort medium"):
+                  "[pass] it accepts model m2, effort medium",
+                  "[pass] it continues its own conversation: asked without tools what it had made, it knew"):
         assert check in out, out
+    assert A.resume_checks()["Stand-in"].startswith("works")                # a paused test-battery run continues
     assert "VERIFIED." in out and "tool calls seen in its output: 7 of 7" in out
     assert "look at the finished design: pixi run rhythmock --workspace" in out
     # recorded beside the agent lists, not in them: it survives going back to the default list
@@ -389,6 +409,8 @@ def test_agent_verify_tests_a_program_and_records_it(tmp_path, monkeypatch, caps
     out = capsys.readouterr().out
     assert code == 1 and '[FAIL] its output was read in the format "claude-stream-json"' in out
     assert "NOT VERIFIED" in out and "TESTING_AGENTS.md" in out
+    # resuming that fails is found and recorded (not required: a paused run then starts over)
+    assert "[no  ] its output names its conversation, so a paused run can continue it" in out
 
 
 def test_no_assistants_is_explained_not_a_crash(tmp_path):

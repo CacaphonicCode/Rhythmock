@@ -46,12 +46,18 @@ Each finished run shows a small picture of its layout and **Open in the page**: 
 copies the run's workspace into your workspaces (named `tb-<battery>-<run>`) and
 opens it, to look at the finished design or carry on with it; the test battery's
 own copy stays as it was graded. Opening it again later opens the same copy.
-**Halt** is the graceful stop: nothing new starts, the runs in progress finish and
-are graded, then the test battery ends ("halted"); none of its work is thrown away.
+**Pause** is the graceful stop: the runs in progress stop now and are listed as
+**paused**, nothing new starts. Each paused run keeps its workspace, the time and
+tokens it used, and its agent's conversation (the id the program reported, and the
+folder it began in). **Carry on** (or starting the queue again) continues each paused
+run in that same conversation, with the time it has left, and grades it on all of
+its parts (minutes, CPU time, tokens, tool calls and price added up; "pauses" on its
+page). A program that cannot continue a conversation (no `resume_args` in its
+entry, no conversation id in its output, or `agent verify` found that continuing
+fails) starts that run over instead, and the log says why.
 **Stop now** stops the agents working now (cleanly: their reports are written, but
-those runs are done again later) and starts nothing more. Either way **Carry on**
-later runs what is not finished, with the same settings. The queue has the same
-two: **Halt the queue** (its battery in progress halts, no other starts) and
+those runs are done again from the start) and starts nothing more. The queue has the
+same two: **Pause the queue** (its battery in progress pauses, no other starts) and
 **Stop the queue now**.
 
 ### From a terminal
@@ -60,8 +66,8 @@ two: **Halt the queue** (its battery in progress halts, no other starts) and
     pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on and off: both, by default
     pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>            # finish a test battery that was stopped
-    pixi run test-battery --halt <folder name>                                # stop gracefully: running runs finish, none starts
-    pixi run test-battery --halt                                              # the same for the queue
+    pixi run test-battery --pause <folder name>                               # pause: running runs stop and are kept as paused
+    pixi run test-battery --pause                                             # the same for the queue
     pixi run test-battery --render USER-DATA/test-battery/<folder>            # bring an older battery's pages up to date
     pixi run test-battery --cases 1 --use "Claude Code: opus" --queue-add     # into the queue instead of running now
     pixi run test-battery --queue                                             # run the queue: one battery after another
@@ -76,8 +82,8 @@ effort; `default` in a list means the program's own); `--helpers on|off|both`,
 `--spice-vectors` (default 24), `--name`, `--parallel` (runs at the same time),
 `--no-wait` (at a usage limit, stop instead of waiting), `--queue-add`. Every
 combination is one run. Ctrl+C stops it the same way as Stop now on the page;
-`--halt` (from another terminal, or for one started from the page or the queue)
-halts it gracefully. `--render` brings an older battery's pages up to date: the
+`--pause` (from another terminal, or for one started from the page or the queue)
+pauses it. `--render` brings an older battery's pages up to date: the
 pictures of its designs, the schematic of what each case asks for, and each run's
 price; the grades are not touched.
 
@@ -107,7 +113,7 @@ program gives, and a minute and a half more; half an hour when it gives none),
 then runs it again and carries on. The reset time is read in the forms the programs
 use ("resets 11:40pm (America/New_York)", "Try again at Apr 30th, 2026 11:21 AM",
 "reset after 144h24m50s", "retry in 41.2s"). The page shows "waiting for the usage
-limit" and until when. Halting or stopping it meanwhile is safe: carrying on later
+limit" and until when. Pausing or stopping it meanwhile is safe: carrying on later
 runs what is not graded. `--no-wait` stops at the limit instead. Only Claude Code's
 limit message has been seen in a run here; the others' come from their issue reports.
 

@@ -25,7 +25,7 @@ first run. Run these in the top folder:
     pixi run rhythmock tool --list                                  # every tool an agent has, for scripts too
     pixi run test-battery --cases 1 --models sonnet --dry-run       # the AI test battery: what would run (drop --dry-run to run; costs tokens)
     pixi run test-battery --cases 2 --models opus --queue-add       # queue it instead; then: pixi run test-battery --queue (one after another, waits at usage limits)
-    pixi run test-battery --halt                                    # halt the queue gracefully (running runs finish); --halt NAME for one battery
+    pixi run test-battery --pause                                   # pause the queue (running runs are kept as paused, continue later); --pause NAME for one battery
 
 More: `README.md` (user manual), `rhythmock/README.md` (command reference),
 `rhythmock/RESTART_GUIDE.md` (installing by hand, other platforms).

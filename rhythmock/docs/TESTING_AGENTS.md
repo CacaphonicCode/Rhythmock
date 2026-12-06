@@ -70,7 +70,12 @@ others were not installed there.
       the page, the page's address handling), graded like any battery run;
    3. *a short request with a model and an effort level from rhythmock's
       menus*, as a test battery passes them (`--each-model`: every listed
-      model, one short run each; `-m` / `-e` choose them).
+      model, one short run each; `-m` / `-e` choose them);
+   4. *continuing its own conversation* of step 2, as a paused test-battery
+      run is continued: the program is started again in the same folder with
+      its entry's `resume_args` and the conversation id it reported, and asked,
+      without tools, what it made. It passes when it names the design and calls
+      no tool (a new conversation could only find out with a tool).
 
    It prints the `tail -f` command for the run, and then checks:
    * the program exited normally;
@@ -81,7 +86,9 @@ others were not installed there.
    * its output was read in the declared format;
    * its rhythmock tool calls appear in its output (the reader sees its actions);
    * it reported its token use;
-   * (not required) its reasoning appears.
+   * (not required) its reasoning appears;
+   * (not required) it continues its own conversation: without it, a paused
+     test-battery run of it starts over instead of continuing.
 
    The finished design opens with the command printed at the end
    (`pixi run rhythmock --workspace ".../design/workspace" ui`).
@@ -89,7 +96,10 @@ others were not installed there.
    With `--record` (always, from the page), a pass is kept in
    `USER-DATA/agents/verified.toml` (`"Codex" = "<version>, <date>"`), read
    with whichever agent list is in use, so it survives going back to the
-   default list. Exit code 0 = verified, 1 = not.
+   default list. Exit code 0 = verified, 1 = not. What step 4 found is kept in
+   the same file, under `[resume]` (`"Codex" = "works: <version>, <date>"` or
+   `"fails (...), <date>"`); a test battery reads it to decide whether a paused
+   run of that program continues or starts over.
 
 2. **If a check fails**, look in the run folder it printed:
    * *exited with an error / no rhythmock calls*: the command or its flags are

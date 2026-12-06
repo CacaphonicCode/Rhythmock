@@ -159,6 +159,24 @@ def with_effort(a: dict, effort: str | None, apath: Path) -> dict:
     return {**a, "command": a["command"] + [c.replace("{effort}", effort) for c in a["effort_args"]]}
 
 
+def with_resume(a: dict, session: str | None, apath: Path) -> dict:
+    """The command continuing the program's own conversation `session` (resume_args), put
+    just before the request: ahead of the option that takes it (-p), or of the request itself
+    (Codex's `exec ... resume <id> <request>` is a subcommand, so its place matters)."""
+    if not session:
+        return a
+    if not a.get("resume_args"):
+        raise RunError(f'"{a["name"]}" has no resume_args in {apath}, so its conversation cannot be continued')
+    extra = [c.replace("{session}", session) for c in a["resume_args"]]
+    cmd = list(a["command"])
+    at = next((i for i, c in enumerate(cmd) if "{prompt}" in c), None)
+    if at is None:
+        return {**a, "command": cmd + extra}
+    if at > 0 and cmd[at - 1].startswith("-"):
+        at -= 1
+    return {**a, "command": cmd[:at] + extra + cmd[at:]}
+
+
 def used_tokens(tok: dict) -> int | None:
     """One number for a run's token use, as the limits and the test battery count it: the
     program's total if it gives one, else input (cache reads included) + output; None
@@ -491,13 +509,17 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
            timeout_s: float = 3600.0, verbose: bool = False, keep_open: bool = False,
            snapshot: bool = True, out=print, effort: str | None = None, max_tokens: int | None = None,
            max_calls: int | None = None, no_helpers: bool = False, run_name: str | None = None,
-           page_paused: bool = False) -> int:
+           page_paused: bool = False, resume_session: str | None = None,
+           agent_workdir: str | Path | None = None) -> int:
     """One unattended run; see the module text. Returns 0 when the agent exited 0, every
     design is done and no stage failed; 1 otherwise; 130 when stopped with Ctrl+C.
     `effort`: the program's effort level (effort_args in assistants.toml). Limits: the
     agent is stopped when its reported tokens (used_tokens) pass `max_tokens`, or after
     `max_calls` design-tool calls, or after `timeout_s`. `no_helpers`: the automatic
-    place-and-route tools are not offered."""
+    place-and-route tools are not offered. `resume_session`: continue the program's own
+    conversation of an earlier run (its summary.json "session"; resume_args in
+    assistants.toml), started in that run's `agent_workdir`: programs find a conversation
+    only from the folder it was started in."""
     if not prompt_text or not prompt_text.strip():
         raise RunError('give the request, e.g. rhythmock -w NAME agent prompt "design a 4-bit adder"')
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -509,7 +531,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     a = pick_assistant(A.load(apath), assistant or declared.get("assistant"), Path.home(), apath)
     if not assistant and declared and model is None:
         model = declared.get("model")
-    a = with_model_and_effort(a, model, effort, apath)
+    a = with_resume(with_model_and_effort(a, model, effort, apath), resume_session, apath)
     from . import agent_pause
     relayed = A.fixed_address(a) and _listening(A.FIXED_PORT) and agent_pause.relay_offered(A.FIXED_PORT) \
         and not page_paused
@@ -544,10 +566,12 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     folder.mkdir(parents=True)
     (folder / "prompt.txt").write_text(prompt_text.strip() + "\n", encoding="utf-8")
     inputs = ws.inputs()
-    tmp_cwd = Path(tempfile.mkdtemp(prefix="rhythmock-agent-")) if W.has_instructions_above(ws.path) else None
-    # an empty folder of its own: not the run folder, where rhythmock writes the logs of this run
-    cwd = tmp_cwd or folder / "agent-workdir"
-    cwd.mkdir(exist_ok=True)
+    tmp_cwd = Path(tempfile.mkdtemp(prefix="rhythmock-agent-")) \
+        if W.has_instructions_above(ws.path) and not agent_workdir else None
+    # an empty folder of its own: not the run folder, where rhythmock writes the logs of this run;
+    # a continued conversation starts where it began, the only place its program looks for it
+    cwd = Path(agent_workdir) if agent_workdir else tmp_cwd or folder / "agent-workdir"
+    cwd.mkdir(parents=True, exist_ok=True)
 
     server, server_log, mcp_port, ui_port = _own_server(ws.path, folder, apath, pdk,
                                                         A.FIXED_PORT + 1 if relayed else mcp_port, ui_port, no_helpers)
@@ -681,6 +705,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     info = {"run": run_name, "paths": "relative to this file's folder (the run's folder), so it can be moved",
             "folder": ".", "workspace": ws.name, "workspace_path": os.path.relpath(ws.path, folder),
             "assistant": a["name"], "model": model, "model_reported": reported_model, "effort": effort,
+            "session": runner.run["stream"].session if runner.run else None,
+            "agent_workdir": str(cwd), "resumed_session": resume_session,
             "prompt": prompt_text,
             "command": a["command"],          # as given to the program ({prompt} is the request), effort and model included
             "limits": {"tokens": max_tokens, "calls": max_calls, "minutes": round(timeout_s / 60, 1)},
@@ -752,6 +778,8 @@ def _stop(proc: subprocess.Popen, workspace: Path | None = None):
 
 
 VERIFY_CASE = "and_or"        # a test battery case (test-battery/cases/1-trivial): small, graded like any run
+RESUME_REQUEST = ("This continues the run you just did. Do not call any tool. Reply with one line: the name of the "
+                  "top module of the design you made in that run.")
 MENU_REQUEST = ("Call rhythmock's tool pdk_info once, then answer in one line with the kit's name. "
                 "Do nothing else.")
 
@@ -766,8 +794,11 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
     and from the page, its address handling), graded like any battery run: the layout must
     be proven to do what the case's design.v says; (3) a short run with a model and an
     effort level taken from rhythmock's menus, as a battery passes them (each_model: every
-    listed model). With record, a passing program is recorded as verified. Returns 0 when
-    every required check passes, 1 otherwise. Uses the program's AI allowance."""
+    listed model); (4) continuing its own conversation of (2), as a paused test-battery run
+    is continued: asked, without tools, what it made, it must know (not required: without it a
+    paused run starts over). With record, a passing program is recorded as verified, and what
+    (4) found in the [resume] table of the same file. Returns 0 when every required check
+    passes, 1 otherwise. Uses the program's AI allowance."""
     from . import agent_pause
     from . import testbattery as B
     from .userdata import user_data
@@ -875,6 +906,42 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
         why = "" if ok else (f" (its last words: {said[-300:]})" if said else " (it did not run)" if not ms else "")
         checks.append((f"it accepts {label} as chosen from rhythmock's menus{why}", ok, True))
         out(f"   {'accepted' if ok else 'NOT accepted'}; run: {mrun or mws}")
+
+    # 4. continuing its own conversation, as a paused test-battery run is continued
+    resume_result = None
+    if not a.get("resume_args"):
+        out("\n4. Continuing its conversation: its entry has no resume_args, so a paused test-battery run of it "
+            "starts over.")
+    elif not s.get("session"):
+        checks.append(("its output names its conversation, so a paused run can continue it", False, False))
+        resume_result = "fails: its output named no conversation id"
+    else:
+        out(f"\n4. Continuing its conversation of step 2 (session {s['session']}), as a paused test-battery run is "
+            "continued.")
+        try:
+            prompt(RESUME_REQUEST, workspace=folder / "design" / "workspace", assistant=a["name"], model=model,
+                   effort=effort, assistants_path=str(apath), ui_port=0, mcp_port=mcp_port, timeout_s=300,
+                   snapshot=False, out=lambda *_: None, page_paused=page_paused,
+                   resume_session=s["session"], agent_workdir=s.get("agent_workdir"))
+        except RunError as e:
+            out(f"   could not start: {e}")
+        rrun = ws.runs()[-1] if ws.runs() else None
+        rs = json.loads((rrun / "summary.json").read_text()) if rrun and rrun != run and \
+            (rrun / "summary.json").exists() else {}
+        said = " ".join(l.strip() for l in rs.get("last_words") or [] if l.strip())
+        knew = case["top"].lower() in said.lower()
+        looked = (rs.get("calls") or {}).get("n", 0)
+        ok = bool(rs) and rs.get("exit_code") == 0 and knew and looked == 0
+        why = ("" if ok else " (it did not run)" if not rs else
+               f" (it used {looked} design tool(s) to find out: a new conversation, not the old one)" if knew and looked
+               else f" (its answer: {said[-200:] or 'none'})")
+        checks.append((f"it continues its own conversation: asked without tools what it had made, it knew{why}",
+                       ok, False))
+        resume_result = (f"works: {version or a['name']}, {time.strftime('%Y-%m-%d')}" if ok else
+                         f"fails{why}, {time.strftime('%Y-%m-%d')}")
+        out(f"   {'continued' if ok else 'NOT continued'}; run: {rrun}")
+    if record and resume_result:
+        out(f"Resume check recorded in {A.record_resume(a['name'], resume_result)}: {resume_result}")
 
     out("\nChecks:")
     for text, ok, required in checks:

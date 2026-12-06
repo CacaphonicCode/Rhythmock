@@ -241,3 +241,18 @@ def test_mcp_tool_names_in_the_forms_programs_write_them():
                  "rhythmock:synthesize", "rhythmock.synthesize"):
         assert _mcp_tool_name(name) == "rhythmock.synthesize", name
     assert _mcp_tool_name("run_command") == "run_command"
+
+
+@pytest.mark.parametrize("fmt,line,session", [
+    ("claude-stream-json", {"type": "system", "subtype": "init", "session_id": "c-1", "model": "m"}, "c-1"),
+    ("codex-json", {"type": "thread.started", "thread_id": "019a-thread"}, "019a-thread"),
+    ("gemini-stream-json", {"type": "init", "session_id": "g-1", "model": "m"}, "g-1"),
+    ("antigravity-stream-json", {"event": "init", "conversation_id": "a-1", "init": {"model": "m"}}, "a-1"),
+    ("opencode-json", {"type": "step_start", "sessionID": "ses_4f2a", "part": {}}, "ses_4f2a"),
+    ("json-lines", {"type": "session.start", "sessionId": "cp-1"}, "cp-1"),
+])
+def test_the_program_s_conversation_id_is_read_so_a_paused_run_can_continue_it(fmt, line, session):
+    s = AgentStream(fmt)
+    s.feed(json.dumps(line))
+    s.feed(json.dumps({"type": "later", "session_id": "not this one"}))
+    assert s.session == session

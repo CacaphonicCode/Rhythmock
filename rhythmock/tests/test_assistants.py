@@ -628,3 +628,35 @@ def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def test_resume_args_go_just_before_the_request():
+    """Each program's way of continuing a conversation (its docs, 2026-12-06), put where it
+    belongs: ahead of the option that takes the request (-p), and for Codex as its exec
+    subcommand right before the request."""
+    from rhythmock import autorun
+    from rhythmock.userdata import assistants_default
+    path = assistants_default()
+    found = {a["name"]: a for a in A.load(path)}
+    cmd = lambda name: autorun.with_resume(found[name], "SID", path)["command"]
+    assert cmd("Claude Code")[:4] == ["claude", "--resume", "SID", "-p"]
+    assert cmd("Codex")[:2] == ["codex", "exec"] and cmd("Codex")[-3:] == ["resume", "SID", "{prompt}"]
+    assert cmd("Gemini")[:4] == ["gemini", "--resume", "SID", "-p"]
+    assert cmd("Antigravity")[:4] == ["agy", "--conversation", "SID", "-p"]
+    assert cmd("OpenCode")[-3:] == ["--session", "SID", "{prompt}"]
+    assert cmd("Copilot")[:4] == ["copilot", "--resume", "SID", "-p"]
+    assert autorun.with_resume(found["Codex"], None, path) is found["Codex"]          # nothing to continue
+    with pytest.raises(autorun.RunError, match="no resume_args"):
+        autorun.with_resume({**found["Codex"], "resume_args": None}, "SID", path)
+
+
+def test_what_verify_found_about_continuing_is_kept_beside_the_verifications(tmp_path):
+    A.record_verification("Prog", "1.0, 2026-12-06")
+    A.record_resume("Prog", "works: 1.0, 2026-12-06")
+    A.record_verification("Other", "2.0, 2026-12-06")                 # one does not drop the other
+    assert A.recorded_verifications() == {"Prog": "1.0, 2026-12-06", "Other": "2.0, 2026-12-06"}
+    assert A.resume_checks() == {"Prog": "works: 1.0, 2026-12-06"}
+    entry = {"name": "Prog", "resume_args": ["--resume", "{session}"]}
+    assert A.resume_works(entry) is True and A.resume_works({**entry, "name": "Other"}) is None
+    A.record_resume("Prog", "fails (it did not run), 2026-12-07")
+    assert A.resume_works(entry) is False and A.resume_works({"name": "Prog"}) is False

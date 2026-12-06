@@ -2,6 +2,7 @@
 and a test battery waits for the limit to reset, then runs it again; a queue runs test
 batteries one after another, the most important first (testbattery.py)."""
 import json
+import os
 import shutil
 import sys
 import time
@@ -80,12 +81,15 @@ def test_a_run_that_succeeded_or_says_nothing_of_a_limit_is_not_cut_off():
 
 # A stand-in agent that is cut off by a "usage limit" the first time, and works the second.
 LIMITED = r'''
-import os, re, sys
+import os, re, sys, time
 from pathlib import Path
 from rhythmock import client
 mark = Path(os.environ["LIMIT_MARK"])
-for halt in filter(None, os.environ.get("HALT_FILES", "").split(os.pathsep)):
-    Path(halt).write_text("{}")                     # the owner asks for a halt while this run works
+asked = [f for f in os.environ.get("PAUSE_FILES", "").split(os.pathsep) if f]
+for f in asked:
+    Path(f).write_text("{}")                        # the owner pauses the test battery while this run works
+if asked:
+    time.sleep(120)                                 # ... and it is stopped meanwhile
 if not mark.exists():
     mark.write_text("once")
     client.call_tool(os.environ["RHYTHMOCK_MCP_URL"], "pdk_info", {})
@@ -165,31 +169,98 @@ def test_the_queue_runs_its_test_batteries_in_order(tmp_path, monkeypatch, limit
     assert B.queue_move("second", "remove") == ["first"] and (tmp_path / "second").is_dir()
 
 
+# A stand-in agent that keeps its conversations, as the real programs do: per folder it was
+# started in, under the id it reports; given --resume <id>, it carries on from what it did.
+PAUSABLE = r'''
+import json, os, re, sys, time, uuid
+from pathlib import Path
+from rhythmock import client
+def emit(d):
+    print(json.dumps(d), flush=True)
+url, args = os.environ["RHYTHMOCK_MCP_URL"], sys.argv[1:]
+memory = Path.cwd() / ".conversations"
+if "--resume" in args:
+    sid = args[args.index("--resume") + 1]
+    emit({"type": "system", "subtype": "init", "session_id": sid, "model": "stand-in"})
+    with open(os.environ["RESUMED_LOG"], "a") as f:
+        f.write(f"{sid} {Path.cwd()} {(memory / sid).exists()}\n")
+    top = (memory / sid).read_text()                # fails, as a real program would, from another folder
+    for tool in ("auto_place", "add_power_straps", "auto_route"):
+        client.call_tool(url, tool, {"design": top})
+    emit({"type": "assistant", "message": {"content": [{"type": "text", "text": f"Carried on: {top} is done."}]}})
+    emit({"type": "result", "is_error": False, "result": "done", "num_turns": 2, "total_cost_usd": 0.02,
+          "usage": {"input_tokens": 200, "output_tokens": 20}})
+    sys.exit(0)
+sid = str(uuid.uuid4())
+emit({"type": "system", "subtype": "init", "session_id": sid, "model": "stand-in"})
+prompt = os.environ["RHYTHMOCK_PROMPT"]
+design = next(p for p in re.findall(r"Provided file: (\S+)", prompt) if p.endswith("design.v"))
+top = re.search(r"top module (\w+)", prompt).group(1)
+client.call_tool(url, "synthesize", {"design": top, "top": top, "verilog_path": design})
+memory.mkdir(exist_ok=True)
+(memory / sid).write_text(top)
+asked = [f for f in os.environ.get("PAUSE_FILES", "").split(os.pathsep) if f]
+for f in asked:
+    Path(f).write_text("{}")                        # the owner pauses the test battery now
+if asked:
+    time.sleep(120)                                 # ... and this run is stopped part-way
+for tool in ("auto_place", "add_power_straps", "auto_route"):
+    client.call_tool(url, tool, {"design": top})
+emit({"type": "result", "is_error": False, "result": "done", "num_turns": 1, "total_cost_usd": 0.01,
+      "usage": {"input_tokens": 100, "output_tokens": 10}})
+'''
+
+
+@pytest.fixture()
+def pausable(tmp_path, monkeypatch):
+    agent = tmp_path / "pausable.py"
+    agent.write_text(PAUSABLE)
+    conf = tmp_path / "assistants.toml"
+    conf.write_text(f'[[assistant]]\nname = "Pausable"\ncommand = {json.dumps([sys.executable, str(agent)])}\n'
+                    'output = "claude-stream-json"\nresume_args = ["--resume", "{session}"]\n'
+                    'verified = "the stand-in"\n')
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")
+    monkeypatch.setenv("RESUMED_LOG", str(tmp_path / "resumed.log"))
+    return conf
+
+
 @needs_sims
-def test_a_halt_lets_the_runs_in_progress_finish_and_starts_nothing_new(tmp_path, monkeypatch, limited):
-    """The graceful stop asked for 2026-12-06: the run in progress is finished and graded,
-    the next one does not start, and carrying on later runs only what is left."""
+def test_a_pause_keeps_the_runs_in_progress_and_carrying_on_continues_their_conversations(
+        tmp_path, monkeypatch, pausable):
+    """Asked for 2026-12-06: a graceful stop pauses the runs in progress (they are not
+    finished, nor thrown away); when the test battery carries on, each continues in its
+    agent's own conversation, started from the same folder, and is graded on all of it."""
     monkeypatch.setattr(B, "results_root", lambda: tmp_path)
-    (tmp_path / "limit-seen").write_text("no limit in this test")
     folder = tmp_path / "b"
-    monkeypatch.setenv("HALT_FILES", str(B.halt_file(folder)))
     combos = B.combinations(B.cases(["inv", "nand2"]), [None], [None], [True])
+    run = lambda **kw: B.run_battery(folder, combos, assistant="Pausable", assistants_path=str(pausable), minutes=5,
+                                     max_tokens=None, max_calls=None, spice_vectors=4, **kw)
+    monkeypatch.setenv("PAUSE_FILES", str(B.pause_file(folder)))
     said = []
-    done = B.run_battery(folder, combos, assistant="Limited", assistants_path=str(limited), minutes=5,
-                         max_tokens=None, max_calls=None, spice_vectors=4, out=said.append)
-    assert done["halted"] and done["runs"] == 1 and any("halt asked" in l for l in said)
+    done = run(out=said.append)
     first, second = (folder / "runs" / c["key"] for c in combos)
-    assert json.loads((first / "result.json").read_text())["outcome"] == "correct"     # finished and graded
-    assert not second.exists()                                                           # never started
-    assert [b["state"] for b in B.overview() if b["name"] == "b"] == ["halted"]
-    monkeypatch.delenv("HALT_FILES")
-    done = B.run_battery(folder, combos, assistant="Limited", assistants_path=str(limited), minutes=5,
-                         max_tokens=None, max_calls=None, spice_vectors=4, out=lambda *_: None)
-    assert not done["halted"] and done["runs"] == 2 and not B.halt_file(folder).exists()
+    paused = json.loads((first / "paused.json").read_text())
+    assert done["paused"] and done["runs"] == 0 and any("pause asked" in l for l in said)
+    assert not (first / "result.json").exists() and not second.exists()             # paused; the next never started
+    assert paused["session"] and paused["agent_workdir"] and len(paused["parts"]) == 1
+    assert [r["state"] for r in B.progress("b")["runs"]] == ["paused", "waiting"]
+    assert [b["state"] for b in B.overview() if b["name"] == "b"] == ["paused"]
+    monkeypatch.delenv("PAUSE_FILES")
+    said = []
+    done = run(out=said.append)
+    assert not done["paused"] and done["runs"] == 2 and not (first / "paused.json").exists()
+    assert any("continuing after its pause" in l for l in said)
+    sid, cwd, knew = (tmp_path / "resumed.log").read_text().split()
+    assert sid == paused["session"] and cwd == paused["agent_workdir"] and knew == "True"   # its own conversation
+    res = json.loads((first / "result.json").read_text())
+    assert res["outcome"] == "correct" and res["pauses"] == 1 and res["tool_calls"] >= 4    # both parts counted
+    assert len(res["agent_runs"]) == 2 and res["minutes"] >= paused["parts"][0]["minutes"]
 
 
 @needs_sims
-def test_a_halted_queue_stops_after_its_battery_in_progress(tmp_path, monkeypatch, limited):
+def test_a_paused_run_of_a_program_that_cannot_continue_starts_over(tmp_path, monkeypatch, limited):
+    """The stand-in cannot continue a conversation (no resume_args), so its paused run starts over, and the
+    log says why; the queue pauses with it, and started again, carries on."""
     monkeypatch.setattr(B, "results_root", lambda: tmp_path)
     (tmp_path / "limit-seen").write_text("no limit in this test")
     for name, case in (("first", "inv"), ("second", "nand2")):
@@ -198,11 +269,19 @@ def test_a_halted_queue_stops_after_its_battery_in_progress(tmp_path, monkeypatc
                   max_tokens=None, max_calls=None, spice_vectors=4, pdk=None, parallel=1)
         B.queue_add(tmp_path / name)
     (tmp_path / "queue-process").mkdir()                                # made when the queue starts
-    monkeypatch.setenv("HALT_FILES", str(B.halt_file(tmp_path / "queue-process")))   # as queue_halt() writes it
+    monkeypatch.setenv("PAUSE_FILES", os.pathsep.join(str(B.pause_file(tmp_path / n)) for n in
+                                                      ("queue-process", "first")))   # as queue_pause() writes them
     said = []
     assert B.run_queue(out=said.append) == 0
-    assert B.finished(tmp_path / "first") and not (tmp_path / "second" / "runs").exists(), said
-    assert "The queue halted" in said[-1] and B.queue_names() == ["first", "second"]
+    assert "The queue paused" in said[-1] and not (tmp_path / "second" / "runs").exists(), said
+    assert B.queue_names() == ["first", "second"] and [b["state"] for b in B.queue_view()["batteries"]] == \
+        ["paused", "queued"]
+    monkeypatch.delenv("PAUSE_FILES")
+    said = []
+    assert B.run_queue(out=said.append) == 0
+    assert any("cannot continue a conversation (no resume_args" in l and "starts over" in l for l in said), said
+    assert B.finished(tmp_path / "first") and B.finished(tmp_path / "second")
+    assert list((tmp_path / "first" / "stopped").iterdir())             # the paused attempt is kept
 
 
 def test_the_page_queues_a_test_battery_and_shows_the_queue(pdk, tmp_path, monkeypatch, limited):
