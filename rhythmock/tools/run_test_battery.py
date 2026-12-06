@@ -33,8 +33,8 @@ def main(argv=None) -> int:
     ap.add_argument("--cases", nargs="*", help="categories (2-simple, 2, simple), names or patterns; default: all")
     ap.add_argument("--models", default="", help="comma-separated, e.g. sonnet,opus; default: the program's own")
     ap.add_argument("--effort", default="", help="comma-separated effort levels, e.g. low,high; default: the program's own")
-    ap.add_argument("--helpers", choices=["on", "off", "both"], default="both",
-                    help="the automatic place-and-route tools: offered, not offered, or both (default)")
+    ap.add_argument("--helpers", choices=["on", "off", "both"], default="on",
+                    help="the automatic place-and-route tools: offered (default), not offered, or both")
     ap.add_argument("--use", action="append", default=[], metavar='"PROGRAM: MODELS @ EFFORTS"',
                     help='an agent program and what to try with it, e.g. "Claude Code: sonnet, opus @ low, high", '
                          '"Codex @ high" or "Antigravity"; give --use once per program. Instead of -a, --models, --effort')

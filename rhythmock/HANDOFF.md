@@ -16,6 +16,23 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.55.1 (2026-12-06): runs at the fixed address no longer overlap; helpers on by default
+
+A collaborator's Antigravity test battery (8 at a time, 32-thread computer) failed 24 of 28
+runs: the agents found their server "switched workspaces mid-run". Programs at the fixed
+address (Antigravity) are meant to take turns, but a run gave its turn back when its agent
+ended (before grading) and then, when it ended, released the shared lock again, which the
+next run held by then, so a third started beside it. Since 2026-12-04; seen once v0.53.1
+made the default several at a time. Now each run holds the turn through its own `_Turn`,
+which gives back only what it holds. Tests: `test_runs_at_the_fixed_address_never_overlap`
+(the old way kept in it, to show it sees the overlap) and, for Codex and Claude Code (an
+address of their own per run, side by side), `test_programs_given_their_own_address_run_
+side_by_side_each_in_its_own_workspace`.
+Helpers (auto_place, auto_route, add_power_straps): on by default (page, script, queued
+batteries); the owner never wants runs without them (it was "both").
+Next: Antigravity runs in parallel (the fixed address passing each call to the run whose
+process made it), so they need not take turns.
+
 ## v0.55.0 (2026-12-06): pause a test battery, and continue its runs in their agents' own conversations
 
 The owner: a graceful stop must not finish the runs in progress; they are listed as paused

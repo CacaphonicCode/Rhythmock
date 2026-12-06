@@ -363,7 +363,7 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
             aside.parent.mkdir(exist_ok=True)
             run_dir.rename(aside)
             out(f"[{k}/{len(combos)}] {c['key']}: stopped half-way before; that attempt is kept in {aside}")
-        turn = fixed_turn if program in fixed else None
+        turn = _Turn(fixed_turn) if program in fixed else None
         with slot_lock:
             slot = slots.pop()
         try:
@@ -580,6 +580,30 @@ def _can_continue(paused: dict, program: str | None, assistants_path: str | None
         out(f"{label}: paused before, but {why}: it starts over")
         return False
     return True
+
+
+class _Turn:
+    """One run's hold on the turn of the programs at the fixed address (one at a time). It
+    gives back only a turn it holds: a run gives its turn back when its agent ends (before
+    grading), and the next run takes it meanwhile; releasing the shared lock again when this
+    run ended let a third run start beside the second (found 2026-12-06: eight Antigravity
+    runs at once, their calls reaching each other's workspaces)."""
+
+    def __init__(self, lock):
+        self.lock, self.held = lock, False
+
+    def acquire(self):
+        self.lock.acquire()
+        self.held = True
+
+    def release(self):
+        if self.held:
+            self.held = False
+            self.lock.release()
+
+    def locked(self) -> bool:
+        """Whether this run holds the turn (not whether anyone does)."""
+        return self.held
 
 
 class _Limit:
@@ -1080,7 +1104,7 @@ def form_options(form: dict) -> list[str]:
         args += ["--cases", *[str(c) for c in form["cases"]]]
     for row in form.get("use") or []:
         args += ["--use", use_text(row)]
-    args += ["--helpers", form.get("helpers") or "both"]
+    args += ["--helpers", form.get("helpers") or "on"]
     for opt, key in (("--minutes", "minutes"), ("--max-tokens", "max_tokens"), ("--max-calls", "max_calls"),
                      ("--parallel", "parallel")):
         if form.get(key) not in (None, ""):
@@ -1092,7 +1116,7 @@ def form_plan(form: dict) -> list[dict]:
     uses = [parse_use(use_text(r)) for r in form.get("use") or []]
     if not uses:
         raise CaseError("choose at least one agent program")
-    helpers = {"on": [True], "off": [False], "both": [True, False]}[form.get("helpers") or "both"]
+    helpers = {"on": [True], "off": [False], "both": [True, False]}[form.get("helpers") or "on"]
     return plan(cases(form.get("cases") or None), uses, helpers)
 
 

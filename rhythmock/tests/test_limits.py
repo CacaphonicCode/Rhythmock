@@ -307,7 +307,7 @@ def test_the_page_queues_a_test_battery_and_shows_the_queue(pdk, tmp_path, monke
             page.click("#tbqueueadd")
             page.wait_for_selector("#tbqueue .card", timeout=15_000)
             card = page.inner_text("#tbqueue")
-            assert "The queue" in card and "important" in card and "0 of 2" in card and "Start the queue" in card
+            assert "The queue" in card and "important" in card and "0 of 1" in card and "Start the queue" in card
             assert B.queue_names()[0].endswith("-important") and "queued" in page.inner_text("#tball")
             page.click("#tbqueue [data-q=remove]")
             page.wait_for_function("!document.querySelector('#tbqueue .card')")
