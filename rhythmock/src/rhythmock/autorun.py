@@ -141,6 +141,13 @@ def with_model_and_effort(a: dict, model: str | None, effort: str | None, apath:
     options (model_args, effort_args), or, for a program that takes the level as part of
     the model's name (effort_in_model, e.g. OpenCode's provider/model#high), the model
     with the level added."""
+    if model and effort and a.get("model_names_carry_effort"):
+        # its model names end in their effort level (Antigravity: gemini-4-hydrogen-high), and it
+        # refuses a different --effort beside one ("conflicts with --effort=medium", seen
+        # 2026-12-06): the chosen level replaces the name's own, and no effort option is added
+        for level in sorted(a.get("efforts") or [], key=len, reverse=True):
+            if model.endswith("-" + level):
+                return with_model(a, model[:-len(level)] + effort, apath)
     if effort and not a.get("effort_args") and a.get("effort_in_model"):
         if not model:
             raise RunError(f'"{a["name"]}" takes the effort level as part of the model\'s name: choose a model too')
