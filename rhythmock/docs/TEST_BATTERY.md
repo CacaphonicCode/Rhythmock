@@ -56,6 +56,9 @@ nothing more; **Carry on** later runs what is not finished, with the same settin
     pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>            # finish a test battery that was stopped
     pixi run test-battery --render USER-DATA/test-battery/<folder>            # pictures for a battery graded before v0.50.1
+    pixi run test-battery --cases 1 --use "Claude Code: opus" --queue-add     # into the queue instead of running now
+    pixi run test-battery --queue                                             # run the queue: one battery after another
+    pixi run test-battery --queue-list                                        # what is queued, in order
 
 Options: `--cases` (categories such as `2-simple`, `2` or `simple`; names; patterns
 such as `*adder*`; default all); for one agent program `-a` (its name in the agent
@@ -63,13 +66,39 @@ list), `--models`, `--effort`; for several, `--use "PROGRAM: MODELS @ EFFORTS"`
 once per program (`"Codex @ high"`, or just `"Antigravity"` for its own model and
 effort; `default` in a list means the program's own); `--helpers on|off|both`,
 `--minutes` (per run, default 30), `--max-tokens`, `--max-calls`,
-`--spice-vectors` (default 24), `--name`, `--parallel` (runs at the same time). Every combination is one run; the runs
-go one after the other. Ctrl+C stops it the same way as Stop on the page.
+`--spice-vectors` (default 24), `--name`, `--parallel` (runs at the same time),
+`--no-wait` (at a usage limit, stop instead of waiting), `--queue-add`. Every
+combination is one run. Ctrl+C stops it the same way as Stop on the page.
 
 **Runs at the same time** (`--parallel N`, or "runs at the same time" on the
-page; default 1). Each run has its own workspace and its own rhythmock server.
+page; default 4). Each run has its own workspace and its own rhythmock server.
+Most of a run is waiting for the AI model: in the first full trial (54 runs of
+the trivial cases, Claude Code, 2026-12-05) a run took 0.5-1.8 minutes, of which
+rhythmock's own work (its server, synthesis, checks, the grading) was 15-20 s of
+CPU and about 0.6 GB of memory. So four at once finish about four times sooner
+on a computer with 8 or more cores, and use no more tokens in all (but a 5-hour
+window sooner). With many more at once, the larger cases compete for the CPU and
+their "minutes" stretch (CPU time does not). Programs that reach rhythmock only at
+the fixed address (Antigravity, and programs not yet verified) run one at a time.
 The grading after each run is one at a time. A stop stops every running run;
 none of them is graded half-way, and carrying on runs them again.
+
+**Usage limits.** When the agent program stops because its plan's limit is
+reached (a 5-hour session, a week, a quota: `limits.py` reads its last words),
+that run is not graded: it is set aside in `stopped/` (`...-cut-off`), nothing
+new starts, and the test battery waits until the limit resets (the time the
+program gives, and a minute and a half more; half an hour when it gives none),
+then runs it again and carries on. The page shows "waiting for the usage limit"
+and until when. Stopping it meanwhile is safe: carrying on later runs what is not
+graded. `--no-wait` stops at the limit instead.
+
+**The queue: the most important first.** **Add to the queue** on the page (or
+`--queue-add`) plans a test battery without starting it and puts it at the end of
+the queue; ↑ ↓ change the order, × takes one out (its folder stays). **Start the
+queue** (or `pixi run test-battery --queue`) runs them one after another, each with
+its own settings, reading the order again after each. A usage limit holds the
+queue until it resets; if the allowance runs out for good, the batteries at the
+top were run first. Stopping the queue keeps what is not finished queued.
 
 **Each run's own address.** Every run gives its agent program that run's own
 rhythmock address: Claude Code and Codex in their command, Gemini CLI,

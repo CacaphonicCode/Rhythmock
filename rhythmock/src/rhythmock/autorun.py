@@ -379,13 +379,58 @@ def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port:
     return server, server_log
 
 
+def _own_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port: int, ui_port: int,
+                no_helpers: bool = False, tries: int = 5):
+    """The run's server on a free port, made sure to be this run's own: a port free when
+    chosen can be taken by another program (another test battery, a test) before the
+    server binds it; that server then exits ("address already in use") while the other
+    one answers there. Seen 2026-12-05: a battery run's agent got a dead server and was
+    stopped at once. So the server must still be running a while after its port
+    answers; if it lost the port, the next free one is tried. Returns (process, its log,
+    MCP port, UI port)."""
+    for attempt in range(tries):
+        mcp_port = _free_port(mcp_port)
+        ui = _free_port(ui_port) if ui_port else 0
+        server, server_log = _start_server(ws_path, folder, apath, pdk, mcp_port, ui, no_helpers)
+        import atexit
+        atexit.register(_stop, server, ws_path)         # from its first moment: a stop while it starts ends it too
+        try:
+            ours = _ours(server, mcp_port)
+        except BaseException:                           # a stop (Ctrl+C, the page) while it starts
+            _stop(server, ws_path)
+            raise
+        if ours:
+            return server, server_log, mcp_port, ui
+        lost = server.poll() is not None and \
+            "address already in use" in (folder / "server.log").read_text(errors="replace")
+        if not lost or attempt == tries - 1:
+            return server, server_log, mcp_port, ui    # another failure: _wait_for_server reports it
+        server_log.close()
+        mcp_port += 1
+    raise AssertionError("unreachable")
+
+
+def _ours(server, port: int, settle_s: float = 1.5) -> bool:
+    """Is `server` the one listening on `port` (still running a while after it answers)?"""
+    seen = None
+    for _ in range(150):
+        if server.poll() is not None:
+            return False
+        if _listening(port):
+            seen = seen or time.time()
+            if time.time() - seen >= settle_s:
+                return server.poll() is None
+        time.sleep(0.1)
+    return False
+
+
 def _wait_for_server(server, mcp_port: int, folder: Path):
     """Up to 30 s for the server to listen; if it does not, the end of its log says why."""
     for _ in range(150):
         if _listening(mcp_port) or server.poll() is not None:
             break
         time.sleep(0.2)
-    if not _listening(mcp_port):
+    if not _listening(mcp_port) or server.poll() is not None:
         tail = (folder / "server.log").read_text(errors="replace").splitlines()[-15:]
         raise RunError("rhythmock's server did not start:\n  " + "\n  ".join(tail))
 
@@ -492,10 +537,9 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     cwd = tmp_cwd or folder / "agent-workdir"
     cwd.mkdir(exist_ok=True)
 
-    mcp_port = _free_port(A.FIXED_PORT + 1 if relayed else mcp_port)
-    ui_port = _free_port(ui_port) if ui_port else 0
+    server, server_log, mcp_port, ui_port = _own_server(ws.path, folder, apath, pdk,
+                                                        A.FIXED_PORT + 1 if relayed else mcp_port, ui_port, no_helpers)
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
-    server, server_log = _start_server(ws.path, folder, apath, pdk, mcp_port, ui_port, no_helpers)
     import atexit
     atexit.register(_stop, server, ws.path)              # also when this ends early (a stop at an awkward moment)
     if relayed:     # the program reaches the page's address; the page passes its calls on to this run's server
@@ -615,6 +659,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             describe_tokens(tokens)]
     head += [f"Note: {w}" for w in st.get("warnings", [])]
     last = _last_words(runner.run, agent_lines)
+    from . import limits as _limits
     text = "\n".join(head) + "\n\n" + rep["text"] + "\n\n" + "The agent's last words:\n" + \
         ("\n".join("  " + l for l in last) if last else "  (none)") + "\n"
     ok = not interrupted and not limit_hit and run_info.get("exit_code") == 0 and rep["all_done"] \
@@ -632,6 +677,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
             "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
             "last_words": last,
+            "cut_off": _limits.cut_off(last, ok),      # stopped by the provider's usage limit (limits.py)
             "untested": [w for w in untested if w.startswith("WARNING")], "notes": untested,
             "verified": a.get("verified"),
             "warnings": st.get("warnings", [])}
