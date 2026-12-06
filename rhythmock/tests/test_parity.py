@@ -50,11 +50,13 @@ UI_ENDPOINTS = {
     "/api/testbattery/queue/add": None,     # = --queue-add
     "/api/testbattery/queue/move": None,    # its order (= editing queue.json)
     "/api/testbattery/queue/start": None,   # = pixi run test-battery --queue
-    "/api/testbattery/queue/stop": None,    # = Ctrl+C there    # a run's workspace copied into the workspaces and opened in the page
+    "/api/testbattery/queue/stop": None,    # = Ctrl+C there
+    "/api/testbattery/queue/halt": None,    # = pixi run test-battery --halt (the graceful stop)    # a run's workspace copied into the workspaces and opened in the page
     "/api/testbattery/plan": None,
     "/api/testbattery/start": None,
     "/api/testbattery/resume": None,
     "/api/testbattery/stop": None,
+    "/api/testbattery/halt": None,          # = pixi run test-battery --halt NAME
     "/api/assistants/check": None,
     "/api/assistants/verify": None,   # = rhythmock agent verify --record (started by the page, in the background)
     "/api/assistants/verify/stop": None,    # health check of those programs (also `rhythmock assistants`)

@@ -338,3 +338,59 @@ def test_a_resistive_poly_feed_delays_the_input(S):
     without = S.simulate(d, stim, 10, source="layout", measures=m,
                          parasitics=["via_r", "ground_c", "coupling_c", "junction_c"])["measures"]["d"]
     assert with_r - without > 20e-12, (with_r, without)
+
+
+# ------------------------------------------- an infinite resistance from the extractor
+class _Node:
+    def __init__(self, i):
+        self.i = i
+
+    def object_id(self):
+        return self.i
+
+
+class _Element:
+    def __init__(self, a, b, ohm):
+        self._a, self._b, self.ohm = _Node(a), _Node(b), ohm
+
+    def a(self):
+        return self._a
+
+    def b(self):
+        return self._b
+
+    def resistance(self):
+        return self.ohm
+
+
+class _Extracted:
+    def __init__(self, *elements):
+        self.elements = list(elements)
+
+    def each_element(self):
+        return iter(self.elements)
+
+
+def _joined(*elements):
+    import math
+    from rhythmock import parasitic_resistance as PR
+    from rhythmock.unionfind import UnionFind
+    rn = _Extracted(*elements)
+    join = UnionFind()
+    PR._join_across_open_links(rn, [e for e in elements if math.isfinite(e.ohm)], join)
+    return join
+
+
+def test_an_infinite_resistance_beside_another_path_is_left_out():
+    """Found 2026-12-06 in 27 test-battery runs: the extractor gave "inf" ohm where two of its
+    pieces of a wire meet along an edge of zero width, and ngspice refused the netlist. A
+    resistor that carries no current changes nothing: with another path, it is simply dropped."""
+    j = _joined(_Element(1, 2, 0.5), _Element(2, 3, 0.5), _Element(1, 3, float("inf")))
+    assert j.find(1) != j.find(3)
+
+
+def test_an_infinite_resistance_that_is_the_only_link_joins_its_two_sides():
+    """Where it was the only link, the shapes are still one piece (the net is one): the two
+    parts are joined rather than one being left floating."""
+    j = _joined(_Element(1, 2, 0.5), _Element(3, 4, 0.5), _Element(2, 3, float("inf")))
+    assert j.find(2) == j.find(3) and j.find(1) != j.find(4)

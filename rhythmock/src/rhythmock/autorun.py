@@ -275,15 +275,27 @@ class _Tail:
 
 
 def _last_words(run: dict | None, agent_lines: list[str]) -> list[str]:
-    """What the agent said last (not its tool calls or their results)."""
+    """What the agent said last (not its tool calls or their results), then what the program
+    itself reported after that: its errors and final result, and lines that were not its
+    JSON (what it printed on stderr). A program that writes JSON reports a usage limit there,
+    after the agent's last message (Codex's error and turn.failed, Gemini's and Antigravity's
+    errors), so that is where limits.py must read it."""
     events = run["stream"].events if run else []
-    said = [e for e in events if e.get("kind") == "text" and (e.get("text") or "").strip()]
-    if not said or said[-1].get("plain"):                 # a plain-text program: its last lines
+    said = [i for i, e in enumerate(events) if e.get("kind") == "text" and (e.get("text") or "").strip()]
+    if said and events[said[-1]].get("plain"):           # a plain-text program: its last lines
         return [l for l in agent_lines if l.strip()][-25:]
-    text = said[-1]["text"].strip()
+    if not said and not any(e.get("kind") in ("note", "result") for e in events):
+        return [l for l in agent_lines if l.strip()][-25:]
+    text = events[said[-1]]["text"].strip() if said else ""
     if len(text) > 2500:
         text = text[:2500] + " ..."
-    return text.splitlines()
+    lines = text.splitlines()
+    after = [e for e in events[(said[-1] + 1 if said else 0):] if e.get("kind") in ("note", "result")]
+    for e in after[-10:]:
+        more = (e.get("text") or "").strip()
+        if more and more != text:
+            lines += [l[:500] for l in more.splitlines()[:5]]
+    return lines
 
 
 class _VerboseLog:
@@ -659,6 +671,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             describe_tokens(tokens)]
     head += [f"Note: {w}" for w in st.get("warnings", [])]
     last = _last_words(runner.run, agent_lines)
+    reported_model = next((e.get("model") for e in (runner.run["stream"].events if runner.run else [])
+                           if e.get("kind") == "start" and e.get("model")), None)
     from . import limits as _limits
     text = "\n".join(head) + "\n\n" + rep["text"] + "\n\n" + "The agent's last words:\n" + \
         ("\n".join("  " + l for l in last) if last else "  (none)") + "\n"
@@ -666,7 +680,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         and not rep.get("failed")
     info = {"run": run_name, "paths": "relative to this file's folder (the run's folder), so it can be moved",
             "folder": ".", "workspace": ws.name, "workspace_path": os.path.relpath(ws.path, folder),
-            "assistant": a["name"], "model": model, "effort": effort, "prompt": prompt_text,
+            "assistant": a["name"], "model": model, "model_reported": reported_model, "effort": effort,
+            "prompt": prompt_text,
             "command": a["command"],          # as given to the program ({prompt} is the request), effort and model included
             "limits": {"tokens": max_tokens, "calls": max_calls, "minutes": round(timeout_s / 60, 1)},
             "stopped_by_limit": limit_hit, "helpers": not no_helpers, "tokens_used": used_tokens(tokens),

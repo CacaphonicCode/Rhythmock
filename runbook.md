@@ -25,6 +25,7 @@ first run. Run these in the top folder:
     pixi run rhythmock tool --list                                  # every tool an agent has, for scripts too
     pixi run test-battery --cases 1 --models sonnet --dry-run       # the AI test battery: what would run (drop --dry-run to run; costs tokens)
     pixi run test-battery --cases 2 --models opus --queue-add       # queue it instead; then: pixi run test-battery --queue (one after another, waits at usage limits)
+    pixi run test-battery --halt                                    # halt the queue gracefully (running runs finish); --halt NAME for one battery
 
 More: `README.md` (user manual), `rhythmock/README.md` (command reference),
 `rhythmock/RESTART_GUIDE.md` (installing by hand, other platforms).
@@ -43,9 +44,10 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
   (`USER-DATA/workspaces/<name>/`, one folder per design with `layout.json`,
   `schematic.json` and its undo history in `history/`), kits
   (`USER-DATA/ProcessDesignKit/<kit>/`, each with a `pdk.toml` of the settings
-  that cannot be found by looking) and your AI-program list (`USER-DATA/agents/`).
-  Git ignores all of it except the READMEs, the example AI-program list and
-  the open kits.
+  that cannot be found by looking), your AI-program list and the price list used
+  for test-battery prices (`USER-DATA/agents/`), and test-battery results
+  (`USER-DATA/test-battery/`). Git ignores all of it except the READMEs, the
+  default AI-program and price lists and the open kits.
 * **Large layouts** (20,000 objects or more) also have `layout.journal` next to
   `layout.json`: the edits since it was last written whole (`designfiles.py`).
 * **Logs:** each agent run keeps its own folder under its workspace's `runs/`
@@ -53,8 +55,8 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
 
 ## Testing
 
-* **Full suite:** `pixi run test` (450 tests and 30 skipped comparisons; about
-  5 minutes). Run it before finishing a version.
+* **Full suite:** `pixi run test` (about 500 tests and 30 skipped comparisons;
+  6 to 12 minutes). Run it before finishing a version.
 * **Short suite**, the default while working: `pixi run test-short` (everything
   but the agent runs, the test battery, SPICE, MCP and the browser tests: about
   350 tests in 1.5 minutes). Say which one ran.
@@ -71,8 +73,11 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
 * **Deliberately left out:** parsing or running sign-off rule decks in licensed
   languages (Calibre, PVS, Assura): only their results are compared
   (`rhythmock compare`). Licensed kits never go into the repository.
-* **Open decisions:** none recorded here; the backlog says per item what is
-  undecided.
+* **Open decisions:** prices for models other than Claude's (Codex, Gemini,
+  Antigravity) are not in `USER-DATA/agents/prices.default.toml`: their runs so far
+  used the program's own default model, which they do not name, so there was
+  nothing to price; add a model there (or in your own `prices.toml`) when one is
+  chosen. The backlog says per item what else is undecided.
 
 ## Known problems
 

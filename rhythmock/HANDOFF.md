@@ -16,6 +16,39 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.54.0 (2026-12-06): test batteries: the price of each run, what each case asks for, a graceful halt; usage limits of every program; no "inf" resistor
+
+From the owner, after the first full trial (252 runs, 2026-12-05/06):
+* **Price** next to tokens, by model (`prices.py`): the program's own figure where it gives
+  one (Claude Code's total_cost_usd; checked: an Opus run's tokens at Opus 5.5's prices give
+  exactly what Claude Code reported), else the tokens at the prices in
+  `USER-DATA/agents/prices.toml` or the committed `prices.default.toml` (Claude's models;
+  others to add when a run names its model). Column "price $" per run, total per setup,
+  `charts/price.png`, a row on each run's page with where the figure comes from. Agent runs
+  now record the model the program reported (`model_reported` in summary.json).
+* **What each case asks for**: `cases/<case>/design.v` and `schematic.svg` (Yosys with the
+  kit's cells) in every battery folder, made once at its start (`render_targets`); shown in
+  RESULTS.md ("What each case asks for") and on each run's page ("What it was asked to
+  build"). `--render` now brings an older battery up to date (pictures, targets, prices;
+  grades untouched).
+* **Halt**, the graceful stop (`halt`, `queue_halt`, `--halt [NAME]`, the page's Halt and
+  Halt the queue): `halt.json` in the battery's folder (and in `queue-process/` for the
+  queue); nothing new starts, runs in progress finish and are graded, a usage-limit wait
+  ends; state "halted"; carrying on removes it. Stop (now "Stop now") is unchanged.
+* **Usage limits of every program**: the last words now include what the program reported
+  after the agent's last message (errors, its result, stderr lines): Codex, Gemini and
+  Antigravity report a limit there, so before this only Claude Code's cut-offs were seen
+  and the others' runs would have been graded as failures. Reset times also in the forms
+  "Try again at Apr 30th, 2026 11:21 AM", "reset after 144h24m50s", "resetting in 85h 38m",
+  "retry in 41.2s", "in 1 day 3 hours", "at 21:30" (from the programs' issue reports).
+* **"inf" resistor** (`parasitic_resistance._join_across_open_links`): KLayout's extractor
+  gives an infinite resistance where two of its pieces of a wire meet along an edge of
+  zero width (seen: a contact whose edge lines up with an inside corner of the metal);
+  rhythmock wrote "inf" into the netlist and ngspice refused it, so `simulate_logic` with
+  wire resistance failed. It hit 27 trial runs (every alu4, fsm and counter8 run) and
+  likely cost both counter8 failures. Such a resistor carries no current and is left out;
+  where it was the only link, its two sides are joined (the shapes are one piece).
+
 ## v0.53.2 (2026-12-06): an agent run's server never outlives a run that ended while it started
 
 Found 2026-12-05: three servers outlived test runs. `--exit-with-parent` read the parent's
