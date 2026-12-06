@@ -13,6 +13,7 @@ __pycache__/
 !/USER-DATA/agents/
 /USER-DATA/agents/*
 !/USER-DATA/agents/assistants.default.toml
+!/USER-DATA/agents/prices.default.toml
 !/USER-DATA/ProcessDesignKit/
 /USER-DATA/ProcessDesignKit/*
 !/USER-DATA/ProcessDesignKit/README.md

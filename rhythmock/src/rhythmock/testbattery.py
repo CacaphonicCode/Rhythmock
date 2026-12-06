@@ -96,6 +96,11 @@ DEFINITIONS = """\
   not give it (Windows).
 * **tokens**: as the agent program reports them, input (cache reads included) +
   output; blank when the program reports none.
+* **price $**: what the run's tokens would cost at the provider's API prices, in US
+  dollars: the agent program's own figure where it gives one (Claude Code does), else
+  its tokens at the prices in `USER-DATA/agents/prices.toml` (or `prices.default.toml`)
+  for the model used. On a subscription plan you pay the plan, not this; it shows how
+  runs compare. Blank when the model has no price there (each run's page says why).
 * **tool calls**: calls of rhythmock's design tools by the agent (failed ones in
   brackets). **DRC runs / LVS runs**: calls of `run_drc` / `run_lvs`; **status
   checks**: calls of `design_status`, which runs both.
@@ -307,7 +312,9 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
     `parallel` at the same time, grade each, and write RESULTS.md / results.json over all runs.
     Programs connected at the fixed address run one at a time whatever `parallel` says; the
     grading is one at a time. A stop (Ctrl+C, the page's Stop) stops every running run; none
-    of them is graded, so carrying on runs them again. A run cut off by the provider's usage
+    of them is graded, so carrying on runs them again. A halt (halt(), --halt, the page's
+    Halt) is the graceful stop: nothing new starts, the runs in progress finish and are
+    graded, then it ends, to carry on later. A run cut off by the provider's usage
     limit (limits.py) is not graded either: the battery waits until the limit resets and
     runs it again (wait_for_limits=False: it stops instead, to carry on later)."""
     import threading
@@ -316,15 +323,29 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
     settings = prepare(folder, combos, assistant=assistant, assistants_path=assistants_path, minutes=minutes,
                        max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk,
                        parallel=parallel)
+    try:
+        render_targets(folder, _cases_of(combos), pdk)
+    except Exception as e:                            # a picture never stops the test battery
+        out(f"(the cases' schematics could not be made: {type(e).__name__}: {e})")
     fixed = _fixed_address_programs(combos, assistant, assistants_path) if parallel > 1 else set()
     stopping, fixed_turn, grading = threading.Event(), threading.Lock(), threading.Lock()
-    limit = _Limit(folder, out, stopping)
+    halt_file(folder).unlink(missing_ok=True)         # a halt asked before this start is over
+    told = threading.Event()
+
+    def halted() -> bool:
+        if not halt_file(folder).exists():
+            return False
+        if not told.is_set():
+            told.set()
+            out("halt asked: the runs in progress finish and are graded; nothing new starts")
+        return True
+    limit = _Limit(folder, out, stopping, halted)
     (folder / "waiting.json").unlink(missing_ok=True)
     slots = list(range(parallel))
     slot_lock = threading.Lock()
 
     def work(k: int, c: dict):
-        if stopping.is_set():
+        if stopping.is_set() or halted():
             return
         run_dir = folder / "runs" / c["key"]
         if (run_dir / "result.json").exists():
@@ -342,11 +363,11 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
         try:
             if turn:
                 turn.acquire()
-            if stopping.is_set():
+            if stopping.is_set() or halted():
                 return
             while True:
                 limit.wait()                          # a usage limit seen by any run: until it resets
-                if stopping.is_set():
+                if stopping.is_set() or halted():
                     return
                 out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
                 res = run_one(run_dir, c, assistant=program, assistants_path=assistants_path, minutes=minutes,
@@ -360,6 +381,8 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
                 aside = folder / "stopped" / f"{c['key']}-{time.strftime('%Y%m%d-%H%M%S')}-cut-off"
                 aside.parent.mkdir(exist_ok=True)
                 run_dir.rename(aside)
+                if halted():
+                    return                            # it runs again when the test battery carries on
                 if not wait_for_limits:
                     stopping.set()
                     out("    the test battery stops here; carry on later (--resume, or Carry on on the page)")
@@ -395,8 +418,12 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
         results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
                    if (folder / "runs" / c["key"] / "result.json").exists()]
         charts = write_results(folder, results, settings)
+    was_halted = halt_file(folder).exists() and len(results) < len(combos)
+    if was_halted:
+        out(f"halted: {len(results)} of {len(combos)} run(s) finished. Carry on later: "
+            f"pixi run test-battery --resume \"{folder}\" (or Carry on on the page)")
     return {"folder": str(folder), "runs": len(results), "results_page": str(folder / "RESULTS.md"),
-            "charts": [str(p) for p in charts]}
+            "charts": [str(p) for p in charts], "halted": was_halted}
 
 
 def where_text(folder: Path) -> str:
@@ -467,9 +494,9 @@ class _Limit:
     """A usage limit seen by one run holds every run of the battery until it resets: runs
     started meanwhile would be cut off too. Written to waiting.json for the page."""
 
-    def __init__(self, folder: Path, out, stopping):
+    def __init__(self, folder: Path, out, stopping, halted=lambda: False):
         import threading
-        self.folder, self.out, self.stopping = folder, out, stopping
+        self.folder, self.out, self.stopping, self.halted = folder, out, stopping, halted
         self.lock, self.until, self.why = threading.Lock(), 0.0, None
 
     def hit(self, cut: dict):
@@ -486,7 +513,7 @@ class _Limit:
                          "nothing starts meanwhile. Stop it to carry on later instead.")
 
     def wait(self):
-        while not self.stopping.is_set():
+        while not self.stopping.is_set() and not self.halted():
             with self.lock:
                 left = self.until - time.time()
                 if left <= 0:
@@ -551,11 +578,13 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
            "exit_code": code, "minutes": round(seconds / 60, 1),
            "paths": "relative to this file's folder (the run's folder), so it can be moved",
            "run_folder": ".",
-           "cpu_seconds": cpu["total"] if cpu else None, "cpu": cpu, "computer": computer_info}
+           "cpu_seconds": cpu["total"] if cpu else None, "cpu": cpu, "computer": computer_info,
+           "target": _target_of(run_dir, case["name"])}
     runs = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
     if runs:
         s = json.loads(runs[-1].read_text())
         rel = runs[-1].parent.relative_to(run_dir).as_posix()           # workspace/runs/<its run>
+        res.update(_price_of(s))
         res.update(agent_run=rel, tokens=s.get("tokens_used"), stopped_by=s.get("stopped_by_limit"),
                    tool_calls=(s.get("calls") or {}).get("n"), failed_calls=(s.get("calls") or {}).get("failed"),
                    assistant=s.get("assistant"), log=f"{rel}/report.txt", reasoning=f"{rel}/verbose-log.txt")
@@ -615,6 +644,68 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
     return _gist(res)
 
 
+def render_targets(folder: Path, case_list: list[dict], pdk: str | None = None) -> dict:
+    """What each case asks the agent to build, once per test battery, in cases/<case>/:
+    a copy of its design.v, and schematic.svg, the schematic Yosys makes of it with the kit's
+    cells (as `synthesize` does for an agent). Made ones are kept. Returns (and writes to
+    cases/cases.json) {case: {"title", "verilog", "schematic", "cells"} or a "problem"}.
+    A picture that cannot be made never stops the test battery."""
+    import shutil
+    from .kits import default_name, resolve
+    from .pdk import Pdk
+    from .synth import synthesize
+    index = folder / "cases" / "cases.json"
+    try:
+        made = json.loads(index.read_text())
+    except (OSError, ValueError):
+        made = {}
+    kit = None
+    for case in case_list:
+        here = folder / "cases" / case["name"]
+        here.mkdir(parents=True, exist_ok=True)
+        info = made.get(case["name"]) or {}
+        info.update(title=case.get("title"), top=case["top"], verilog=f"cases/{case['name']}/design.v")
+        if not (here / "design.v").exists():
+            shutil.copyfile(case["design"], here / "design.v")
+        if not (here / "schematic.svg").exists():
+            try:
+                kit = kit or Pdk(resolve(pdk or default_name()))
+                sch = synthesize(kit, case["design"], case["top"])
+                (here / "schematic.svg").write_text(sch.to_svg(), encoding="utf-8")
+                info["cells"] = sum(sch.summary().get("cell_counts", {}).values())
+                info.pop("problem", None)
+            except Exception as e:
+                info["problem"] = f"{type(e).__name__}: {e}"
+        if (here / "schematic.svg").exists():
+            info["schematic"] = f"cases/{case['name']}/schematic.svg"
+        made[case["name"]] = info
+    index.write_text(json.dumps(made, indent=1))
+    return made
+
+
+def _target_of(run_dir: Path, case: str) -> dict | None:
+    """The case's target, seen from a run's folder (runs/<key>/), if the battery has it."""
+    here = run_dir.parent.parent / "cases" / case
+    if not (here / "schematic.svg").exists():
+        return None
+    return {"schematic": f"../../cases/{case}/schematic.svg", "verilog": f"../../cases/{case}/design.v"}
+
+
+def _cases_of(combos: list[dict]) -> list[dict]:
+    seen = {}
+    for c in combos:
+        seen.setdefault(c["case"]["name"], c["case"])
+    return list(seen.values())
+
+
+def _price_of(summary: dict) -> dict:
+    """The run's price at the provider's API prices (prices.py), from the agent run's summary."""
+    from . import prices
+    p = prices.price(summary.get("tokens"), [summary.get("model_reported"), summary.get("model")],
+                     summary.get("output_format"))
+    return {"price_usd": p["usd"], "price_how": p["how"], "model_reported": summary.get("model_reported")}
+
+
 def render_design(S, design: str, run_dir: Path, show_drc: bool = False) -> dict:
     """Pictures of the design as the run left it, in the run's folder: layout.png (with the
     DRC markers when it is not clean) and schematic.svg. Names of the files made, and why one
@@ -636,29 +727,41 @@ def render_design(S, design: str, run_dir: Path, show_drc: bool = False) -> dict
 
 
 def render_battery(folder: Path, out=print) -> int:
-    """Pictures for every graded run of a test battery that has none yet (one run before
-    they were made, or copied from another computer), and its pages written again."""
+    """Bring a graded test battery's pages up to date (one run before a picture, a price or
+    the cases' schematics existed, or copied from another computer): the pictures of every
+    run that has none, the schematic of what each case asks for, each run's price, and its
+    pages written again. The grades are not touched. Returns the number of runs changed."""
     from . import kits
     from .api import Session
     folder = Path(folder)
-    _, settings = saved_plan(folder)
-    results, made = [], 0
+    combos, settings = saved_plan(folder)
+    try:
+        render_targets(folder, _cases_of(combos), settings.get("pdk"))
+    except Exception as e:
+        out(f"(the cases' schematics could not be made: {type(e).__name__}: {e})")
+    results, changed = [], 0
     for f in sorted((folder / "runs").glob("*/result.json")):
         res = json.loads(f.read_text())
+        before = json.dumps(res, sort_keys=True, default=str)
         run_dir, ws = f.parent, f.parent / "workspace"
         if res.get("design") and not (res.get("renders") or {}).get("layout"):
             try:
                 S = Session(kits.for_workspace(settings.get("pdk"), ws), ws)
                 res["renders"] = render_design(S, res["design"], run_dir, show_drc=not res.get("drc_clean"))
-                made += bool(res["renders"].get("layout"))
             except Exception as e:
                 res["renders"] = {"layout_problem": f"{type(e).__name__}: {e}"}
+        res["target"] = _target_of(run_dir, res["case"])
+        if res.get("agent_run") and (run_dir / res["agent_run"] / "summary.json").exists():
+            res.update(_price_of(json.loads((run_dir / res["agent_run"] / "summary.json").read_text())))
+        res = _gist(res)
+        if json.dumps(res, sort_keys=True, default=str) != before:
+            changed += 1
             f.write_text(json.dumps(res, indent=1, default=str))
-            (run_dir / "SUMMARY.md").write_text(summary_page(res))
+        (run_dir / "SUMMARY.md").write_text(summary_page(res))
         results.append(res)
     write_results(folder, results, settings)
-    out(f"{made} run(s) rendered; {folder / 'RESULTS.md'} written again")
-    return made
+    out(f"{changed} run(s) brought up to date; {folder / 'RESULTS.md'} written again")
+    return changed
 
 
 def _gist(res: dict) -> dict:
@@ -669,6 +772,8 @@ def _gist(res: dict) -> dict:
     facts = [f"{res['minutes']} min"] + ([f"{res['cpu_seconds']:g} s CPU"] if res.get("cpu_seconds") is not None else [])
     if res.get("tokens") is not None:
         facts.append(f"{res['tokens'] / 1000:.0f}k tokens")
+    if res.get("price_usd") is not None:
+        facts.append(f"${res['price_usd']:.2f}")
     if res.get("tool_calls") is not None:
         facts.append(f"{res['tool_calls']} tool calls")
     if res.get("drc_runs") is not None:
@@ -691,6 +796,9 @@ def summary_page(res: dict) -> str:
             ("CPU time on this computer (s)", "" if res.get("cpu_seconds") is None else
              f"{res['cpu_seconds']:g} ({res['cpu']['user']:g} user + {res['cpu']['system']:g} system)"),
             ("computer", computer_text(res.get("computer"))), ("tokens", res.get("tokens")),
+            ("price at API prices (USD)", "" if res.get("price_how") is None else
+             (f"{res['price_usd']:.4f} ({res['price_how']})" if res.get("price_usd") is not None
+              else f"unknown: {res['price_how']}")),
             ("tool calls (failed)", f"{res.get('tool_calls')} ({res.get('failed_calls')})"),
             ("DRC runs / LVS runs / status checks", f"{res.get('drc_runs')} / {res.get('lvs_runs')} / {res.get('status_checks')}"),
             ("automatic helpers used", res.get("helper_calls")),
@@ -699,6 +807,12 @@ def summary_page(res: dict) -> str:
             ("n-well area (um2)", res.get("nwell_area_um2")), ("stopped by a limit", res.get("stopped_by") or "no")]
     text = [f"# {res['key']}", "", res["gist"], "", "| | |", "|---|---|"]
     text += [f"| {k} | {v if v is not None else ''} |" for k, v in rows]
+    target = res.get("target") or {}
+    if target.get("schematic"):
+        text += ["", "## What it was asked to build", "",
+                 f"The schematic of the case's [`design.v`]({target['verilog']}), as Yosys makes it with the kit's "
+                 "cells; an agent's own schematic may differ and still be correct (the check compares behaviour).",
+                 "", f"![what it was asked to build]({target['schematic']})", ""]
     pics = res.get("renders") or {}
     if pics.get("layout") or pics.get("schematic"):
         text += ["", "## The design as the run left it", ""]
@@ -723,7 +837,7 @@ def summary_page(res: dict) -> str:
 
 def write_results(folder: Path, results: list[dict], settings: dict):
     (folder / "results.json").write_text(json.dumps(results, indent=1, default=str))
-    head = ["case", "layout", "category", "agent", "model", "effort", "helpers", "result", "minutes", "CPU s", "tokens (k)", "tool calls",
+    head = ["case", "layout", "category", "agent", "model", "effort", "helpers", "result", "minutes", "CPU s", "tokens (k)", "price $", "tool calls",
             "DRC runs", "LVS runs", "status checks", "cells", "area um2", "n-well um2", "stopped by"]
     fmt = lambda v: "" if v is None else (f"{v / 1000:.0f}" if isinstance(v, int) and v > 10000 else str(v))
     try:
@@ -743,8 +857,9 @@ def write_results(folder: Path, results: list[dict], settings: dict):
              *([f"![{p.stem}](charts/{p.name})" for p in charts] + [""] if charts else
                [f"(No charts: {chart_problem})", ""] if chart_problem else []),
              "## By setup", "",
-             "| agent | model | effort | helpers | runs | correct | wrong | unfinished | median minutes | median CPU s |",
-             "|---|---|---|---|---|---|---|---|---|---|"]
+             "| agent | model | effort | helpers | runs | correct | wrong | unfinished | median minutes | median CPU s "
+             "| total price $ |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     groups: dict = {}
     for r in results:
         groups.setdefault((r.get("assistant") or "default", r["model"], r["effort"], r["helpers"]), []).append(r)
@@ -753,8 +868,11 @@ def write_results(folder: Path, results: list[dict], settings: dict):
         wrong = sum(r.get("outcome") == "wrong" for r in rs)
         mins = sorted(r["minutes"] for r in rs)
         cpus = sorted(r["cpu_seconds"] for r in rs if r.get("cpu_seconds") is not None)
+        priced = [r["price_usd"] for r in rs if r.get("price_usd") is not None]
+        total = (f"{sum(priced):.2f}" + ("" if len(priced) == len(rs) else f" ({len(priced)} of {len(rs)} runs)")
+                 if priced else "")
         lines.append(f"| {a} | {m} | {e} | {'on' if h else 'off'} | {len(rs)} | {ok} | {wrong} | {len(rs) - ok - wrong} | "
-                     f"{mins[len(mins) // 2]} | {cpus[len(cpus) // 2] if cpus else ''} |")
+                     f"{mins[len(mins) // 2]} | {cpus[len(cpus) // 2] if cpus else ''} | {total} |")
     lines += ["", "## Every run", "", "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in sorted(results, key=lambda r: (r["category"], r["case"], r.get("assistant") or "", r["model"], r["effort"],
                                             not r["helpers"])):
@@ -763,10 +881,13 @@ def write_results(folder: Path, results: list[dict], settings: dict):
         thumb = f'<a href="runs/{r["key"]}/{pic}"><img src="runs/{r["key"]}/{pic}" width="120"></a>' if pic else ""
         cells = [f"[{r['case']}](runs/{r['key']}/SUMMARY.md)", thumb, r["category"], r.get("assistant") or "default", r["model"], r["effort"],
                  "on" if r["helpers"] else "off", r.get("outcome", "unfinished"), r["minutes"], r.get("cpu_seconds"),
-                 f"{tok / 1000:.0f}" if tok is not None else "", f"{r.get('tool_calls', '')} ({r.get('failed_calls', '')})",
+                 f"{tok / 1000:.0f}" if tok is not None else "",
+                 f"{r['price_usd']:.2f}" if r.get("price_usd") is not None else "",
+                 f"{r.get('tool_calls', '')} ({r.get('failed_calls', '')})",
                  r.get("drc_runs"), r.get("lvs_runs"), r.get("status_checks"), r.get("cells"), r.get("area_um2"),
                  r.get("nwell_area_um2"), r.get("stopped_by") or ""]
         lines.append("| " + " | ".join(fmt(v) if not isinstance(v, str) else v for v in cells) + " |")
+    lines += _cases_section(folder, results)
     lines += ["", "## What the columns mean", "", DEFINITIONS,
               "Each run's own page (the case name above) has its summary, the check's full answer, and where its "
               "complete log and the agent's step-by-step reasoning are."]
@@ -775,6 +896,8 @@ def write_results(folder: Path, results: list[dict], settings: dict):
               "* this page: `RESULTS.md`; the same as data: [`results.json`](results.json); the settings and "
               "the plan: [`battery.json`](battery.json)",
               *([f"* the charts: [`charts/`](charts/) ({', '.join(p.name for p in charts)})"] if charts else []),
+              *(["* what each case asks for: [`cases`](cases)`/<case>/`: its `design.v` and `schematic.svg`"]
+                if (folder / "cases").exists() else []),
               "* every run: [`runs`](runs)`/<run>/`: `SUMMARY.md`, `result.json`, `agent.log`, `prompt.txt`, "
               "the design's pictures (`layout.png`, `schematic.svg`), "
               "and its workspace with the agent's full log (`report.txt`), its reasoning (`verbose-log.txt`), "
@@ -783,6 +906,30 @@ def write_results(folder: Path, results: list[dict], settings: dict):
                 if (folder / "stopped").exists() else [])]
     (folder / "RESULTS.md").write_text("\n".join(lines) + "\n")
     return charts
+
+
+def _cases_section(folder: Path, results: list[dict]) -> list[str]:
+    """RESULTS.md: each case once, with the schematic of what it asks for."""
+    try:
+        made = json.loads((folder / "cases" / "cases.json").read_text())
+    except (OSError, ValueError):
+        return []
+    names = list(dict.fromkeys(r["case"] for r in sorted(results, key=lambda r: (r["category"], r["case"]))))
+    if not any(n in made for n in names):
+        return []
+    lines = ["", "## What each case asks for", "",
+             "The schematic of each case's `design.v` as Yosys makes it with the kit's cells (click for the full "
+             "picture). An agent's own schematic may differ and still be correct: the check compares behaviour.", ""]
+    for n in names:
+        t = made.get(n) or {}
+        head = f"### {n}" + (f": {t['title']}" if t.get("title") else "")
+        cells = f" ({t['cells']} cells)" if t.get("cells") is not None else ""
+        lines += [head, "", f"[`design.v`]({t.get('verilog', f'cases/{n}/design.v')}){cells}", ""]
+        if t.get("schematic"):
+            lines += [f'<a href="{t["schematic"]}"><img src="{t["schematic"]}" width="480"></a>', ""]
+        elif t.get("problem"):
+            lines += [f"(no schematic: {t['problem']})", ""]
+    return lines
 
 
 # ====================================================================== from the web page
@@ -935,6 +1082,29 @@ def stop(name: str) -> dict:
     return {"stopped": True, "how": "at once" if sig == signal.SIGTERM else "after the current agent stops"}
 
 
+def halt_file(folder: Path) -> Path:
+    return Path(folder) / "halt.json"
+
+
+def halt(name: str) -> dict:
+    """Halt a test battery gracefully: nothing new starts, the runs in progress finish and
+    are graded, then it ends; carry on later where it stopped. Works whether it was started
+    from the page, from a terminal or by the queue (then the queue stops after it too)."""
+    folder = folder_of(name)
+    if finished(folder):
+        return {"halting": False, "why": "it has finished"}
+    halt_file(folder).write_text(json.dumps({"asked": time.time()}))
+    try:
+        by_queue = json.loads((folder / "process.json").read_text()).get("queue")
+    except (OSError, ValueError):
+        by_queue = False
+    if by_queue and queue_running():
+        halt_file(results_root() / "queue-process").write_text(json.dumps({"asked": time.time()}))
+    return {"halting": True, "running": running(folder) or bool(by_queue and queue_running()),
+            "how": "the runs in progress finish and are graded; nothing new starts" +
+                   ("; the queue stops after it" if by_queue else "")}
+
+
 def overview() -> list[dict]:
     """The test batteries in USER-DATA/test-battery, newest first, with their progress."""
     root = results_root()
@@ -953,6 +1123,8 @@ def overview() -> list[dict]:
                                               "queued" if folder.name in queue_names() else "stopped")
         if is_running and (folder / "waiting.json").exists():
             state = "waiting for the usage limit"
+        if halt_file(folder).exists() and state != "finished":
+            state = "halting: finishing the runs in progress" if is_running else "halted"
         out.append({"name": folder.name, "started": saved.get("started"), "runs": len(saved["runs"]), "done": done,
                     "running": is_running, "state": state})
     return out
@@ -1098,9 +1270,16 @@ def queue_running() -> bool:
 def run_queue(out=print, stop_when_empty: bool = True) -> int:
     """Run the queue: the first battery not finished, then the next (the order is read
     again after each, so it can be changed meanwhile), until none is left. A stop (Ctrl+C,
-    the page's Stop) ends the queue; what is not finished stays queued."""
+    the page's Stop) ends the queue; what is not finished stays queued. A halt (queue_halt)
+    lets the battery in progress finish its running runs, then ends the queue."""
     done_any = 0
+    asked = halt_file(results_root() / "queue-process")
+    asked.unlink(missing_ok=True)                     # a halt from before this start is over
     while True:
+        if asked.exists():
+            asked.unlink(missing_ok=True)
+            out("The queue halted; what is not finished stays queued. Carry on: pixi run test-battery --queue")
+            return 0
         todo = [n for n in queue_names() if (results_root() / n / "battery.json").exists()
                 and not finished(results_root() / n)]
         if not todo:
@@ -1121,6 +1300,10 @@ def run_queue(out=print, stop_when_empty: bool = True) -> int:
             return 130
         done_any += 1
         out(f"{folder.name}: {done['runs']} run(s) graded.\n" + where_text(folder))
+        if done.get("halted"):
+            asked.unlink(missing_ok=True)
+            out("The queue halted; what is not finished stays queued. Carry on: pixi run test-battery --queue")
+            return 0
         if not finished(folder):              # stopped by a cut-off without waiting, or a failure: do not loop on it
             out(f"{folder.name} did not finish; the queue stops here. Carry on: pixi run test-battery --queue")
             return 1
@@ -1160,6 +1343,18 @@ def queue_stop() -> dict:
     (marker / "process.json").write_text(json.dumps(info))
     return {"stopped": True, "how": "after the running agent has written its report" if sig == signal.SIGINT
             else "at once"}
+
+
+def queue_halt() -> dict:
+    """Halt the queue gracefully: its test battery in progress halts (halt()), and no other starts."""
+    if not queue_running():
+        return {"halting": False, "why": "the queue is not running"}
+    halt_file(results_root() / "queue-process").write_text(json.dumps({"asked": time.time()}))
+    current = next((n for n in queue_names() if running(results_root() / n)), None)
+    if current:
+        halt_file(results_root() / current).write_text(json.dumps({"asked": time.time()}))
+    return {"halting": True, "battery": current,
+            "how": "the runs in progress finish and are graded; then the queue stops"}
 
 
 def chart(name: str, file: str) -> bytes:

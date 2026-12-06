@@ -4,6 +4,8 @@
     pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high --helpers both
     pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>      # carry on after a stop
+    pixi run test-battery --halt <folder name>      # stop gracefully: running runs finish, none starts
+    pixi run test-battery --halt                    # the same for the queue
 
 Every combination of case x agent program x model x effort x helpers on/off is one unattended
 agent run (`rhythmock agent prompt`) in a workspace of its own, then graded by rhythmock against
@@ -58,9 +60,21 @@ def main(argv=None) -> int:
     ap.add_argument("--queue-list", action="store_true", help="show the queue")
     ap.add_argument("--no-wait", action="store_true",
                     help="at a usage limit, stop (carry on later with --resume) instead of waiting until it resets")
-    ap.add_argument("--render", metavar="FOLDER", help="a results folder of an earlier battery: make the pictures of "
-                                                       "its designs it has not got (layout.png, schematic.svg per run)")
+    ap.add_argument("--render", metavar="FOLDER", help="a results folder of an earlier battery: bring its pages up to "
+                                                       "date (pictures of the designs, the schematic of what each case "
+                                                       "asks for, each run's price); the grades are not touched")
+    ap.add_argument("--halt", nargs="?", const="", metavar="NAME",
+                    help="halt a running test battery gracefully (its folder name): the runs in progress finish and "
+                         "are graded, nothing new starts, then it ends; without a name, the queue. Carry on later "
+                         "with --resume or --queue. (Ctrl+C stops at once instead.)")
     a = ap.parse_args(argv)
+    if a.halt is not None:
+        try:
+            r = B.queue_halt() if not a.halt else B.halt(Path(a.halt).name)
+        except B.CaseError as e:
+            sys.exit(str(e))
+        print(("Halting: " + r["how"] + ".") if r.get("halting") else f"Nothing to halt: {r['why']}.")
+        return 0
     if a.render:
         B.render_battery(Path(a.render).resolve())
         return 0

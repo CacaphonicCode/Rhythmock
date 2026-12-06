@@ -89,13 +89,28 @@ def test_a_battery_runs_grades_and_writes_its_results(tmp_path, stand_in, monkey
     assert "![layout](layout.png)" in page and "![schematic](schematic.svg)" in page
     assert f'<img src="runs/{ok["key"]}/layout.png" width="120">' in results
     assert not (folder / "runs" / no["key"] / "layout.png").exists()        # no layout: no picture
+    # what each case asks for: its design.v and the schematic made of it, once per battery,
+    # on the results page and on each run's page
+    import shutil
+    cases = json.loads((folder / "cases" / "cases.json").read_text())
+    assert cases["inv"]["cells"] == 1 and cases["dff_rst"]["schematic"] == "cases/dff_rst/schematic.svg"
+    assert "<svg" in (folder / "cases" / "inv" / "schematic.svg").read_text()
+    assert (folder / "cases" / "inv" / "design.v").read_text() == B.cases(["inv"])[0]["design"].read_text()
+    assert "## What each case asks for" in results and '<img src="cases/inv/schematic.svg" width="480">' in results
+    assert "## What it was asked to build" in page and "![what it was asked to build](../../cases/inv/schematic.svg)" in page
+    # the price: the stand-in reports no tokens, so none, and the page says why
+    assert ok["price_usd"] is None and "does not report" in ok["price_how"] and "price $" in results
     # a battery graded before pictures were made gets them afterwards (pixi run test-battery --render)
     (run / "layout.png").unlink(), (run / "schematic.svg").unlink()
     r = json.loads((run / "result.json").read_text())
-    r.pop("renders")
+    r.pop("renders"), r.pop("target"), r.pop("price_usd")
     (run / "result.json").write_text(json.dumps(r))
+    shutil.rmtree(folder / "cases")                                     # a battery from before the cases' schematics
     assert B.render_battery(folder, out=lambda *_: None) == 1
     assert (run / "layout.png").exists() and "![layout](layout.png)" in (run / "SUMMARY.md").read_text()
+    assert (folder / "cases" / "dff_rst" / "schematic.svg").exists()
+    assert "## What it was asked to build" in (run / "SUMMARY.md").read_text()
+    assert json.loads((run / "result.json").read_text())["outcome"] == "correct"     # the grade is untouched
     # a finished run's workspace, copied into the workspaces to open in the page; the battery's stays as graded
     from rhythmock import workspaces as W
     monkeypatch.setattr(B, "results_root", lambda: tmp_path)
@@ -337,7 +352,8 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             page.fill("#tbnames", "inv")
             page.fill("#tbmin", "5")
             page.click("#tbstart")
-            page.wait_for_function("document.getElementById('tbshow').textContent.includes('1 of 1 run(s) done')",
+            # done, and its results page written (the run is graded a moment before the page is)
+            page.wait_for_function("document.getElementById('tbshow').textContent.includes('not running, 1 of 1 run(s) done')",
                                    timeout=180_000)
             assert any("Start 1 agent run(s)" in m and "AI allowance" in m for m in asked)
             shown = page.inner_text("#tbshow")

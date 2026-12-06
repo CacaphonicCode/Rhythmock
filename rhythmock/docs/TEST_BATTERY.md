@@ -46,8 +46,13 @@ Each finished run shows a small picture of its layout and **Open in the page**: 
 copies the run's workspace into your workspaces (named `tb-<battery>-<run>`) and
 opens it, to look at the finished design or carry on with it; the test battery's
 own copy stays as it was graded. Opening it again later opens the same copy.
-**Stop** stops the agent working now (cleanly: its report is written) and starts
-nothing more; **Carry on** later runs what is not finished, with the same settings.
+**Halt** is the graceful stop: nothing new starts, the runs in progress finish and
+are graded, then the test battery ends ("halted"); none of its work is thrown away.
+**Stop now** stops the agents working now (cleanly: their reports are written, but
+those runs are done again later) and starts nothing more. Either way **Carry on**
+later runs what is not finished, with the same settings. The queue has the same
+two: **Halt the queue** (its battery in progress halts, no other starts) and
+**Stop the queue now**.
 
 ### From a terminal
 
@@ -55,7 +60,9 @@ nothing more; **Carry on** later runs what is not finished, with the same settin
     pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on and off: both, by default
     pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>            # finish a test battery that was stopped
-    pixi run test-battery --render USER-DATA/test-battery/<folder>            # pictures for a battery graded before v0.50.1
+    pixi run test-battery --halt <folder name>                                # stop gracefully: running runs finish, none starts
+    pixi run test-battery --halt                                              # the same for the queue
+    pixi run test-battery --render USER-DATA/test-battery/<folder>            # bring an older battery's pages up to date
     pixi run test-battery --cases 1 --use "Claude Code: opus" --queue-add     # into the queue instead of running now
     pixi run test-battery --queue                                             # run the queue: one battery after another
     pixi run test-battery --queue-list                                        # what is queued, in order
@@ -68,7 +75,11 @@ effort; `default` in a list means the program's own); `--helpers on|off|both`,
 `--minutes` (per run, default 30), `--max-tokens`, `--max-calls`,
 `--spice-vectors` (default 24), `--name`, `--parallel` (runs at the same time),
 `--no-wait` (at a usage limit, stop instead of waiting), `--queue-add`. Every
-combination is one run. Ctrl+C stops it the same way as Stop on the page.
+combination is one run. Ctrl+C stops it the same way as Stop now on the page;
+`--halt` (from another terminal, or for one started from the page or the queue)
+halts it gracefully. `--render` brings an older battery's pages up to date: the
+pictures of its designs, the schematic of what each case asks for, and each run's
+price; the grades are not touched.
 
 **Runs at the same time** (`--parallel N`, or "runs at the same time" on the
 page; by default what suits the computer: one run per three logical cores, at
@@ -87,13 +98,18 @@ The grading after each run is one at a time. A stop stops every running run;
 none of them is graded half-way, and carrying on runs them again.
 
 **Usage limits.** When the agent program stops because its plan's limit is
-reached (a 5-hour session, a week, a quota: `limits.py` reads its last words),
+reached (a 5-hour session, a week, a quota: `limits.py` reads its last words: the
+agent's last message and what the program reported after it, which is where
+Codex, Gemini and Antigravity put their errors),
 that run is not graded: it is set aside in `stopped/` (`...-cut-off`), nothing
 new starts, and the test battery waits until the limit resets (the time the
 program gives, and a minute and a half more; half an hour when it gives none),
-then runs it again and carries on. The page shows "waiting for the usage limit"
-and until when. Stopping it meanwhile is safe: carrying on later runs what is not
-graded. `--no-wait` stops at the limit instead.
+then runs it again and carries on. The reset time is read in the forms the programs
+use ("resets 11:40pm (America/New_York)", "Try again at Apr 30th, 2026 11:21 AM",
+"reset after 144h24m50s", "retry in 41.2s"). The page shows "waiting for the usage
+limit" and until when. Halting or stopping it meanwhile is safe: carrying on later
+runs what is not graded. `--no-wait` stops at the limit instead. Only Claude Code's
+limit message has been seen in a run here; the others' come from their issue reports.
 
 **The queue: the most important first.** **Add to the queue** on the page (or
 `--queue-add`) plans a test battery without starting it and puts it at the end of
@@ -139,7 +155,7 @@ design with the helpers takes about a minute and a few hundred thousand tokens
 * `charts/`: simple pictures, linked at the top of `RESULTS.md` and shown on the
   page (**Show**): `outcomes.png` (per setup: how many runs were correct, wrong or
   unfinished), `cases.png` (every case against every setup), `minutes.png`,
-  `cpu.png` and `tokens.png` (the median run per setup). Drawn with matplotlib whenever the
+  `cpu.png`, `tokens.png` and `price.png` (the median run per setup). Drawn with matplotlib whenever the
   results page is written, also after a stop.
 * At the end (and after a stop) the runner prints where everything is: the
   results folder, `RESULTS.md`, each chart, `runs/` and `stopped/`; the page shows
@@ -149,6 +165,11 @@ design with the helpers takes about a minute and a few hundred thousand tokens
   `results.json`: the same as data.
 * `runs/<run>/layout.png` and `runs/<run>/schematic.svg`: the design as the run left
   it (DRC markers drawn on the layout when it is not clean), made while grading.
+* `cases/<case>/`: what each case asks for: a copy of its `design.v` and
+  `schematic.svg`, the schematic Yosys makes of it with the kit's cells (made once
+  when the test battery starts). `RESULTS.md` shows them under "What each case asks
+  for", and each run's `SUMMARY.md` under "What it was asked to build". An agent's
+  schematic may differ from it and still be correct: the check compares behaviour.
 * `runs/<run>/SUMMARY.md`: that run in a few lines, its two pictures, the check's full answer, and
   where to read more: `report.txt` (every step and tool call, in order) and
   `verbose-log.txt` (the agent's reasoning step by step) of its agent run, the
@@ -164,6 +185,14 @@ design with the helpers takes about a minute and a few hundred thousand tokens
 * `test-battery.log`: what the runner printed (for one started from the page).
 * `stopped/`: a run that was stopped half-way, kept as it was; carrying on
   starts that run afresh, so it is graded fairly.
+
+**The price** of a run is what its tokens would cost at the provider's API prices,
+in US dollars: the program's own figure where it gives one (Claude Code, OpenCode),
+else its tokens (fresh input, cache reads, cache writes, output) at the prices in
+`USER-DATA/agents/prices.toml`, or the default `prices.default.toml` that comes
+with rhythmock (Claude's models; copy it to `prices.toml` to add others, such as a
+Codex or Gemini model). On a subscription plan you pay the plan, not this: it shows
+how runs compare. A model with no price there gets none, and its page says why.
 
 ## How a run is graded
 
@@ -182,7 +211,9 @@ grading always uses the originals in `rhythmock/test-battery/cases/`, so a chang
 copy cannot help it. It may run `verify_against_verilog` itself.
 
 What is measured, and how: the definitions are at the end of every `RESULTS.md`
-(minutes; tokens as the program reports them, input with cache reads plus output;
+(minutes, start to end: with several runs at the same time they share the computer
+and stretch, which CPU time does not; tokens as the program reports them, input with
+cache reads plus output; the price at the provider's API prices;
 design-tool calls; `run_drc`, `run_lvs` and `design_status` calls; cells; layout
 area; n-well area; the limit that stopped a run, if any).
 

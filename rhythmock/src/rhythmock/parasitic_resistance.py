@@ -9,6 +9,7 @@ Other nodes are "<net>.r<k>". Resistors below MIN_R join their nodes instead.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import klayout.db as kdb
@@ -155,11 +156,12 @@ def _named(rn, base: str, ids: dict, owners: dict) -> Network:
     # the extractor's own order changes from run to run: sort, so a layout gives the same netlist
     # (rarely, a few internal nodes still come out numbered differently: same circuit, other names)
     nodes = sorted(rn.each_node(), key=_node_order)
-    elements = list(rn.each_element())
+    elements = [e for e in rn.each_element() if math.isfinite(e.resistance())]
     join = UnionFind()
     for e in elements:
         if e.resistance() < MIN_R:
             join.union(e.a().object_id(), e.b().object_id())
+    _join_across_open_links(rn, elements, join)
     roots = list(dict.fromkeys(join.find(n.object_id()) for n in nodes))       # in the order met
     label = next((join.find(n.object_id()) for n in nodes if n.type() == pex.RNodeType.VertexPort), None)
     own = label if label is not None else roots[0]          # the node that keeps the net's own name
@@ -198,6 +200,24 @@ def _named(rn, base: str, ids: dict, owners: dict) -> Network:
     net.resistors += sorted(wires)
     net.nodes = [(a, layer, kdb.DPoint(*xy)) for a, layer, xy in sorted(seen, key=lambda x: (x[0] != base, x))]
     return net
+
+
+def _join_across_open_links(rn, finite: list, join: UnionFind):
+    """The extractor gives an infinite resistance where two of its pieces of a wire meet along
+    an edge of zero width (found 2026-12-06: a contact whose edge lines up with an inside corner
+    of the metal around it). Such a resistor carries no current, so it is left out; but where it
+    was the only link between two parts of the net, the shapes are still one piece (the net's
+    connectivity says so), and the two parts are joined instead of leaving one floating."""
+    linked = UnionFind()
+    for e in finite:
+        linked.union(e.a().object_id(), e.b().object_id())
+    for e in rn.each_element():
+        if math.isfinite(e.resistance()):
+            continue
+        a, b = e.a().object_id(), e.b().object_id()
+        if linked.find(a) != linked.find(b):
+            linked.union(a, b)
+            join.union(a, b)
 
 
 def _node_order(n):

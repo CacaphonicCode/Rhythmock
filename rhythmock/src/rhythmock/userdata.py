@@ -5,6 +5,8 @@
         ProcessDesignKit/<kit>/   one folder per kit (only freepdk45/ is in git)
         agents/assistants.toml    your own list of AI agent programs, if you made one
                                   (else agents/assistants.default.toml is used)
+        agents/prices.toml        your own price list for test-battery prices, if you made
+                                  one (else agents/prices.default.toml is used)
         (anything else)           your own notes; ignored by git like the rest
 
 Git ignores everything here except the READMEs, the example AI-program list and

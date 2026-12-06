@@ -6,6 +6,7 @@
     charts/minutes.png    per setup: the median minutes of a run
     charts/cpu.png        per setup: the median CPU time of a run on this computer
     charts/tokens.png     per setup: the median tokens of a run (when the program reports them)
+    charts/price.png      per setup: the median price of a run at API prices (when it is known)
 
 Colours follow their meaning (green correct, red wrong, amber unfinished) and every
 mark also has its words or numbers, so nothing depends on colour alone.
@@ -126,7 +127,9 @@ def write_charts(folder: Path, results: list[dict]) -> list[Path]:
             ("cpu.png", "CPU time per run", "the median run, in seconds of processor time on this computer",
              lambda r: r.get("cpu_seconds")),
             ("tokens.png", "Tokens per run", "the median run, in thousands, as the agent program reports them",
-             lambda r: r.get("tokens") / 1000 if r.get("tokens") is not None else None)):
+             lambda r: r.get("tokens") / 1000 if r.get("tokens") is not None else None),
+            ("price.png", "Price per run (USD)", "the median run, at the provider's API prices (see RESULTS.md)",
+             lambda r: r.get("price_usd"))):
         values = [median(value(r) for r in by[s]) for s in setups]
         if all(v is None for v in values):
             continue
@@ -135,7 +138,8 @@ def write_charts(folder: Path, results: list[dict]) -> list[Path]:
         bars = ax.barh(labels, shown, color=BLUE, height=0.6)
         for bar, v in zip(bars, values):
             ax.text(bar.get_width(), bar.get_y() + bar.get_height() / 2,
-                    "  no data" if v is None else f"  {v:.0f}" if v >= 10 else f"  {v:.1f}",
+                    "  no data" if v is None else f"  ${v:.2f}" if name == "price.png"
+                    else f"  {v:.0f}" if v >= 10 else f"  {v:.1f}",
                     va="center", color=INK, fontsize=9)
         ax.invert_yaxis()
         ax.grid(axis="x", color=GRID, linewidth=0.8)

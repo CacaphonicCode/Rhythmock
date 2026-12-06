@@ -23,6 +23,16 @@ NOW = datetime(2026, 12, 5, 20, 0).timestamp()        # 8 pm, local time
     ("You've hit your usage limit. Try again in 2 hours 13 minutes.", NOW + 2 * 3600 + 13 * 60),
     ("Rate limit reached; try again at 9:05 PM", datetime(2026, 12, 5, 21, 5).timestamp()),
     ("Error: 429 RESOURCE_EXHAUSTED: quota exceeded", None),
+    # Codex today (an ordinal day and a year)
+    ("You've hit your usage limit. Upgrade to Pro, or try again at Apr 30th, 2027 11:21 AM.",
+     datetime(2027, 4, 30, 11, 21).timestamp()),
+    ("You've hit your usage limit. Try again in 1 day 3 hours.", NOW + 27 * 3600),
+    # Gemini CLI and Antigravity
+    ("RESOURCE_EXHAUSTED (code 429): You have exhausted your capacity on this model. "
+     "Your quota will reset after 144h24m50s.", NOW + 144 * 3600 + 24 * 60 + 50),
+    ("Model quota exhausted, resetting in 85h 38m", NOW + 85 * 3600 + 38 * 60),
+    ("429 Too Many Requests. Please retry in 41.2s.", NOW + 41.2),
+    ("Usage limit reached; try again at 21:30", datetime(2026, 12, 5, 21, 30).timestamp()),
 ])
 def test_a_usage_limit_and_when_it_resets_are_read_from_the_last_words(words, reset):
     cut = limits.cut_off(["Working on it.", words], succeeded=False, now=NOW)
@@ -34,6 +44,31 @@ def test_a_zone_in_the_message_is_used():
     at = limits.reset_time("You've hit your limit · resets 11:40pm (America/New_York)", now=NOW)
     from zoneinfo import ZoneInfo
     assert datetime.fromtimestamp(at, ZoneInfo("America/New_York")).strftime("%H:%M") == "23:40"
+
+
+@pytest.mark.parametrize("fmt,lines", [
+    ("codex-json", ['{"type":"item.completed","item":{"type":"agent_message","text":"I will place the cells now."}}',
+                    '{"type":"error","message":"You\'ve hit your usage limit. Try again in 2 hours 5 minutes."}',
+                    '{"type":"turn.failed","error":{"message":"You\'ve hit your usage limit."}}']),
+    ("gemini-stream-json", ['{"type":"message","role":"assistant","content":"Placing the cells.","delta":true}',
+                            '{"type":"error","message":"RESOURCE_EXHAUSTED (code 429): Your quota will reset '
+                            'after 2h31m14s."}']),
+    ("claude-stream-json", ['{"type":"assistant","message":{"content":[{"type":"text","text":"Placing."}]}}',
+                            "Claude AI usage limit reached|1796529600"]),
+])
+def test_a_limit_reported_after_the_agent_s_last_message_is_seen(fmt, lines):
+    """Programs that write JSON report the limit after the agent's last message, as an error
+    or on stderr: the last words include it, so the run is set aside and run again (found
+    2026-12-06: only Claude Code's limit message was read)."""
+    from rhythmock.agentlog import AgentStream
+    from rhythmock.autorun import _last_words
+    stream = AgentStream(fmt)
+    for l in lines:
+        stream.feed(l)
+    last = _last_words({"stream": stream}, lines)
+    cut = limits.cut_off(last, succeeded=False, now=NOW)
+    assert cut, last
+    assert last[0].startswith(("I will", "Placing")), last          # the agent's own words come first
 
 
 def test_a_run_that_succeeded_or_says_nothing_of_a_limit_is_not_cut_off():
@@ -49,6 +84,8 @@ import os, re, sys
 from pathlib import Path
 from rhythmock import client
 mark = Path(os.environ["LIMIT_MARK"])
+for halt in filter(None, os.environ.get("HALT_FILES", "").split(os.pathsep)):
+    Path(halt).write_text("{}")                     # the owner asks for a halt while this run works
 if not mark.exists():
     mark.write_text("once")
     client.call_tool(os.environ["RHYTHMOCK_MCP_URL"], "pdk_info", {})
@@ -126,6 +163,46 @@ def test_the_queue_runs_its_test_batteries_in_order(tmp_path, monkeypatch, limit
     assert B.finished(tmp_path / "first") and B.finished(tmp_path / "second")
     assert "every queued test battery is finished" in order[-1]
     assert B.queue_move("second", "remove") == ["first"] and (tmp_path / "second").is_dir()
+
+
+@needs_sims
+def test_a_halt_lets_the_runs_in_progress_finish_and_starts_nothing_new(tmp_path, monkeypatch, limited):
+    """The graceful stop asked for 2026-12-06: the run in progress is finished and graded,
+    the next one does not start, and carrying on later runs only what is left."""
+    monkeypatch.setattr(B, "results_root", lambda: tmp_path)
+    (tmp_path / "limit-seen").write_text("no limit in this test")
+    folder = tmp_path / "b"
+    monkeypatch.setenv("HALT_FILES", str(B.halt_file(folder)))
+    combos = B.combinations(B.cases(["inv", "nand2"]), [None], [None], [True])
+    said = []
+    done = B.run_battery(folder, combos, assistant="Limited", assistants_path=str(limited), minutes=5,
+                         max_tokens=None, max_calls=None, spice_vectors=4, out=said.append)
+    assert done["halted"] and done["runs"] == 1 and any("halt asked" in l for l in said)
+    first, second = (folder / "runs" / c["key"] for c in combos)
+    assert json.loads((first / "result.json").read_text())["outcome"] == "correct"     # finished and graded
+    assert not second.exists()                                                           # never started
+    assert [b["state"] for b in B.overview() if b["name"] == "b"] == ["halted"]
+    monkeypatch.delenv("HALT_FILES")
+    done = B.run_battery(folder, combos, assistant="Limited", assistants_path=str(limited), minutes=5,
+                         max_tokens=None, max_calls=None, spice_vectors=4, out=lambda *_: None)
+    assert not done["halted"] and done["runs"] == 2 and not B.halt_file(folder).exists()
+
+
+@needs_sims
+def test_a_halted_queue_stops_after_its_battery_in_progress(tmp_path, monkeypatch, limited):
+    monkeypatch.setattr(B, "results_root", lambda: tmp_path)
+    (tmp_path / "limit-seen").write_text("no limit in this test")
+    for name, case in (("first", "inv"), ("second", "nand2")):
+        combos = B.combinations(B.cases([case]), [None], [None], [True])
+        B.prepare(tmp_path / name, combos, assistant="Limited", assistants_path=str(limited), minutes=5,
+                  max_tokens=None, max_calls=None, spice_vectors=4, pdk=None, parallel=1)
+        B.queue_add(tmp_path / name)
+    (tmp_path / "queue-process").mkdir()                                # made when the queue starts
+    monkeypatch.setenv("HALT_FILES", str(B.halt_file(tmp_path / "queue-process")))   # as queue_halt() writes it
+    said = []
+    assert B.run_queue(out=said.append) == 0
+    assert B.finished(tmp_path / "first") and not (tmp_path / "second" / "runs").exists(), said
+    assert "The queue halted" in said[-1] and B.queue_names() == ["first", "second"]
 
 
 def test_the_page_queues_a_test_battery_and_shows_the_queue(pdk, tmp_path, monkeypatch, limited):
