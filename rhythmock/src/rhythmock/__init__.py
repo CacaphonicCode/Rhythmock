@@ -3,4 +3,4 @@
 # Rhythmock is free software: you can redistribute it and/or modify it under the terms of the
 # GNU General Public License, version 3 or (at your option) any later version; see LICENSE.
 """rhythmock - a mock Virtuoso-like schematic/layout environment driven by real PDK files."""
-__version__ = "0.53.1"
+__version__ = "0.53.2"

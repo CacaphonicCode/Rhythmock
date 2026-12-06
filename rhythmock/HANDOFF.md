@@ -16,6 +16,16 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.53.2 (2026-12-06): an agent run's server never outlives a run that ended while it started
+
+Found 2026-12-05: three servers outlived test runs. `--exit-with-parent` read the parent's
+process id in the server itself, a few seconds after launch; a run that had ended by then had
+already handed the server to process 1, so the server waited on process 1 for ever. The run
+now gives its own id (`--exit-with-parent PID`), and the server stops as soon as its parent is
+not that process (a changed parent, so a reused id can't fool it). Without an id it behaves as
+before. Test: `test_a_run_that_ends_while_its_server_starts_leaves_no_server` (the old way
+was checked to leak in the same scenario).
+
 ## v0.53.1 (2026-12-06): runs at the same time: by default what suits the computer
 
 The owner: the default number of runs at the same time should suit the computer
