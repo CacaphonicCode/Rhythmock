@@ -235,3 +235,51 @@ def test_a_test_battery_from_a_terminal_holds_the_address_as_the_page_does(tmp_p
             p.terminate()
             p.wait(timeout=10)
     assert not autorun._listening(8765) and agent_pause.RELAY_ENV not in os.environ
+
+
+@pytest.mark.skipif(not agent_pause.routes_by_caller(), reason="tells callers apart from /proc (Linux)")
+def test_runs_started_from_a_terminal_borrow_the_open_page_s_address(pdk, tmp_path, monkeypatch):
+    """The owner, 2026-12-06: every interface the same. With the page open (holding the
+    fixed address), runs started from a terminal take the page's offer and borrow its
+    address side by side, as the page's own runs do, instead of being refused."""
+    monkeypatch.setenv("RHYTHMOCK_USER_DATA", str(tmp_path / "ud"))
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")
+    monkeypatch.delenv(agent_pause.RELAY_ENV, raising=False)
+    monkeypatch.setattr(agent_pause, "_tokens", set())
+    monkeypatch.setattr(agent_pause, "_sessions", {})
+    page_port = _free_port()
+    monkeypatch.setattr(agent_pause, "serving_port", page_port)
+    page_ws = tmp_path / "page"
+    page_ws.mkdir()
+    page = _http_server(build_server(Session(pdk, page_ws), "127.0.0.1", page_port), "127.0.0.1", page_port)
+    import anyio
+    t = threading.Thread(target=lambda: anyio.run(page.serve), daemon=True)
+    t.start()
+    agent_pause.offer_relay()                                        # as the page does when it starts
+    terminal = "import sys\nfrom rhythmock import agent_pause\nassert agent_pause.borrow_offer(int(sys.argv[1]))\n" + RUN
+    env = {k: v for k, v in os.environ.items() if k != agent_pause.RELAY_ENV}     # no token from the page
+    servers = []
+    try:
+        workspaces = {}
+        for name in ("a", "b"):
+            ws, port = tmp_path / name, _free_port()
+            ws.mkdir()
+            servers.append(subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(ws),
+                                             "--ui-port", "0", "--transport", "streamable-http", "--port", str(port)],
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env))
+            workspaces[port] = str(ws)
+        _wait(page_port)
+        for port, proc in zip(workspaces, servers):
+            _wait(port, proc)
+        runs = {port: subprocess.Popen([sys.executable, "-c", terminal, str(page_port), str(port)], env=env,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for port in workspaces}
+        for port, run in runs.items():
+            out, err = run.communicate(timeout=120)
+            assert out.split() == [workspaces[port]] * 5, err
+        assert _workspace(f"http://127.0.0.1:{page_port}/mcp") == str(page_ws)    # done: the page answers again
+    finally:
+        page.should_exit = True
+        t.join(timeout=10)
+        for p in servers:
+            p.terminate()
+            p.wait(timeout=10)

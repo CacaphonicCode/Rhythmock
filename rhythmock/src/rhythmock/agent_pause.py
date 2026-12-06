@@ -124,6 +124,39 @@ def _alive(pid) -> bool:
         return False
 
 
+def offer_relay():
+    """In the page: offer its address to test batteries started from a terminal too (they
+    read the token from the page's relay folder, which only its owner's processes can), so
+    that they run a program connected once side by side as the page's own batteries do."""
+    if serving_port is None:
+        return
+    token = _secrets.token_hex(12)
+    _tokens.add(token)
+    d = relay_dir(serving_port)
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / "offer.txt"
+    f.write_text(_json.dumps({"token": token, "pid": _os.getpid()}))
+    try:
+        f.chmod(0o600)
+    except OSError:
+        pass
+
+
+def borrow_offer(port: int) -> bool:
+    """In a test battery started from a terminal while the page holds `port`: take the page's
+    offer, so this battery's runs borrow its address as if the page had started it."""
+    if relay_offered(port):
+        return True
+    try:
+        r = _json.loads((relay_dir(port) / "offer.txt").read_text())
+    except (OSError, ValueError):
+        return False
+    if not (r.get("token") and _alive(r.get("pid"))):
+        return False
+    _os.environ[RELAY_ENV] = f"{port}:{r['token']}"
+    return True
+
+
 def relay_targets() -> dict[int, dict]:
     """In the page: the runs borrowing its address now, {the run's process id: its request}."""
     if serving_port is None or not _tokens:

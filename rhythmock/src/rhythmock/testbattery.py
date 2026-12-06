@@ -205,10 +205,12 @@ def check_programs(combos: list[dict], assistants_path: str | None = None) -> li
 
 
 def _page_lends_its_address() -> bool:
-    """The page holds the fixed address and lends it to the runs of the batteries it starts
-    (agent_pause.py): true in the page itself and in a battery the page started."""
+    """The page holds the fixed address and lends it to the runs of test batteries
+    (agent_pause.py): true in the page itself, in a battery the page started, and in one
+    started from a terminal while the page is open (it takes the page's offer), so that
+    both behave the same."""
     from . import agent_pause
-    return agent_pause.serving_port == 8765 or agent_pause.relay_offered(8765)
+    return agent_pause.serving_port == 8765 or agent_pause.borrow_offer(8765)
 
 
 CORES_PER_RUN = 3          # a moderate case keeps about one core busy, grading adds SPICE; room for the rest

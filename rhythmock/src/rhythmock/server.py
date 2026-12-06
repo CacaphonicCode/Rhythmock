@@ -426,6 +426,8 @@ def main(argv: list[str] | None = None):
     if a.transport != "stdio":
         from . import agent_pause
         agent_pause.serving_port = a.port   # the page in this process may pause it while it verifies a program
+        if a.exit_with_parent is None:      # the page (not a run's own server): lend it to terminal runs too
+            agent_pause.offer_relay()
         path = "/sse" if a.transport == "sse" else "/mcp"
         print(f"rhythmock: MCP server ({a.transport}) at http://{a.host}:{a.port}{path}", file=sys.stderr)
     if a.transport == "streamable-http":
