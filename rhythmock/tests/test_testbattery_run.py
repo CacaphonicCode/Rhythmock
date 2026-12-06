@@ -478,6 +478,74 @@ def test_programs_at_the_fixed_address_take_turns(tmp_path, stand_in):
     assert B._fixed_address_programs(combos, None, str(stand_in)) == set()
 
 
+def test_runs_at_the_fixed_address_never_overlap(tmp_path, monkeypatch):
+    """Found 2026-12-06: a collaborator's Antigravity test battery, eight runs at a time,
+    had its runs reach each other's workspaces. A run gives its turn back when its agent
+    ends (before grading); when it ended, it released the shared turn again, which by then
+    the next run held, so a third started beside the second. The old way is kept here
+    (SharedTurn) to show that this test sees the overlap."""
+    import threading
+    import time
+
+    class SharedTurn(B._Turn):                         # before the fix: "is the turn taken?" by anyone
+        def locked(self):
+            return self.lock.locked()
+
+        def release(self):
+            self.held = False
+            self.lock.release()
+
+    def most_at_once(turn_class) -> int:
+        monkeypatch.setattr(B, "_Turn", turn_class)
+        monkeypatch.setattr(B, "_fixed_address_programs", lambda *a: {"P"})
+        now, most, lock = [0], [0], threading.Lock()
+
+        def agent_run(run_dir, c, *, release=None, **kw):   # as run_one: the agent, its turn back, grading
+            with lock:
+                now[0] += 1
+                most[0] = max(most[0], now[0])
+            time.sleep(0.2)
+            with lock:
+                now[0] -= 1
+            if release is not None and release.locked():
+                release.release()
+            time.sleep(0.3)
+            return None
+        monkeypatch.setattr(B, "run_one", agent_run)
+        combos = B.combinations(B.cases(["1"]), [None], [None], [True], assistant="P")
+        B.run_battery(tmp_path / turn_class.__name__, combos, assistant=None, assistants_path=None, minutes=5,
+                      max_tokens=None, max_calls=None, spice_vectors=0, out=lambda *_: None, parallel=4)
+        return most[0]
+
+    real = B._Turn
+    assert most_at_once(SharedTurn) > 1                 # the bug: runs at the fixed address overlapped
+    assert most_at_once(real) == 1
+
+
+def test_programs_given_their_own_address_run_side_by_side_each_in_its_own_workspace(tmp_path, stand_in):
+    """Asked 2026-12-06 (after the Antigravity overlap): Codex (ChatGPT) and Claude Code are
+    given each run's own address, so their runs go side by side: each run's tool calls must
+    reach its own workspace and no other."""
+    conf = tmp_path / "own-address.toml"                # the stand-in, connected like Codex: its address per run
+    conf.write_text(stand_in.read_text() + 'env = { RUN_ADDRESS = "{mcp_url}" }\n'
+                    'setup = "only for your own sessions: stand-in mcp add rhythmock {mcp_url}"\n')
+    combos = B.combinations(B.cases(["inv", "nand2", "xor2", "and_or"]), [None], [None], [True], assistant="Stand-in")
+    assert B._fixed_address_programs(combos, None, str(conf)) == set()          # it does not take turns
+    folder = tmp_path / "side-by-side"
+    printed = []
+    B.run_battery(folder, combos, assistant=None, assistants_path=str(conf), minutes=5, max_tokens=None,
+                  max_calls=None, spice_vectors=0, out=printed.append, parallel=4)
+    for c in combos:
+        run = folder / "runs" / c["key"]
+        res = json.loads((run / "result.json").read_text())
+        calls = [json.loads(l) for l in (run / "workspace" / "activity.jsonl").read_text().splitlines()]
+        designs = sorted(d.name for d in (run / "workspace").iterdir() if (d / "layout.json").exists())
+        assert res["outcome"] == "correct", printed
+        assert designs == [c["case"]["top"]], designs                           # only its own design
+        assert {r.get("design") for r in calls if r.get("source") == "mcp"} == {c["case"]["top"]}
+        assert sum(r.get("source") == "mcp" for r in calls) == res["tool_calls"]  # every call it made, here
+
+
 def test_a_stop_with_several_runs_stops_them_all_and_grades_none(tmp_path, stand_in):
     slow = tmp_path / "slow.toml"
     slow.write_text(f'[[assistant]]\nname = "Slow"\ncommand = {json.dumps([sys.executable, "-c", "import time; time.sleep(300)"])}\n'

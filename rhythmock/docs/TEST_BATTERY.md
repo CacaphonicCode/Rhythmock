@@ -32,7 +32,7 @@ AI agents tab, **Test battery**, **New test battery...**:
    greyed out, with the reason, when the program has no such choice.
    **+ another agent program** adds a row; the cross leaves one out.
 3. The automatic layout tools (`auto_place`, `auto_route`, `add_power_straps`,
-   called "helpers" in run names and results): offered, not offered, or both;
+   called "helpers" in run names and results): offered (the default), not offered, or both;
    the limits per run; a name for the folder.
 4. **List the runs** shows every run and anything that would stop one (a program
    not installed, for example). **Start...** asks first (it uses the AI
@@ -63,7 +63,7 @@ same two: **Pause the queue** (its battery in progress pauses, no other starts) 
 ### From a terminal
 
     pixi run test-battery --cases 1 --models sonnet --effort low --dry-run    # lists the runs; starts nothing
-    pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on and off: both, by default
+    pixi run test-battery --cases 1 2 --models sonnet,opus --effort low,high  # helpers on (the default)
     pixi run test-battery --cases 1 --use "Claude Code: sonnet, opus @ low, high" --use "Codex: gpt-5.5 @ medium"
     pixi run test-battery --resume USER-DATA/test-battery/<folder>            # finish a test battery that was stopped
     pixi run test-battery --pause <folder name>                               # pause: running runs stop and are kept as paused
@@ -77,7 +77,7 @@ Options: `--cases` (categories such as `2-simple`, `2` or `simple`; names; patte
 such as `*adder*`; default all); for one agent program `-a` (its name in the agent
 list), `--models`, `--effort`; for several, `--use "PROGRAM: MODELS @ EFFORTS"`
 once per program (`"Codex @ high"`, or just `"Antigravity"` for its own model and
-effort; `default` in a list means the program's own); `--helpers on|off|both`,
+effort; `default` in a list means the program's own); `--helpers on|off|both` (default on),
 `--minutes` (per run, default 30), `--max-tokens`, `--max-calls`,
 `--spice-vectors` (default 24), `--name`, `--parallel` (runs at the same time),
 `--no-wait` (at a usage limit, stop instead of waiting), `--queue-add`. Every
