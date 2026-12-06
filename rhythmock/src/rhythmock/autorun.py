@@ -533,7 +533,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
         model = declared.get("model")
     a = with_resume(with_model_and_effort(a, model, effort, apath), resume_session, apath)
     from . import agent_pause
-    relayed = A.fixed_address(a) and _listening(A.FIXED_PORT) and agent_pause.relay_offered(A.FIXED_PORT) \
+    relayed = A.fixed_address(a) and _listening(A.FIXED_PORT) and agent_pause.borrow_offer(A.FIXED_PORT) \
         and not page_paused
     if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused and not relayed:
         raise RunError(f'"{a["name"]}" is connected to rhythmock once, at a fixed address '
@@ -807,7 +807,7 @@ def verify(assistant: str | None = None, model: str | None = None, assistants_pa
     apath = _assistants_path(assistants_path)
     a = pick_assistant(A.load(apath), assistant, Path.home(), apath)
     if A.fixed_address(a) and _listening(A.FIXED_PORT) and not page_paused \
-            and not (A.connected_once(a) and agent_pause.relay_offered(A.FIXED_PORT)):
+            and not (A.connected_once(a) and agent_pause.borrow_offer(A.FIXED_PORT)):
         raise RunError(f'"{a["name"]}" reaches rhythmock at the fixed address http://127.0.0.1:{A.FIXED_PORT}/mcp '
                        + ("(or may, until this test has shown that it uses the run's own address), and something "
                           "holds that address, normally the page (pixi run ui). Stop the page first, then test; or use "
