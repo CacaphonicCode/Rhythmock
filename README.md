@@ -21,14 +21,17 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.49.1, 458
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.57.1, about 525
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
 file and an open rule deck, LVS at cell and transistor level, SPICE
 simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
-agents (Claude Sonnet and Haiku) have finished three small layout tasks with
-it. Details and how each part was verified: `rhythmock/HANDOFF.md`.
+agents use it unattended: in a test battery of 28 Verilog designs at four
+difficulty levels, Claude Code (Haiku, Sonnet and Opus, each at three effort
+levels) left a layout proven or simulated correct in 251 of 252 runs
+(`rhythmock/docs/TEST_BATTERY.md`); Codex and Antigravity are verified with it
+too. Details and how each part was verified: `rhythmock/HANDOFF.md`.
 
 Commercial kits work the same way: anyone with one can load it on their own
 machine (it stays out of git, see `USER-DATA/` below); none has been tried
