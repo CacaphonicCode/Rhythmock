@@ -381,7 +381,13 @@ def _parser() -> argparse.ArgumentParser:
                     help="prompt: copy a file into the workspace's inputs/ first (repeatable)")
     ag.add_argument("--prompt-file", help="prompt: read the request from this file")
     ag.add_argument("--no-snapshot", action="store_true", help="prompt: do not snapshot the workspace first")
-    ag.add_argument("--page-paused", action="store_true", help=argparse.SUPPRESS)   # verify started by the page, which turns agent calls at the fixed address away meanwhile
+    ag.add_argument("--page-paused", action="store_true", help=argparse.SUPPRESS)
+    ag.add_argument("--resume-session", metavar="ID",
+                    help="prompt: continue the agent program's own conversation of an earlier run (its summary.json "
+                         "\"session\"; needs resume_args in assistants.toml); give --agent-workdir too")
+    ag.add_argument("--agent-workdir", metavar="FOLDER",
+                    help="prompt: the folder to start the program in (an earlier run's summary.json \"agent_workdir\", "
+                         "where its conversation began)")   # verify started by the page, which turns agent calls at the fixed address away meanwhile
     ag.add_argument("--each-model", action="store_true",
                     help="verify: try every model in the program's menu with a short request (one small run each)")
     ag.add_argument("--record", action="store_true",
@@ -512,7 +518,8 @@ def _agent(a, W, chosen: bool) -> int:
                     model=a.model, files=a.file, pdk=a.pdk, assistants_path=a.assistants,
                     ui_port=a.ui_port, mcp_port=a.mcp_port, timeout_s=a.timeout, verbose=a.verbose,
                     effort=a.effort, max_tokens=a.max_tokens, max_calls=a.max_calls, no_helpers=a.no_helpers,
-                    keep_open=a.keep_open, snapshot=not a.no_snapshot)
+                    keep_open=a.keep_open, snapshot=not a.no_snapshot,
+                    resume_session=a.resume_session, agent_workdir=a.agent_workdir)
 
 
 def _kit_check(a, show) -> int:

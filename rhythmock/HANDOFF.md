@@ -16,6 +16,36 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.55.0 (2026-12-06): pause a test battery, and continue its runs in their agents' own conversations
+
+The owner: a graceful stop must not finish the runs in progress; they are listed as paused
+until the queue is started again. v0.54.0's Halt (it let them finish) is replaced:
+* **Pause** (`pause`, `queue_pause`, `--pause [NAME]`, the page's Pause / Pause the queue):
+  `pause.json` in the battery's folder (and in `queue-process/`), noticed within a second;
+  each run in progress is asked to stop at once (SIGINT to its `agent prompt`, which stops
+  the agent and writes its summary) and gets `runs/<run>/paused.json`: the program's
+  conversation id, the folder the program began in, and each part's minutes and CPU.
+  Nothing new starts; a usage-limit wait ends. Battery state "paused", run state "paused".
+* **Carrying on** (Carry on, `--resume`, starting the queue): a paused run continues with
+  `rhythmock agent prompt --resume-session ID --agent-workdir FOLDER` (`autorun.with_resume`
+  puts the entry's `resume_args` just before the request: ahead of `-p`, or as Codex's
+  `exec ... resume <id>` subcommand), with the time it has left and a short request to carry
+  on (`CONTINUE_PROMPT`). The programs keep conversations per folder (Gemini, Antigravity;
+  Claude Code by project), hence the same folder. Graded on all parts: `_added_up` (tokens,
+  tool calls, price), minutes and CPU of the parts, `pauses`, `agent_runs`.
+* It starts over instead (as Stop now) when the program has no `resume_args`, reported no
+  conversation id, or `agent verify` recorded that continuing fails (`_can_continue` says why).
+* `resume_args` in the default list, from each program's docs (2026-12-06): Claude Code
+  `--resume` (its --help), Codex `resume <id>` (codex exec), Gemini `--resume`, Antigravity
+  `--conversation`, OpenCode `--session`, Copilot `--resume`. The conversation id is read
+  from each format's start record, OpenCode's `sessionID`, or the usual names
+  (`AgentStream.session`), and kept in the agent run's summary.json (`session`,
+  `agent_workdir`, `resumed_session`).
+* **verify step 4**: continues step 2's conversation in the same folder and asks, without
+  tools, what it made; passes when the answer names the design and no tool was called (a
+  new conversation could only find out with a tool). Not required; with `--record` it goes to
+  `verified.toml` under `[resume]` (`resume_checks`, `resume_works`).
+
 ## v0.54.0 (2026-12-06): test batteries: the price of each run, what each case asks for, a graceful halt; usage limits of every program; no "inf" resistor
 
 From the owner, after the first full trial (252 runs, 2026-12-05/06):
@@ -31,7 +61,7 @@ From the owner, after the first full trial (252 runs, 2026-12-05/06):
   RESULTS.md ("What each case asks for") and on each run's page ("What it was asked to
   build"). `--render` now brings an older battery up to date (pictures, targets, prices;
   grades untouched).
-* **Halt**, the graceful stop (`halt`, `queue_halt`, `--halt [NAME]`, the page's Halt and
+* **Halt** (replaced by Pause in v0.55.0), the graceful stop (`halt`, `queue_halt`, `--halt [NAME]`, the page's Halt and
   Halt the queue): `halt.json` in the battery's folder (and in `queue-process/` for the
   queue); nothing new starts, runs in progress finish and are graded, a usage-limit wait
   ends; state "halted"; carrying on removes it. Stop (now "Stop now") is unchanged.

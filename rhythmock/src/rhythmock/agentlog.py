@@ -116,6 +116,7 @@ class AgentStream:
         self._steps: dict = {}         # Antigravity: text pieces and what was told, per step
         self._unparsed: list[str] = []
         self.n_json = 0
+        self.session: str | None = None   # the program's id of this conversation, to resume it (resume_args)
 
     # ---------------------------------------------------------------- input
     def feed(self, line: str) -> list[dict]:
@@ -138,6 +139,9 @@ class AgentStream:
             out = getattr(self, "_" + self.fmt.replace("-", "_"))(d)
             for e in out:
                 e.setdefault("raw", d)
+            if self.session is None:
+                self.session = next((e["session"] for e in out if e.get("kind") == "start" and e.get("session")),
+                                    None) or _session_in(d)
         if self.fmt == "gemini-stream-json" and d is not None and not (d.get("type") == "message"):
             out = self._flush() + out
         self.events += out
@@ -498,6 +502,19 @@ class AgentStream:
             return [f"■ {', '.join(bits)}" + (f": {text.splitlines()[0]}" if text else "")] + \
                 (["  " + l for l in text.splitlines()[1:]] if full and text else [])
         return [e.get("text", "")]
+
+
+SESSION_KEYS = ("session_id", "sessionID", "sessionId", "conversation_id", "conversationId", "thread_id")
+
+
+def _session_in(d: dict) -> str | None:
+    """A conversation id under one of the usual names at the top of a record (OpenCode puts
+    its sessionID on every event; Copilot's JSON has no published schema)."""
+    for k in SESSION_KEYS:
+        v = d.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()
+    return None
 
 
 def describe_tokens(t: dict) -> str:
