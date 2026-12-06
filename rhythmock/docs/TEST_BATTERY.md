@@ -200,6 +200,12 @@ with rhythmock (Claude's models; copy it to `prices.toml` to add others, such as
 Codex or Gemini model). On a subscription plan you pay the plan, not this: it shows
 how runs compare. A model with no price there gets none, and its page says why.
 
+**Stopped by the agent program itself.** When a run ends for a reason inside the agent
+program or its provider (a permission it refused itself because headless mode cannot ask,
+not signed in, the provider's own error), its results say so in the program's own words:
+on the run's page, in its line, and in a section of `RESULTS.md` listing every such run.
+Its grade then says little about the model: fix the program's setup and run it again.
+
 ## How a run is graded
 
 Rhythmock grades after the run, whatever the agent says:

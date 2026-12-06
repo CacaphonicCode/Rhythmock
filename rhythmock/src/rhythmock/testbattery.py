@@ -112,6 +112,10 @@ DEFINITIONS = """\
 * **cells**: library cells in the schematic; **area**: the layout's bounding box;
   **n-well area**: the area covered by the n-well layer (where the kit names one).
 * **stopped by**: the limit that ended the run, if one did (time, tokens, tool calls).
+* **stopped by the agent program itself** (each run's page, and its own section below the
+  table): the program or its provider ended the run for a reason of its own, in its own
+  words: a tool it refused itself (headless mode cannot ask permission), not signed in,
+  the provider's error. Such a run's grade says little about the model.
 """
 
 
@@ -768,6 +772,7 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
         s = parts[-1]
         rel = runs[-1].parent.relative_to(run_dir).as_posix()           # workspace/runs/<its run>
         res.update(_added_up(parts))
+        res.update(_program_problem(parts))
         res.update(agent_run=rel, stopped_by=s.get("stopped_by_limit"),
                    assistant=s.get("assistant"), log=f"{rel}/report.txt", reasoning=f"{rel}/verbose-log.txt")
         if len(parts) > 1:
@@ -882,6 +887,15 @@ def _cases_of(combos: list[dict]) -> list[dict]:
     return list(seen.values())
 
 
+def _program_problem(parts: list[dict]) -> dict:
+    """What the agent program said when it stopped the run for a reason of its own (a refused
+    permission, sign-in, its provider's error: limits.program_problem), from its last part."""
+    from . import limits
+    s = parts[-1] if parts else {}
+    said = limits.program_problem(s.get("last_words") or [], bool(s.get("success")))
+    return {"program_problem": said} if said else {}
+
+
 def _added_up(parts: list[dict]) -> dict:
     """Tokens, tool calls and price over every part of a run (a paused run continued is
     several agent runs in one workspace); None where no part reports it."""
@@ -952,8 +966,10 @@ def render_battery(folder: Path, out=print) -> int:
         res["target"] = _target_of(run_dir, res["case"])
         found = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
         if found:
-            p = _added_up([json.loads(r.read_text()) for r in found])
+            parts = [json.loads(r.read_text()) for r in found]
+            p = _added_up(parts)
             res.update({k: p[k] for k in ("price_usd", "price_how", "model_reported")})
+            res.update(_program_problem(parts))
         res = _gist(res)
         if json.dumps(res, sort_keys=True, default=str) != before:
             changed += 1
@@ -966,6 +982,10 @@ def render_battery(folder: Path, out=print) -> int:
 
 
 def _gist(res: dict) -> dict:
+    if res.get("program_problem") and not res.get("outcome", "").startswith("correct") \
+            and "the agent program reported" not in (res.get("why") or ""):
+        res["why"] = (res.get("why") + "; " if res.get("why") else "") + \
+            "the agent program reported: " + res["program_problem"][:200]
     bits = [f"{res['case']} ({res['chosen_agent'] + ', ' if res.get('chosen_agent') else ''}{res['model']}, effort {res['effort']}, helpers {'on' if res['helpers'] else 'off'}): "
             f"{res.get('outcome', 'unfinished').upper()}"]
     if res.get("why") and not res.get("outcome", "").startswith("correct"):
@@ -1005,7 +1025,8 @@ def summary_page(res: dict) -> str:
             ("automatic helpers used", res.get("helper_calls")),
             ("DRC clean / LVS match", f"{res.get('drc_clean')} / {res.get('lvs_match')}"),
             ("cells", res.get("cells")), ("layout area (um2)", res.get("area_um2")),
-            ("n-well area (um2)", res.get("nwell_area_um2")), ("stopped by a limit", res.get("stopped_by") or "no")]
+            ("n-well area (um2)", res.get("nwell_area_um2")), ("stopped by a limit", res.get("stopped_by") or "no"),
+            ("stopped by the agent program itself", res.get("program_problem") or "no")]
     text = [f"# {res['key']}", "", res["gist"], "", "| | |", "|---|---|"]
     text += [f"| {k} | {v if v is not None else ''} |" for k, v in rows]
     target = res.get("target") or {}
@@ -1088,6 +1109,15 @@ def write_results(folder: Path, results: list[dict], settings: dict):
                  r.get("drc_runs"), r.get("lvs_runs"), r.get("status_checks"), r.get("cells"), r.get("area_um2"),
                  r.get("nwell_area_um2"), r.get("stopped_by") or ""]
         lines.append("| " + " | ".join(fmt(v) if not isinstance(v, str) else v for v in cells) + " |")
+    stopped = [r for r in results if r.get("program_problem") and not r.get("outcome", "").startswith("correct")]
+    if stopped:
+        lines += ["", "## Stopped by the agent program itself", "",
+                  f"{len(stopped)} run(s) ended for a reason inside the agent program or its provider (a permission "
+                  "it refused itself, sign-in, the provider's own error), not because of the agent's work. Their "
+                  "grade says little about the model; fix the program's setup and run them again.", "",
+                  "| run | what the agent program reported |", "|---|---|"]
+        lines += [f"| [{r['key']}](runs/{r['key']}/SUMMARY.md) | " + r["program_problem"].replace("|", "/") + " |"
+                  for r in sorted(stopped, key=lambda r: r["key"])]
     lines += _cases_section(folder, results)
     lines += ["", "## What the columns mean", "", DEFINITIONS,
               "Each run's own page (the case name above) has its summary, the check's full answer, and where its "
