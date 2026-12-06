@@ -216,6 +216,52 @@ GB_PER_RUN = 1.5           # the agent program, rhythmock's server and its tools
 MAX_DEFAULT_PARALLEL = 8   # more at once mostly spends a 5-hour usage window sooner
 
 
+def _lend_the_fixed_address(combos: list[dict], assistant: str | None, assistants_path: str | None, out):
+    """A test battery started from a terminal, of a program connected once at the fixed
+    address (Antigravity): this process holds that address and passes each call on to the
+    run whose program made it, as the page does for the batteries it starts, so that its
+    runs go side by side the same way from both. Returns how to let go of it, or None (the
+    page lends it already, the address is taken, or calls cannot be told apart here)."""
+    import threading
+    from . import agent_pause
+    from . import assistants as A
+    from . import autorun
+    if _page_lends_its_address() or not agent_pause.routes_by_caller() or autorun._listening(8765):
+        return None
+    try:
+        path = autorun._assistants_path(assistants_path)
+        found = A.load(path)
+        once = any(A.connected_once(autorun.pick_assistant(found, n, Path.home(), path))
+                   for n in {c.get("assistant") or assistant for c in combos})
+    except Exception:
+        return None
+    if not once:
+        return None
+    import anyio
+    from .server import relay_only_server
+    server = relay_only_server("127.0.0.1", 8765)
+    thread = threading.Thread(target=lambda: anyio.run(server.serve), daemon=True)
+    thread.start()
+    for _ in range(100):
+        if autorun._listening(8765):
+            break
+        time.sleep(0.1)
+    else:
+        server.should_exit = True
+        return None
+    agent_pause.serving_port = 8765
+    os.environ.update(agent_pause.relay_env())         # its runs borrow it, as the page's runs do
+    out("this test battery holds http://127.0.0.1:8765/mcp, where its agent program is connected, and passes "
+        "each call there on to the run that made it: its runs go side by side")
+
+    def let_go():
+        server.should_exit = True
+        thread.join(timeout=10)
+        os.environ.pop(agent_pause.RELAY_ENV, None)
+        agent_pause.serving_port = None
+    return let_go
+
+
 def _free_memory_gb() -> float | None:
     """Memory available for new programs, in GB (None where it cannot be read)."""
     try:
@@ -334,6 +380,7 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
         render_targets(folder, _cases_of(combos), pdk)
     except Exception as e:                            # a picture never stops the test battery
         out(f"(the cases' schematics could not be made: {type(e).__name__}: {e})")
+    let_go = _lend_the_fixed_address(combos, assistant, assistants_path, out) if parallel > 1 else None
     fixed = _fixed_address_programs(combos, assistant, assistants_path) if parallel > 1 else set()
     stopping, fixed_turn, grading = threading.Event(), threading.Lock(), threading.Lock()
     pause_file(folder).unlink(missing_ok=True)        # a pause asked before this start is over
@@ -432,6 +479,8 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
     finally:                                          # also when stopped: the results page covers what finished
         pool.shutdown(wait=True)
         ended.set()
+        if let_go:
+            let_go()
         results = [json.loads((folder / "runs" / c["key"] / "result.json").read_text()) for c in combos
                    if (folder / "runs" / c["key"] / "result.json").exists()]
         charts = write_results(folder, results, settings)

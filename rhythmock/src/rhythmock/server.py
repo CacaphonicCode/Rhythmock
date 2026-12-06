@@ -307,6 +307,22 @@ def _http_server(server, host: str, port: int):
     return uvicorn.Server(uvicorn.Config(_relaying_app(app), host=host, port=port, log_level=level))
 
 
+def relay_only_server(host: str, port: int):
+    """The fixed address held by a test battery started from a terminal, as the page holds it:
+    every request goes on to the run whose program made it (agent_pause.route); with no run
+    borrowing it, a short answer saying so."""
+    import uvicorn
+
+    async def nobody(scope, receive, send):
+        if scope["type"] != "http":
+            return
+        await send({"type": "http.response.start", "status": 503, "headers": [(b"content-type", b"text/plain")]})
+        await send({"type": "http.response.body",
+                    "body": b"rhythmock: this address is held by a test battery for its runs; none is using it now"})
+    return uvicorn.Server(uvicorn.Config(_relaying_app(nobody), host=host, port=port, log_level="warning",
+                                         lifespan="off"))
+
+
 def _start_ui(port: int, workspace: str, pdk: str | None, assistants: str | None = None,
               restart=None, restart_refusal: str | None = None) -> int | None:
     """Serve the web UI from this process, so that whenever an agent's program starts the

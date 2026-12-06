@@ -188,3 +188,50 @@ def test_how_a_request_is_routed(monkeypatch):
     assert agent_pause.route(("127.0.0.1", 40002), None) is None             # started by no run: not told
     targets.pop(202)
     assert agent_pause.route(("127.0.0.1", 40002), None) == 9101             # one run borrowing: that one
+
+
+@pytest.mark.skipif(not agent_pause.routes_by_caller(), reason="tells callers apart from /proc (Linux)")
+def test_a_test_battery_from_a_terminal_holds_the_address_as_the_page_does(tmp_path, monkeypatch):
+    """The owner, 2026-12-06: the page and a terminal must behave the same. A battery started
+    from a terminal holds the fixed address itself, so a program connected once runs side
+    by side there too, each run reaching its own."""
+    from rhythmock import autorun, testbattery
+    if autorun._listening(8765):
+        pytest.skip("something holds 8765 here (a page?)")
+    monkeypatch.setenv("RHYTHMOCK_USER_DATA", str(tmp_path / "ud"))
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")
+    monkeypatch.delenv(agent_pause.RELAY_ENV, raising=False)
+    monkeypatch.setattr(agent_pause, "serving_port", None)
+    monkeypatch.setattr(agent_pause, "_tokens", set())
+    monkeypatch.setattr(agent_pause, "_sessions", {})
+    conf = tmp_path / "a.toml"
+    conf.write_text('[[assistant]]\nname = "Once"\ncommand = ["' + sys.executable.replace("\\", "/") + '"]\n'
+                    'setup = "connect it once: once mcp add rhythmock {mcp_url}"\n')
+    combos = [{"assistant": "Once", "key": "k"}]
+    said = []
+    let_go = testbattery._lend_the_fixed_address(combos, None, str(conf), said.append)
+    servers = []
+    try:
+        assert let_go and autorun._listening(8765) and "side by side" in said[0]
+        assert testbattery._fixed_address_programs(combos, None, str(conf)) == set()   # no turns
+        workspaces = {}
+        for name in ("a", "b"):
+            ws, port = tmp_path / name, _free_port()
+            ws.mkdir()
+            servers.append(subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(ws),
+                                             "--ui-port", "0", "--transport", "streamable-http", "--port", str(port)],
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            workspaces[port] = str(ws)
+        for port, proc in zip(workspaces, servers):
+            _wait(port, proc)
+        runs = {port: subprocess.Popen([sys.executable, "-c", RUN, "8765", str(port)], stdout=subprocess.PIPE,
+                                       text=True, env={**os.environ}) for port in workspaces}
+        for port, run in runs.items():
+            assert run.communicate(timeout=120)[0].split() == [workspaces[port]] * 5
+    finally:
+        if let_go:
+            let_go()
+        for p in servers:
+            p.terminate()
+            p.wait(timeout=10)
+    assert not autorun._listening(8765) and agent_pause.RELAY_ENV not in os.environ
