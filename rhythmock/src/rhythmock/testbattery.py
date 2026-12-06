@@ -206,6 +206,40 @@ def _page_lends_its_address() -> bool:
     return agent_pause.serving_port == 8765 or agent_pause.relay_offered(8765)
 
 
+CORES_PER_RUN = 3          # a moderate case keeps about one core busy, grading adds SPICE; room for the rest
+GB_PER_RUN = 1.5           # the agent program, rhythmock's server and its tools: about 1 GB, and a margin
+MAX_DEFAULT_PARALLEL = 8   # more at once mostly spends a 5-hour usage window sooner
+
+
+def _free_memory_gb() -> float | None:
+    """Memory available for new programs, in GB (None where it cannot be read)."""
+    try:
+        with open("/proc/meminfo") as f:                     # Linux: what the system says is available
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / 1024 ** 2
+    except OSError:
+        pass
+    try:                                                     # elsewhere (macOS): half of the installed memory
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024 ** 3 / 2
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def default_parallel() -> int:
+    """How many runs at the same time suit this computer, when nobody says: one per three
+    logical cores, at most one per 1.5 GB of available memory, between 1 and 8. Measured
+    in the first full trial (2026-12-05): most of a small run is waiting for the AI model,
+    but a moderate case keeps about one core busy (250-680 s of CPU in 4-12 minutes) and
+    its grading runs SPICE besides. 12 cores: 4; 20: 6; 8: 2; 4 or fewer: 1."""
+    cores = os.cpu_count() or 1
+    n = cores // CORES_PER_RUN
+    mem = _free_memory_gb()
+    if mem is not None:
+        n = min(n, int(mem // GB_PER_RUN))
+    return max(1, min(MAX_DEFAULT_PARALLEL, n))
+
+
 def computer() -> dict:
     """This computer, for the summaries: its CPU model, logical cores and system."""
     import platform
@@ -835,7 +869,7 @@ def queue_add_form(form: dict, assistants_path: str | None = None) -> dict:
     num = lambda key, kind: kind(form[key]) if form.get(key) not in (None, "") else None
     prepare(folder, combos, assistant=None, assistants_path=assistants_path, minutes=num("minutes", float) or 30.0,
             max_tokens=num("max_tokens", int), max_calls=num("max_calls", int), spice_vectors=24, pdk=None,
-            parallel=num("parallel", int) or 1)
+            parallel=num("parallel", int) or default_parallel())
     names = queue_add(folder)
     return {"name": folder.name, "position": names.index(folder.name) + 1, "queued": len(names), "runs": len(combos)}
 

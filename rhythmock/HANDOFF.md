@@ -16,6 +16,18 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.53.1 (2026-12-06): runs at the same time: by default what suits the computer
+
+The owner: the default number of runs at the same time should suit the computer
+rhythmock runs on (it was 1 until v0.53.0, then a fixed 4). `testbattery.default_parallel()`:
+one run per three logical cores, at most one per 1.5 GB of available memory
+(`/proc/meminfo` MemAvailable; elsewhere half the installed memory), between 1 and 8.
+From the trial's measurements: a moderate case keeps about one core busy and its grading
+runs SPICE besides; a run needs about 1 GB. 12 cores: 4; 20: 6; 8: 2; 4 or fewer: 1.
+The script's default, a queued battery from the page, and the page's field (filled from
+`/api/testbattery`, with the computer named in its tooltip) use it. Tests in
+`test_limits.py`, and the page's field in `test_testbattery_run.py`.
+
 ## v0.53.0 (2026-12-05): usage limits are waited for; a queue of test batteries; 4 runs at once
 
 Asked by the owner: a battery cut off by a usage limit should resume when tokens are

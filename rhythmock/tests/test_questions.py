@@ -68,6 +68,9 @@ def test_the_page_shows_the_question_and_starts_from_words_or_verilog(pdk, tmp_p
             page.goto(f"http://127.0.0.1:{httpd.server_address[1]}")
             # quick starts fill in the request, with the part to write selected
             page.click("#tabs [data-tab=assist]")
+            from rhythmock import testbattery
+            page.wait_for_function("document.getElementById('tbpar').value != ''")
+            assert page.input_value("#tbpar") == str(testbattery.default_parallel())   # what suits this computer
             page.click("#qsdescribe")
             req = page.input_value("#areq")
             assert req.startswith("Design a module from my description") and "ask_owner" in req

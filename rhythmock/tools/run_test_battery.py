@@ -39,8 +39,8 @@ def main(argv=None) -> int:
     ap.add_argument("-a", "--assistant", help="one agent program, by its name in the agent list (default: the first that is ready)")
     ap.add_argument("--assistants", help="the assistants.toml to use (default: USER-DATA/agents/assistants.toml)")
     ap.add_argument("--minutes", type=float, default=30, help="time limit per run (default 30)")
-    ap.add_argument("--parallel", type=int, help="how many runs at the same time (default 4: most of a run is waiting for the AI model, so four at "
-                    "once finish about four times sooner on a computer with 8 or more cores). Programs that reach "
+    ap.add_argument("--parallel", type=int, help="how many runs at the same time (default: what suits this computer, one per three cores and "
+                    "1.5 GB of free memory, 1 to 8; most of a run is waiting for the AI model). Programs that reach "
                     "rhythmock only at the fixed address (Antigravity, and programs not yet verified) run one at a time")
     ap.add_argument("--max-tokens", type=int, help="token limit per run (as the program reports them)")
     ap.add_argument("--max-calls", type=int, help="design-tool call limit per run")
@@ -98,7 +98,7 @@ def main(argv=None) -> int:
                   B.combinations(chosen, _list(a.models), _list(a.effort), helpers, assistant=a.assistant))
         folder = Path(a.folder).resolve() if a.folder else \
             user_data() / "test-battery" / f"{time.strftime('%Y%m%d-%H%M')}-{a.name}"
-    print(f"{len(combos)} run(s), at most {a.minutes:g} min each, {a.parallel or 4} at the same time:")
+    print(f"{len(combos)} run(s), at most {a.minutes:g} min each, {a.parallel or B.default_parallel()} at the same time:")
     for c in combos:
         print("  " + c["key"])
     if a.dry_run:
@@ -114,7 +114,7 @@ def main(argv=None) -> int:
             folder = folder.parent / f"{folder.name}-{k}"
         B.prepare(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
                   max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk,
-                  parallel=a.parallel or 4)
+                  parallel=a.parallel or B.default_parallel())
         names = B.queue_add(folder)
         print(f"\nQueued as number {names.index(folder.name) + 1} of {len(names)}: {folder.name}. "
               f"Run the queue: pixi run test-battery --queue")
@@ -123,7 +123,7 @@ def main(argv=None) -> int:
     try:
         done = B.run_battery(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
                              max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk,
-                             parallel=a.parallel or 4, wait_for_limits=not a.no_wait)
+                             parallel=a.parallel or B.default_parallel(), wait_for_limits=not a.no_wait)
     except KeyboardInterrupt:
         finished = sum((folder / "runs" / c["key"] / "result.json").exists() for c in combos)
         print(f"\nStopped: {finished} of {len(combos)} run(s) finished. "

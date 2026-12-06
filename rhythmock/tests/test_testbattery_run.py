@@ -302,6 +302,7 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             page.click("#tabs [data-tab=assist]")
             page.wait_for_selector("#tbuses .tbuse select option", state="attached")   # in the closed box
             page.click("#tbnew summary")
+            assert page.input_value("#tbpar") == str(B.default_parallel())     # what suits this computer
             # the groups of cases, the first one ticked; one row per agent program
             assert page.inner_text("#tbcats").split() == ["1-trivial", "(6)", "2-simple", "(8)", "3-moderate", "(10)", "4-larger", "(4)"]
             assert page.eval_on_selector_all("#tbcats input:checked", "xs=>xs.map(x=>x.value)") == ["1-trivial"]

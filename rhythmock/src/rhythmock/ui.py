@@ -291,7 +291,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                     return self._json({"cases": [{"name": c["name"], "category": c["category"], "title": c["title"]}
                                                  for c in _tb.cases()],
                                        "categories": list(_tb.CATEGORIES), "folder": str(_tb.results_root()),
-                                       "batteries": _tb.overview()})
+                                       "batteries": _tb.overview(), "parallel": _tb.default_parallel(),
+                                       "computer": _tb.computer_text(_tb.computer())})
                 if u.path == "/api/testbattery/chart":
                     try:
                         return self._send(200, _tb.chart(q.get("name", ""), q.get("file", "")), "image/png")
@@ -952,7 +953,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <div id="tbuses"></div>
   <div class="row"><button id="tbadd" onclick="tbAddUse()">+ another agent program</button></div>
   <div class="row"><span class="opt" title="auto_place, auto_route and add_power_straps: rhythmock's tools that place the cells and draw the wiring automatically. Offered: the test mostly measures whether the agent drives the steps sensibly. Not offered: the agent must place and wire the layout itself, which is far harder. Both: every case is run both ways">automatic layout tools <select id="tbhelpers"><option value="both">both: offered, and not offered</option><option value="on">offered</option><option value="off">not offered (the agent lays out by hand)</option></select></span>
-   <span class="opt" title="how many agent runs go at the same time (4 suits a computer with 8 or more cores: most of a run is waiting for the AI model). Programs that reach rhythmock only at the fixed address (Antigravity, and programs not yet verified) run one at a time; the grading after each run is one at a time. More at once finishes sooner but uses a 5-hour window faster (not more tokens in all), and the runs share this computer">runs at the same time <input id="tbpar" type="number" min="1" max="16" value="4" style="width:4em"></span>
+   <span class="opt" title="how many agent runs go at the same time; it starts at what suits this computer (one per three cores and 1.5 GB of free memory, 1 to 8: most of a run is waiting for the AI model, but larger cases keep a core busy). Programs that reach rhythmock only at the fixed address (Antigravity, and programs not yet verified) run one at a time; the grading after each run is one at a time. More at once finishes sooner but uses a 5-hour window faster (not more tokens in all), and the runs share this computer">runs at the same time <input id="tbpar" type="number" min="1" max="16" value="" style="width:4em"></span>
    <span class="opt" title="a run is stopped after this long">minutes per run <input id="tbmin" size="4" value="30"></span>
    <span class="opt" title="a run is stopped when the program reports more tokens than this (empty: no limit)">tokens per run <input id="tbtok" size="8" placeholder="no limit"></span>
    <span class="opt" title="a run is stopped after this many design-tool calls (empty: no limit)">tool calls per run <input id="tbcalls" size="5" placeholder="no limit"></span>
@@ -1526,6 +1527,7 @@ async function loadAssistants(){try{const j=await get('/api/assistants');$('acon
 let tbShown=null,tbTimer=null;
 async function loadTestBattery(){let j;try{j=await get('/api/testbattery')}catch(e){return}
   $('tbroot').textContent=j.folder;
+  if(!$('tbpar').value){$('tbpar').value=j.parallel;$('tbpar').title+=` (here: ${j.parallel}, for ${j.computer})`}
   if(!$('tbcats').dataset.done){$('tbcats').dataset.done=1;
     $('tbcats').innerHTML=j.categories.map((c,i)=>{const n=j.cases.filter(x=>x.category==c).length;
       return `<label title="${esc(j.cases.filter(x=>x.category==c).map(x=>x.name).join(', '))}"><input type="checkbox" value="${esc(c)}"${i==0?' checked':''}> ${esc(c)} (${n})</label>`}).join(' ')}

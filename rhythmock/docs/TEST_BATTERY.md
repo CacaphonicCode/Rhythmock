@@ -71,13 +71,16 @@ effort; `default` in a list means the program's own); `--helpers on|off|both`,
 combination is one run. Ctrl+C stops it the same way as Stop on the page.
 
 **Runs at the same time** (`--parallel N`, or "runs at the same time" on the
-page; default 4). Each run has its own workspace and its own rhythmock server.
+page; by default what suits the computer: one run per three logical cores, at
+most one per 1.5 GB of available memory, between 1 and 8 — 4 on a 12-core
+computer, 6 on 20 threads, 2 on 8, 1 on 4 or fewer; `testbattery.default_parallel`). Each run has its own workspace and its own rhythmock server.
 Most of a run is waiting for the AI model: in the first full trial (54 runs of
 the trivial cases, Claude Code, 2026-12-05) a run took 0.5-1.8 minutes, of which
 rhythmock's own work (its server, synthesis, checks, the grading) was 15-20 s of
-CPU and about 0.6 GB of memory. So four at once finish about four times sooner
-on a computer with 8 or more cores, and use no more tokens in all (but a 5-hour
-window sooner). With many more at once, the larger cases compete for the CPU and
+CPU and about 0.6 GB of memory. So several at once finish that many times sooner,
+and use no more tokens in all (but a 5-hour window sooner). The moderate cases
+keep about one core busy each (250-680 s of CPU in 4-12 minutes) and their grading
+runs SPICE besides, hence a run per three cores. With many more at once, the larger cases compete for the CPU and
 their "minutes" stretch (CPU time does not). Programs that reach rhythmock only at
 the fixed address (Antigravity, and programs not yet verified) run one at a time.
 The grading after each run is one at a time. A stop stops every running run;
