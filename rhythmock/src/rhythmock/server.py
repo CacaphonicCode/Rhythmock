@@ -333,9 +333,10 @@ def main(argv: list[str] | None = None):
                          "UI opened earlier with `rhythmock ui`, the server runs without its own UI")
     ap.add_argument("--fixed-workspace", action="store_true",
                     help="the web UI may not switch to another workspace or kit (used by `agent prompt` runs)")
-    ap.add_argument("--exit-with-parent", action="store_true",
+    ap.add_argument("--exit-with-parent", nargs="?", type=int, const=0, default=None, metavar="PID",
                     help="stop when the program that started this one is gone (an agent run's own server, so that "
-                         "it never outlives its run and keeps its port)")
+                         "it never outlives its run and keeps its port). Give that program's process id: then a "
+                         "run that ended while this server was still starting is noticed too")
     ap.add_argument("--no-auto", action="store_true",
                     help="hide the auto_place / add_power_straps / auto_route helper tools")
     a = ap.parse_args(argv)
@@ -377,8 +378,11 @@ def main(argv: list[str] | None = None):
             except OSError:
                 pass
     threading.Thread(target=heartbeat, daemon=True).start()
-    if a.exit_with_parent:
-        parent = os.getppid()
+    if a.exit_with_parent is not None:
+        # The parent's id as the run gave it, not as read here: a run that ended while this server
+        # was starting has already handed it to another parent (process 1), so reading it now
+        # would wait for that one, for ever. A changed parent also can't be fooled by a reused id.
+        parent = a.exit_with_parent or os.getppid()
 
         def watch_parent():                     # the run that started this server ended without stopping it
             while os.getppid() == parent:       # (killed, or interrupted at an awkward moment): end too

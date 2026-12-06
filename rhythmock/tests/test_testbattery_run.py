@@ -383,6 +383,28 @@ def test_a_run_s_server_does_not_outlive_the_run_that_started_it(tmp_path):
             os.kill(int(line.split(":")[0]), 9)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="reads /proc")
+def test_a_run_that_ends_while_its_server_starts_leaves_no_server(tmp_path):
+    """Found 2026-12-05: three servers outlived test runs that ended while the server was
+    still starting; it then took process 1 for its run and waited on it for ever. The run
+    now gives its own process id, and the server sees at once that it is not its parent."""
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    ws = tmp_path / "ws"
+    starter = ("import os, subprocess, sys; subprocess.Popen([sys.executable, '-m', 'rhythmock.server', '--workspace', "
+               f"{str(ws)!r}, '--transport', 'streamable-http', '--port', '{port}', '--ui-port', '0', "
+               "'--fixed-workspace', '--exit-with-parent', str(os.getpid())], start_new_session=True)")
+    try:
+        subprocess.run([sys.executable, "-c", starter], check=True)     # the run ends at once
+        assert _wait_until(lambda: not _processes_mentioning(f"--port {port} "), 60), \
+            f"the server outlived its run: {_processes_mentioning(f'--port {port} ')}"
+    finally:
+        for line in _processes_mentioning(f"--port {port} "):
+            os.kill(int(line.split(":")[0]), 9)
+
+
 # ------------------------------------------------- runs at the same time; CPU time per run
 
 def test_the_cpu_model_is_named():
