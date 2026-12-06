@@ -209,14 +209,23 @@ def build_server(session: Session, host: str = "127.0.0.1", port: int = 8765) ->
 
 
 def _relaying_app(app):
-    """The MCP app, passing every HTTP request on to another port while the page lends its
-    address to a test of a program connected once (agent_pause.relay_target)."""
+    """The MCP app, passing every HTTP request on to a run's own server while the page lends
+    its address to runs of a program connected once (agent_pause): with several at once,
+    each request goes to its own run (agent_pause.route)."""
     async def wrapped(scope, receive, send):
         if scope["type"] == "http":
             from . import agent_pause
-            to = agent_pause.relay_target()
-            if to:
-                return await _relay(scope, receive, send, to)
+            if agent_pause.relay_targets():
+                session = dict(scope.get("headers") or []).get(b"mcp-session-id")
+                to = agent_pause.route(scope.get("client"), session.decode("latin-1") if session else None)
+                if to:
+                    return await _relay(scope, receive, send, to)
+                await send({"type": "http.response.start", "status": 503,
+                            "headers": [(b"content-type", b"text/plain")]})
+                await send({"type": "http.response.body", "body": (
+                    "rhythmock: this address is lent to several test runs at once, and this request could not "
+                    "be told to belong to one of them (its program was not started by one of the runs)").encode()})
+                return
         await app(scope, receive, send)
     return wrapped
 
@@ -260,6 +269,10 @@ async def _relay(scope, receive, send, to: int):
                     "body": f"rhythmock: this address is lent to a test run at port {to}, which did not answer: {e}".encode()})
         return
     status = getattr(resp, "status", None) or resp.code
+    session = resp.headers.get("mcp-session-id")
+    if session:                                       # later requests of this session: the same run
+        from . import agent_pause
+        agent_pause.remember_session(session, to)
     out = [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in resp.headers.items()
            if k.lower() not in _HOP]
     await send({"type": "http.response.start", "status": status, "headers": out})

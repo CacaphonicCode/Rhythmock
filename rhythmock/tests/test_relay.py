@@ -108,3 +108,83 @@ def test_a_connected_once_program_runs_only_where_the_page_lends_its_address(tmp
         assert testbattery.check_programs(combos, str(conf)) == []
     finally:
         busy.close()
+
+
+# A run of a program connected once: it borrows the page's address, then starts its agent,
+# which knows only the page's address (as Antigravity), and makes a few calls there.
+RUN = r'''
+import json, os, subprocess, sys
+from rhythmock import agent_pause
+page, own = int(sys.argv[1]), int(sys.argv[2])
+agent_pause.start_relay(page, own, f"run at {own}")
+agent = """
+import json, sys, time
+from rhythmock import client
+for _ in range(5):
+    r = client.call_tool(f"http://127.0.0.1:{sys.argv[1]}/mcp", "list_designs")
+    print(json.loads(r["text"])["workspace"] if not r["error"] else "ERROR " + r["text"], flush=True)
+    time.sleep(0.2)
+"""
+print(subprocess.run([sys.executable, "-c", agent, str(page)], capture_output=True, text=True).stdout, end="")
+agent_pause.end_relay()
+'''
+
+
+@pytest.mark.skipif(not agent_pause.routes_by_caller(), reason="tells callers apart from /proc (Linux)")
+def test_runs_borrowing_the_page_s_address_side_by_side_each_reach_their_own(pdk, tmp_path, monkeypatch):
+    """Asked 2026-12-06: Antigravity runs in a test battery go side by side, not in turns.
+    Each request at the page's address goes to the run whose program made it."""
+    monkeypatch.setenv("RHYTHMOCK_USER_DATA", str(tmp_path / "ud"))
+    monkeypatch.setenv("RHYTHMOCK_DECK_MODE", "off")
+    monkeypatch.setattr(agent_pause, "_tokens", set())
+    monkeypatch.setattr(agent_pause, "_sessions", {})
+    page_port = _free_port()
+    monkeypatch.setattr(agent_pause, "serving_port", page_port)
+    page_ws = tmp_path / "page"
+    page_ws.mkdir()
+    page = _http_server(build_server(Session(pdk, page_ws), "127.0.0.1", page_port), "127.0.0.1", page_port)
+    import anyio
+    t = threading.Thread(target=lambda: anyio.run(page.serve), daemon=True)
+    t.start()
+    servers, runs = [], []
+    env = {**os.environ, **agent_pause.relay_env()}
+    try:
+        workspaces = {}
+        for name in ("a", "b", "c"):
+            ws, port = tmp_path / name, _free_port()
+            ws.mkdir()
+            servers.append(subprocess.Popen([sys.executable, "-m", "rhythmock.server", "--workspace", str(ws),
+                                             "--ui-port", "0", "--transport", "streamable-http", "--port", str(port)],
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env))
+            workspaces[port] = str(ws)
+        _wait(page_port)
+        for port, proc in zip(workspaces, servers):
+            _wait(port, proc)
+        runs = {port: subprocess.Popen([sys.executable, "-c", RUN, str(page_port), str(port)], env=env,
+                                       stdout=subprocess.PIPE, text=True) for port in workspaces}
+        for port, run in runs.items():
+            seen = run.communicate(timeout=120)[0].split()
+            assert seen == [workspaces[port]] * 5, (port, seen)        # every call reached its own run
+        assert agent_pause.relay_targets() == {}
+    finally:
+        page.should_exit = True
+        t.join(timeout=10)
+        for p in servers:
+            p.terminate()
+            p.wait(timeout=10)
+
+
+def test_how_a_request_is_routed(monkeypatch):
+    targets = {101: {"to": 9101}, 202: {"to": 9202}}
+    monkeypatch.setattr(agent_pause, "relay_targets", lambda: dict(targets))
+    monkeypatch.setattr(agent_pause, "_sessions", {"s-b": 9202, "s-gone": 9999})
+    monkeypatch.setattr(agent_pause, "serving_port", 8765)
+    parents = {555: 101, 777: 1}
+    monkeypatch.setattr(agent_pause, "_parent", parents.get)
+    monkeypatch.setattr(agent_pause, "caller_pid", lambda port, server: {40001: 555, 40002: 777}.get(port))
+    assert agent_pause.route(("127.0.0.1", 40001), "s-b") == 9202            # its session decides
+    assert agent_pause.route(("127.0.0.1", 40001), None) == 9101             # else the run that started it
+    assert agent_pause.route(("127.0.0.1", 40001), "s-gone") == 9101         # a session of a run that ended
+    assert agent_pause.route(("127.0.0.1", 40002), None) is None             # started by no run: not told
+    targets.pop(202)
+    assert agent_pause.route(("127.0.0.1", 40002), None) == 9101             # one run borrowing: that one

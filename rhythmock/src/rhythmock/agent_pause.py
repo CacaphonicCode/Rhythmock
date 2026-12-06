@@ -82,17 +82,24 @@ def relay_offered(port: int) -> bool:
     return v.split(":", 1)[0] == str(port) and ":" in v
 
 
-def relay_file(port: int):
+def relay_dir(port: int):
     from .userdata import user_data
-    return user_data() / "agents" / f"relay-{port}.json"
+    return user_data() / "agents" / f"relay-{port}"
+
+
+def relay_file(port: int, pid: int | None = None):
+    """One run's request to borrow the page's address `port`: several runs may borrow it at
+    once (a test battery runs a program connected once side by side); the page tells their
+    calls apart (route)."""
+    return relay_dir(port) / f"{pid or _os.getpid()}.json"
 
 
 def start_relay(port: int, to: int, why: str):
-    """In an agent run: ask the page holding `port` to pass its requests on to `to`."""
+    """In an agent run: ask the page holding `port` to pass this run's requests on to `to`."""
     token = _os.environ.get(RELAY_ENV, "").split(":", 1)[-1]
     f = relay_file(port)
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_name(f"{f.name}.tmp{_os.getpid()}")
+    tmp = f.with_name(f"{f.name}.tmp")
     tmp.write_text(_json.dumps({"token": token, "to": to, "pid": _os.getpid(), "why": why, "since": time.time()}))
     _os.replace(tmp, f)
     _written.append(f)
@@ -117,24 +124,110 @@ def _alive(pid) -> bool:
         return False
 
 
-def relay_target() -> int | None:
-    """In the page: the port its MCP requests are passed on to now, or None."""
+def relay_targets() -> dict[int, dict]:
+    """In the page: the runs borrowing its address now, {the run's process id: its request}."""
     if serving_port is None or not _tokens:
+        return {}
+    out = {}
+    for f in sorted(relay_dir(serving_port).glob("*.json")) if relay_dir(serving_port).is_dir() else []:
+        try:
+            r = _json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if r.get("token") in _tokens and _alive(r.get("pid")) and isinstance(r.get("to"), int):
+            out[int(r["pid"])] = r
+    return out
+
+
+def relay_target() -> int | None:
+    """In the page: the port its MCP requests go to when one run borrows its address."""
+    t = relay_targets()
+    return next(iter(t.values()))["to"] if len(t) == 1 else None
+
+
+_sessions: dict[str, int] = {}       # MCP session id -> the port of the run whose server made it
+
+
+def remember_session(session: str, to: int):
+    _sessions[session] = to
+
+
+def route(client: tuple | None, session: str | None) -> int | None:
+    """In the page: where one request at its address goes while runs borrow it. A request
+    in an MCP session goes to the run whose server made the session; a first request (no
+    session yet) to the run that started the calling program: the process that opened the
+    connection, followed up through its parents to a run that borrows the address
+    (Linux: /proc). One run borrowing: that one. None: it cannot be told."""
+    targets = relay_targets()
+    if not targets:
         return None
-    try:
-        r = _json.loads(relay_file(serving_port).read_text())
-    except (OSError, ValueError):
-        return None
-    if r.get("token") in _tokens and _alive(r.get("pid")) and isinstance(r.get("to"), int):
-        return r["to"]
+    ports = {r["to"] for r in targets.values()}
+    if session and _sessions.get(session) in ports:
+        return _sessions[session]
+    if len(targets) == 1:
+        return next(iter(ports))
+    pid = caller_pid(client[1], serving_port) if client and client[1] else None
+    for _ in range(64):
+        if not pid or pid <= 1:
+            return None
+        if pid in targets:
+            return targets[pid]["to"]
+        pid = _parent(pid)
     return None
+
+
+def routes_by_caller() -> bool:
+    """Can the page tell which process made a request (so runs of a program connected once
+    can go side by side)? Linux and WSL: yes, from /proc."""
+    return _os.path.exists("/proc/net/tcp")
+
+
+def caller_pid(client_port: int, server_port: int) -> int | None:
+    """The process that holds the connection from `client_port` to `server_port` (Linux)."""
+    inode = None
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            lines = open(table).read().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            parts = line.split()
+            try:
+                local, remote = int(parts[1].rsplit(":", 1)[1], 16), int(parts[2].rsplit(":", 1)[1], 16)
+            except (IndexError, ValueError):
+                continue
+            if local == client_port and remote == server_port:
+                inode = parts[9]
+                break
+        if inode:
+            break
+    if not inode or inode == "0":
+        return None
+    target = f"socket:[{inode}]"
+    for pid in _os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            for fd in _os.listdir(f"/proc/{pid}/fd"):
+                if _os.readlink(f"/proc/{pid}/fd/{fd}") == target:
+                    return int(pid)
+        except OSError:
+            continue
+    return None
+
+
+def _parent(pid: int) -> int | None:
+    try:
+        stat = open(f"/proc/{pid}/stat").read()
+        return int(stat.rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def relaying() -> str | None:
     """In the page: why its address is lent out now (for refusing the page's own agent tasks)."""
-    if relay_target() is None:
+    t = relay_targets()
+    if not t:
         return None
-    try:
-        return _json.loads(relay_file(serving_port).read_text()).get("why") or "a test"
-    except (OSError, ValueError):
-        return "a test"
+    whys = [r.get("why") or "a test" for r in t.values()]
+    return whys[0] if len(whys) == 1 else f"{len(whys)} test runs ({whys[0]}, ...)"
