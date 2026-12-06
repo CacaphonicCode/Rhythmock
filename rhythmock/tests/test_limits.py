@@ -188,3 +188,16 @@ def test_a_run_whose_port_is_taken_meanwhile_starts_its_server_on_another(tmp_pa
             log.close()
     finally:
         taken.close()
+
+
+@pytest.mark.parametrize("cores,free_gb,expected", [
+    (12, 41.0, 4), (20, 30.0, 6), (8, 16.0, 2), (4, 8.0, 1), (2, 4.0, 1),
+    (64, 200.0, 8),            # never more than 8 by default
+    (20, 4.0, 2),              # little free memory: fewer
+    (12, None, 4),             # memory unknown: by the cores alone
+])
+def test_the_default_number_of_runs_at_once_suits_the_computer(monkeypatch, cores, free_gb, expected):
+    import os
+    monkeypatch.setattr(os, "cpu_count", lambda: cores)
+    monkeypatch.setattr(B, "_free_memory_gb", lambda: free_gb)
+    assert B.default_parallel() == expected
