@@ -24,6 +24,7 @@ first run. Run these in the top folder:
     pixi run rhythmock --pdk gf180mcu doctor                        # check a kit
     pixi run rhythmock tool --list                                  # every tool an agent has, for scripts too
     pixi run test-battery --cases 1 --models sonnet --dry-run       # the AI test battery: what would run (drop --dry-run to run; costs tokens)
+    pixi run test-battery --cases 2 --models opus --queue-add       # queue it instead; then: pixi run test-battery --queue (one after another, waits at usage limits)
 
 More: `README.md` (user manual), `rhythmock/README.md` (command reference),
 `rhythmock/RESTART_GUIDE.md` (installing by hand, other platforms).

@@ -250,17 +250,10 @@ def _fixed_address_programs(combos: list[dict], assistant: str | None, assistant
     return fixed
 
 
-def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assistants_path: str | None,
-                minutes: float, max_tokens: int | None, max_calls: int | None, spice_vectors: int,
-                pdk: str | None = None, out=print, parallel: int = 1) -> dict:
-    """Run every combination not done yet in `folder` (so a stopped test battery resumes),
-    `parallel` at the same time, grade each, and write RESULTS.md / results.json over all runs.
-    Programs connected at the fixed address run one at a time whatever `parallel` says; the
-    grading is one at a time. A stop (Ctrl+C, the page's Stop) stops every running run; none
-    of them is graded, so carrying on runs them again."""
-    import threading
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-    parallel = max(1, int(parallel or 1))
+def prepare(folder: Path, combos: list[dict], *, assistant, assistants_path, minutes, max_tokens, max_calls,
+            spice_vectors, pdk, parallel) -> dict:
+    """The battery's folder and its plan (battery.json), written once: carrying on, and
+    a battery waiting in the queue, read it back (saved_plan)."""
     folder.mkdir(parents=True, exist_ok=True)
     meta = folder / "battery.json"
     settings = {"assistant": assistant, "assistants": assistants_path, "minutes": minutes, "max_tokens": max_tokens,
@@ -270,8 +263,29 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
         meta.write_text(json.dumps({"started": time.strftime("%Y-%m-%d %H:%M:%S"), "settings": settings,
                                     "runs": [c["key"] for c in combos],
                                     "plan": [{**c, "case": c["case"]["name"]} for c in combos]}, indent=1))
+    return settings
+
+
+def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assistants_path: str | None,
+                minutes: float, max_tokens: int | None, max_calls: int | None, spice_vectors: int,
+                pdk: str | None = None, out=print, parallel: int = 1, wait_for_limits: bool = True) -> dict:
+    """Run every combination not done yet in `folder` (so a stopped test battery resumes),
+    `parallel` at the same time, grade each, and write RESULTS.md / results.json over all runs.
+    Programs connected at the fixed address run one at a time whatever `parallel` says; the
+    grading is one at a time. A stop (Ctrl+C, the page's Stop) stops every running run; none
+    of them is graded, so carrying on runs them again. A run cut off by the provider's usage
+    limit (limits.py) is not graded either: the battery waits until the limit resets and
+    runs it again (wait_for_limits=False: it stops instead, to carry on later)."""
+    import threading
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    parallel = max(1, int(parallel or 1))
+    settings = prepare(folder, combos, assistant=assistant, assistants_path=assistants_path, minutes=minutes,
+                       max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk,
+                       parallel=parallel)
     fixed = _fixed_address_programs(combos, assistant, assistants_path) if parallel > 1 else set()
     stopping, fixed_turn, grading = threading.Event(), threading.Lock(), threading.Lock()
+    limit = _Limit(folder, out, stopping)
+    (folder / "waiting.json").unlink(missing_ok=True)
     slots = list(range(parallel))
     slot_lock = threading.Lock()
 
@@ -296,12 +310,29 @@ def run_battery(folder: Path, combos: list[dict], *, assistant: str | None, assi
                 turn.acquire()
             if stopping.is_set():
                 return
-            out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
-            res = run_one(run_dir, c, assistant=program, assistants_path=assistants_path, minutes=minutes,
-                          max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk,
-                          stopping=stopping, grading=grading, release=turn,
-                          mcp_port=None if (turn or parallel == 1) else 9100 + 20 * slot,
-                          computer_info=settings["computer"])
+            while True:
+                limit.wait()                          # a usage limit seen by any run: until it resets
+                if stopping.is_set():
+                    return
+                out(f"[{k}/{len(combos)}] {c['key']}: running (log: {run_dir / 'agent.log'})")
+                res = run_one(run_dir, c, assistant=program, assistants_path=assistants_path, minutes=minutes,
+                              max_tokens=max_tokens, max_calls=max_calls, spice_vectors=spice_vectors, pdk=pdk,
+                              stopping=stopping, grading=grading, release=turn,
+                              mcp_port=None if (turn or parallel == 1) else 9100 + 20 * slot,
+                              computer_info=settings["computer"])
+                if not (res and res.get("cut_off")):
+                    break
+                out(f"    cut off by the usage limit, not graded: {res['cut_off'].get('why')}")
+                aside = folder / "stopped" / f"{c['key']}-{time.strftime('%Y%m%d-%H%M%S')}-cut-off"
+                aside.parent.mkdir(exist_ok=True)
+                run_dir.rename(aside)
+                if not wait_for_limits:
+                    stopping.set()
+                    out("    the test battery stops here; carry on later (--resume, or Carry on on the page)")
+                    return
+                limit.hit(res["cut_off"])
+                if turn and not turn.locked():
+                    turn.acquire()
             if res:
                 out(f"    {res['gist']}")
         finally:
@@ -378,11 +409,56 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
             pass
     if stopped:
         return None
+    cut = _cut_off(ws)
+    if cut:                                           # the provider's usage limit, not the agent: never graded
+        (run_dir / "cut_off.json").write_text(json.dumps(cut, indent=1))
+        return {"cut_off": cut, "key": c["key"]}
     with grading if grading is not None else _nothing():
         res = grade(run_dir, c, ws, code, time.time() - t0, spice_vectors, pdk, cpu=cpu, computer_info=computer_info)
     (run_dir / "result.json").write_text(json.dumps(res, indent=1, default=str))
     (run_dir / "SUMMARY.md").write_text(summary_page(res))
     return res
+
+
+def _cut_off(ws: Path) -> dict | None:
+    """The agent run's note that the provider's usage limit stopped it (limits.py), if any."""
+    runs = sorted((ws / "runs").glob("*/summary.json")) if (ws / "runs").exists() else []
+    try:
+        return json.loads(runs[-1].read_text()).get("cut_off") if runs else None
+    except (OSError, ValueError):
+        return None
+
+
+class _Limit:
+    """A usage limit seen by one run holds every run of the battery until it resets: runs
+    started meanwhile would be cut off too. Written to waiting.json for the page."""
+
+    def __init__(self, folder: Path, out, stopping):
+        import threading
+        self.folder, self.out, self.stopping = folder, out, stopping
+        self.lock, self.until, self.why = threading.Lock(), 0.0, None
+
+    def hit(self, cut: dict):
+        from . import limits
+        with self.lock:
+            until = limits.wait_until(cut)
+            if until > self.until:
+                self.until, self.why = until, cut.get("why")
+                (self.folder / "waiting.json").write_text(json.dumps(
+                    {"since": time.time(), "until": until, "why": self.why,
+                     "resets_at": cut.get("resets_at")}, indent=1))
+                self.out(f"usage limit: {self.why}\n    waiting until {limits.describe(until)} "
+                         f"(reset {'at ' + limits.describe(cut.get('resets_at')) if cut.get('resets_at') else 'time not given'}); "
+                         "nothing starts meanwhile. Stop it to carry on later instead.")
+
+    def wait(self):
+        while not self.stopping.is_set():
+            with self.lock:
+                left = self.until - time.time()
+                if left <= 0:
+                    (self.folder / "waiting.json").unlink(missing_ok=True)
+                    return
+            self.stopping.wait(min(left, 5.0))
 
 
 class _nothing:
@@ -743,6 +819,27 @@ def start(form: dict, assistants_path: str | None = None) -> dict:
     return _launch(folder, args, assistants_path, len(combos))
 
 
+def queue_add_form(form: dict, assistants_path: str | None = None) -> dict:
+    """The page's form as a battery waiting at the end of the queue (planned as start()
+    plans it, run later by the queue)."""
+    combos = form_plan(form)
+    problems = check_programs(combos, assistants_path)
+    if problems:
+        raise CaseError("Not queued:\n" + "\n".join(problems))
+    word = _safe(str(form.get("name") or "test"))
+    folder = results_root() / f"{time.strftime('%Y%m%d-%H%M')}-{word}"
+    k = 2
+    while folder.exists():
+        folder = results_root() / f"{time.strftime('%Y%m%d-%H%M')}-{word}-{k}"
+        k += 1
+    num = lambda key, kind: kind(form[key]) if form.get(key) not in (None, "") else None
+    prepare(folder, combos, assistant=None, assistants_path=assistants_path, minutes=num("minutes", float) or 30.0,
+            max_tokens=num("max_tokens", int), max_calls=num("max_calls", int), spice_vectors=24, pdk=None,
+            parallel=num("parallel", int) or 1)
+    names = queue_add(folder)
+    return {"name": folder.name, "position": names.index(folder.name) + 1, "queued": len(names), "runs": len(combos)}
+
+
 def resume(name: str, assistants_path: str | None = None) -> dict:
     """Carry on with a test battery that was stopped: the runs it has not finished."""
     folder = folder_of(name)
@@ -808,7 +905,8 @@ def overview() -> list[dict]:
     """The test batteries in USER-DATA/test-battery, newest first, with their progress."""
     root = results_root()
     out = []
-    for folder in sorted((f for f in root.glob("*") if f.is_dir()), reverse=True) if root.exists() else []:
+    for folder in sorted((f for f in root.glob("*") if f.is_dir() and f.name != "queue-process"),
+                         reverse=True) if root.exists() else []:
         try:
             saved = json.loads((folder / "battery.json").read_text())
         except (OSError, ValueError):
@@ -817,9 +915,12 @@ def overview() -> list[dict]:
             saved = {"runs": []}
         done = sum((folder / "runs" / k / "result.json").exists() for k in saved["runs"])
         is_running = running(folder)
+        state = "running" if is_running else ("finished" if saved["runs"] and done == len(saved["runs"]) else
+                                              "queued" if folder.name in queue_names() else "stopped")
+        if is_running and (folder / "waiting.json").exists():
+            state = "waiting for the usage limit"
         out.append({"name": folder.name, "started": saved.get("started"), "runs": len(saved["runs"]), "done": done,
-                    "running": is_running, "state": "running" if is_running else
-                    ("finished" if saved["runs"] and done == len(saved["runs"]) else "stopped")})
+                    "running": is_running, "state": state})
     return out
 
 
@@ -847,7 +948,16 @@ def progress(name: str) -> dict:
     log = folder / "test-battery.log"
     tail = log.read_text(errors="replace").splitlines()[-25:] if log.exists() else []
     page = folder / "RESULTS.md"
+    try:
+        waiting = json.loads((folder / "waiting.json").read_text()) if is_running else None
+    except (OSError, ValueError):
+        waiting = None
+    if waiting:
+        from . import limits
+        waiting["text"] = (f"waiting for the usage limit until {limits.describe(waiting.get('until'))}: "
+                           f"{waiting.get('why')}")
     return {"name": name, "folder": str(folder), "running": is_running, "settings": settings, "runs": runs,
+            "waiting": waiting,
             "computer": computer_text((settings or {}).get("computer")) if (settings or {}).get("computer") else None,
             "log": str(log), "follow": f'tail -f "{log}"', "log_tail": "\n".join(tail),
             "results_page": str(page) if page.exists() else None,
@@ -880,6 +990,142 @@ def picture(name: str, key: str) -> bytes:
     if "/" in key or ".." in key or not path.is_file():
         raise CaseError(f"no picture of the run {key!r} in {name}")
     return path.read_bytes()
+
+
+# ---------------------------------------------------------------------- the queue
+# Test batteries waiting their turn, most important first: one process runs them one after
+# another (`pixi run test-battery --queue`, or Start the queue on the page). A usage limit
+# holds it until the limit resets; if the allowance runs out for good, the most important
+# batteries were run first. queue.json in the results folder: {"batteries": [names]}.
+
+def queue_file() -> Path:
+    return results_root() / "queue.json"
+
+
+def queue_names() -> list[str]:
+    try:
+        return [str(n) for n in json.loads(queue_file().read_text()).get("batteries", [])]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _queue_write(names: list[str]):
+    f = queue_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_name(f"queue.json.tmp{os.getpid()}")
+    tmp.write_text(json.dumps({"batteries": list(dict.fromkeys(names))}, indent=1))
+    os.replace(tmp, f)
+
+
+def queue_add(folder: Path) -> list[str]:
+    """Put a prepared battery (its folder with battery.json) at the end of the queue."""
+    names = queue_names()
+    if folder.name not in names:
+        names.append(folder.name)
+    _queue_write(names)
+    return names
+
+
+def queue_move(name: str, where: str) -> list[str]:
+    """where: up, down, top, bottom or remove (the battery's folder stays)."""
+    names = queue_names()
+    if name not in names:
+        raise CaseError(f"{name} is not in the queue")
+    i = names.index(name)
+    names.pop(i)
+    if where != "remove":
+        j = {"up": max(0, i - 1), "down": min(len(names), i + 1), "top": 0, "bottom": len(names)}.get(where)
+        if j is None:
+            raise CaseError(f"move it up, down, top, bottom or remove, not {where!r}")
+        names.insert(j, name)
+    _queue_write(names)
+    return names
+
+
+def finished(folder: Path) -> bool:
+    try:
+        keys = json.loads((folder / "battery.json").read_text())["runs"]
+    except (OSError, ValueError, KeyError):
+        return False
+    return bool(keys) and all((folder / "runs" / k / "result.json").exists() for k in keys)
+
+
+def queue_view() -> dict:
+    """The queue in order, with each battery's progress, and whether it is being run."""
+    by = {b["name"]: b for b in overview()}
+    items = [by.get(n) or {"name": n, "state": "missing", "runs": 0, "done": 0} for n in queue_names()]
+    return {"batteries": items, "running": queue_running(), "log": str(results_root() / "queue.log")}
+
+
+def queue_running() -> bool:
+    return running(results_root() / "queue-process")
+
+
+def run_queue(out=print, stop_when_empty: bool = True) -> int:
+    """Run the queue: the first battery not finished, then the next (the order is read
+    again after each, so it can be changed meanwhile), until none is left. A stop (Ctrl+C,
+    the page's Stop) ends the queue; what is not finished stays queued."""
+    done_any = 0
+    while True:
+        todo = [n for n in queue_names() if (results_root() / n / "battery.json").exists()
+                and not finished(results_root() / n)]
+        if not todo:
+            out("The queue is empty: every queued test battery is finished." if done_any else "Nothing is queued.")
+            return 0
+        folder = results_root() / todo[0]
+        combos, saved = saved_plan(folder)
+        out(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}: test battery {folder.name} "
+            f"({len(todo)} in the queue, this one first) =====")
+        (folder / "process.json").write_text(json.dumps({"pid": os.getpid(), "started": time.time(), "queue": True}))
+        try:
+            done = run_battery(folder, combos, assistant=saved["assistant"], assistants_path=saved.get("assistants"),
+                               minutes=saved["minutes"], max_tokens=saved["max_tokens"], max_calls=saved["max_calls"],
+                               spice_vectors=saved["spice_vectors"], pdk=saved.get("pdk"),
+                               parallel=saved.get("parallel") or 1, out=out)
+        except KeyboardInterrupt:
+            out(f"\nThe queue stopped during {folder.name}; it stays queued. Carry on: pixi run test-battery --queue")
+            return 130
+        done_any += 1
+        out(f"{folder.name}: {done['runs']} run(s) graded.\n" + where_text(folder))
+        if not finished(folder):              # stopped by a cut-off without waiting, or a failure: do not loop on it
+            out(f"{folder.name} did not finish; the queue stops here. Carry on: pixi run test-battery --queue")
+            return 1
+
+
+def queue_start(assistants_path: str | None = None) -> dict:
+    """Run the queue in the background (from the page)."""
+    if queue_running():
+        raise CaseError("the queue is running already")
+    if not any(not finished(results_root() / n) for n in queue_names()):
+        raise CaseError("nothing is waiting in the queue: add a test battery to it first")
+    marker = results_root() / "queue-process"
+    marker.mkdir(parents=True, exist_ok=True)
+    log = results_root() / "queue.log"
+    with open(log, "a") as fh:
+        fh.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}: the queue started from the web page =====\n")
+        fh.flush()
+        p = subprocess.Popen([sys.executable, str(SCRIPT), "--queue"], cwd=str(SCRIPT.parents[2]), stdout=fh,
+                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
+                             env={**os.environ, "PYTHONUNBUFFERED": "1", **_relay_env()})
+    _STARTED[p.pid] = p
+    (marker / "process.json").write_text(json.dumps({"pid": p.pid, "started": time.time()}))
+    return {"log": str(log), "follow": f'tail -f "{log}"'}
+
+
+def queue_stop() -> dict:
+    marker = results_root() / "queue-process"
+    if not queue_running():
+        return {"stopped": False, "why": "the queue is not running"}
+    info = json.loads((marker / "process.json").read_text())
+    sig = signal.SIGTERM if info.get("stop_asked") else signal.SIGINT
+    try:
+        os.killpg(info["pid"], sig)
+    except OSError:
+        os.kill(info["pid"], sig)
+    info["stop_asked"] = time.time()
+    (marker / "process.json").write_text(json.dumps(info))
+    return {"stopped": True, "how": "after the running agent has written its report" if sig == signal.SIGINT
+            else "at once"}
 
 
 def chart(name: str, file: str) -> bytes:

@@ -302,6 +302,8 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._send(200, _tb.picture(q.get("name", ""), q.get("key", "")), "image/png")
                     except _tb.CaseError as e:
                         return self._json({"error": str(e)}, 404)
+                if u.path == "/api/testbattery/queue":
+                    return self._json(_tb.queue_view())
                 if u.path == "/api/testbattery/runs":
                     try:
                         return self._json(_tb.progress(q.get("name", "")))
@@ -446,6 +448,14 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                         return self._json({"result": _tb.start(req, str(apath()))})
                     if u.path == "/api/testbattery/resume":
                         return self._json({"result": _tb.resume(str(req.get("name", "")), str(apath()))})
+                    if u.path == "/api/testbattery/queue/add":
+                        return self._json({"result": _tb.queue_add_form(req, str(apath()))})
+                    if u.path == "/api/testbattery/queue/move":
+                        return self._json({"result": _tb.queue_move(str(req.get("name", "")), str(req.get("where", "")))})
+                    if u.path == "/api/testbattery/queue/start":
+                        return self._json({"result": _tb.queue_start(str(apath()))})
+                    if u.path == "/api/testbattery/queue/stop":
+                        return self._json({"result": _tb.queue_stop()})
                     if u.path == "/api/testbattery/open":
                         wname = _tb.open_run(str(req.get("name", "")), str(req.get("key", "")))
                         return self._json({"result": {"copied_as": wname, **switch_to(wname)}})
@@ -942,15 +952,17 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
   <div id="tbuses"></div>
   <div class="row"><button id="tbadd" onclick="tbAddUse()">+ another agent program</button></div>
   <div class="row"><span class="opt" title="auto_place, auto_route and add_power_straps: rhythmock's tools that place the cells and draw the wiring automatically. Offered: the test mostly measures whether the agent drives the steps sensibly. Not offered: the agent must place and wire the layout itself, which is far harder. Both: every case is run both ways">automatic layout tools <select id="tbhelpers"><option value="both">both: offered, and not offered</option><option value="on">offered</option><option value="off">not offered (the agent lays out by hand)</option></select></span>
-   <span class="opt" title="how many agent runs go at the same time. Codex, Antigravity, OpenCode and Copilot still run one at a time (they all reach rhythmock at the same fixed address); the grading after each run is one at a time. More at once finishes sooner but uses the AI allowance faster, and the runs share this computer">runs at the same time <input id="tbpar" type="number" min="1" max="16" value="1" style="width:4em"></span>
+   <span class="opt" title="how many agent runs go at the same time (4 suits a computer with 8 or more cores: most of a run is waiting for the AI model). Programs that reach rhythmock only at the fixed address (Antigravity, and programs not yet verified) run one at a time; the grading after each run is one at a time. More at once finishes sooner but uses a 5-hour window faster (not more tokens in all), and the runs share this computer">runs at the same time <input id="tbpar" type="number" min="1" max="16" value="4" style="width:4em"></span>
    <span class="opt" title="a run is stopped after this long">minutes per run <input id="tbmin" size="4" value="30"></span>
    <span class="opt" title="a run is stopped when the program reports more tokens than this (empty: no limit)">tokens per run <input id="tbtok" size="8" placeholder="no limit"></span>
    <span class="opt" title="a run is stopped after this many design-tool calls (empty: no limit)">tool calls per run <input id="tbcalls" size="5" placeholder="no limit"></span>
    <span class="opt" title="a word for the results folder">name <input id="tbname" size="10" value="test"></span></div>
   <div class="row"><button id="tblist" onclick="tbPlan()" title="what would run; starts nothing">List the runs</button>
-   <button id="tbstart" class="primary" onclick="tbStart()">Start...</button></div>
+   <button id="tbstart" class="primary" onclick="tbStart()">Start...</button>
+   <button id="tbqueueadd" onclick="tbQueueAdd()" title="does not start it: puts it at the end of the queue below, which runs its test batteries one after another, the first first. A usage limit holds the queue until the limit resets; if the allowance runs out, the batteries at the top were run first">Add to the queue</button></div>
   <pre id="tbplan" class="out" style="display:none;max-height:30vh"></pre>
  </details>
+ <div id="tbqueue"></div>
  <div id="tball"></div>
  <div id="tbshow"></div>
  <h3>Other ways to use an agent</h3>
@@ -1565,8 +1577,24 @@ async function tbStart(){const r=await tbPlan();if(!r)return;if(r.problems.lengt
   const f=tbForm();if(!confirm(`Start ${r.runs.length} agent run(s), ${(+f.parallel||1)>1?(+f.parallel)+' at the same time':'one after another'}, up to ${f.minutes||30} minutes each?\n\nEvery run uses the agent program's AI allowance (tokens, money). You can stop it here at any time.`))return;
   try{const s=await post('/api/testbattery/start',f);say(`test battery ${s.name} started: ${s.runs} run(s)`,1);$('tbnew').open=false;tbShown=s.name;await loadTestBattery();tbShow(s.name)}
   catch(e){say(String(e.message||e))}}
-function tbList(all){$('tball').innerHTML=!all.length?'':`<table class="runs"><tr><th>test battery</th><th>state</th><th>runs done</th><th></th></tr>`+all.map(b=>
-  `<tr><td>${esc(b.name)}</td><td>${b.state=='running'?'<span class="pill warn">running</span>':b.state=='finished'?'<span class="pill ok">finished</span>':'<span class="pill">stopped</span>'}</td>
+async function tbQueueAdd(){const r=await tbPlan();if(!r)return;if(r.problems.length){say('not queued: see the list below the buttons');return}
+  try{const q=await post('/api/testbattery/queue/add',tbForm());say(`${q.name} queued as number ${q.position} of ${q.queued} (${q.runs} run(s))`,1);
+   $('tbnew').open=false;await loadTestBattery()}catch(e){say(String(e.message||e))}}
+async function tbQueue(){let q;try{q=await get('/api/testbattery/queue')}catch(e){return}const box=$('tbqueue');
+  if(!q.batteries.length){box.innerHTML='';return}
+  box.innerHTML=`<div class="card"><b>The queue</b> <span class="muted">(one after another, the first first; a usage limit holds it until the limit resets)</span>
+   ${q.running?'<span class="pill warn">running</span>':''}
+   <table class="runs">${q.batteries.map((b,i)=>`<tr><td>${i+1}.</td><td>${esc(b.name)}</td><td>${esc(b.state)}</td><td>${b.done} of ${b.runs}</td>
+    <td><button data-q="up" data-name="${esc(b.name)}" title="earlier">&uarr;</button><button data-q="down" data-name="${esc(b.name)}" title="later">&darr;</button>
+    <button data-q="remove" data-name="${esc(b.name)}" title="out of the queue (its folder and results stay)">&times;</button></td></tr>`).join('')}</table>
+   <div class="row">${q.running?'<button id="tbqstop">Stop the queue</button>':'<button id="tbqstart" class="primary">Start the queue...</button>'}
+    <span class="muted">its log: <code>tail -f "${esc(q.log)}"</code></span></div></div>`;
+  for(const b of box.querySelectorAll('[data-q]'))b.onclick=async()=>{try{await post('/api/testbattery/queue/move',{name:b.dataset.name,where:b.dataset.q})}catch(e){say(String(e.message||e))}tbQueue()};
+  if($('tbqstart'))$('tbqstart').onclick=async()=>{if(!confirm('Start the queue: its test batteries run one after another, each with its own settings. Every run uses the agent program\'s AI allowance; at a usage limit the queue waits until the limit resets.'))return;
+   try{await post('/api/testbattery/queue/start',{});say('the queue started',1)}catch(e){say(String(e.message||e))}loadTestBattery()};
+  if($('tbqstop'))$('tbqstop').onclick=async()=>{try{const r=await post('/api/testbattery/queue/stop',{});say(r.stopped?'stopping the queue '+r.how:r.why,1)}catch(e){say(String(e.message||e))}loadTestBattery()}}
+function tbList(all){tbQueue();$('tball').innerHTML=!all.length?'':`<table class="runs"><tr><th>test battery</th><th>state</th><th>runs done</th><th></th></tr>`+all.map(b=>
+  `<tr><td>${esc(b.name)}</td><td>${b.state=='running'?'<span class="pill warn">running</span>':b.state=='finished'?'<span class="pill ok">finished</span>':b.state=='stopped'?'<span class="pill">stopped</span>':`<span class="pill warn">${esc(b.state)}</span>`}</td>
    <td>${b.done} of ${b.runs}</td><td><button data-tb="show" data-name="${esc(b.name)}">Show</button>
    ${b.running?`<button data-tb="stop" data-name="${esc(b.name)}" title="stops the current run's agent (its results are still graded later when you carry on) and starts nothing more">Stop</button>`:''}
    ${!b.running&&b.state=='stopped'?`<button data-tb="resume" data-name="${esc(b.name)}" title="runs what it has not finished, with the same settings">Carry on</button>`:''}</td></tr>`).join('')+'</table>';
@@ -1579,6 +1607,7 @@ async function tbShow(name){tbShown=name;clearTimeout(tbTimer);let p;try{p=await
   if(tbShown!==name)return;const done=p.runs.filter(r=>r.state=='done').length;
   const pill=o=>!o?'':o.startsWith('correct')?`<span class="pill ok">${esc(o)}</span>`:o=='wrong'?`<span class="pill bad">wrong</span>`:`<span class="pill warn">${esc(o)}</span>`;
   $('tbshow').innerHTML=`<div class="card"><b>${esc(name)}</b>: ${p.running?'running':'not running'}, ${done} of ${p.runs.length} run(s) done.
+   ${p.waiting?`<div class="pill warn" style="display:inline-block;margin:4px 0">${esc(p.waiting.text)}</div><br>`:''}
    ${p.computer?`Computer: ${esc(p.computer)}.<br>`:''}Follow it in a terminal: <code>${esc(p.follow)}</code>${p.results_page?`<br>Results page: <code>${esc(p.results_page)}</code>`:''}
    <table class="runs">${p.runs.map(r=>`<tr><td>${esc(r.key)}</td><td>${r.state=='done'?pill(r.outcome):r.state=='running'?'<span class="pill warn">running</span>':'<span class="muted">waiting</span>'}</td>
     <td>${r.picture?`<img class="tbpic" alt="layout" title="the layout as the run left it" style="max-width:120px;max-height:70px;border:1px solid #dde3ea" src="/api/testbattery/picture?name=${encodeURIComponent(name)}&key=${encodeURIComponent(r.key)}">`:''}

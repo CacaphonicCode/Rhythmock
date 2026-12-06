@@ -615,6 +615,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             describe_tokens(tokens)]
     head += [f"Note: {w}" for w in st.get("warnings", [])]
     last = _last_words(runner.run, agent_lines)
+    from . import limits as _limits
     text = "\n".join(head) + "\n\n" + rep["text"] + "\n\n" + "The agent's last words:\n" + \
         ("\n".join("  " + l for l in last) if last else "  (none)") + "\n"
     ok = not interrupted and not limit_hit and run_info.get("exit_code") == 0 and rep["all_done"] \
@@ -632,6 +633,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
             "minutes": round(minutes, 2), "interrupted": interrupted, "exit_code": run_info.get("exit_code"),
             "success": ok, "calls": calls, "tokens": tokens, "output_format": a.get("output", "text"),
             "last_words": last,
+            "cut_off": _limits.cut_off(last, ok),      # stopped by the provider's usage limit (limits.py)
             "untested": [w for w in untested if w.startswith("WARNING")], "notes": untested,
             "verified": a.get("verified"),
             "warnings": st.get("warnings", [])}

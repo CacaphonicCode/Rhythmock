@@ -16,6 +16,35 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.53.0 (2026-12-05): usage limits are waited for; a queue of test batteries; 4 runs at once
+
+Asked by the owner: a battery cut off by a usage limit should resume when tokens are
+available again; collaborators with smaller plans need test batteries completed one after
+another, the most important first, stalling at a session limit and carrying on later.
+
+* `limits.py`: `cut_off(last_words, succeeded)` finds a provider's usage limit in a run's
+  last words (Claude Code, Codex, Gemini/Antigravity messages, from their reports; not yet
+  seen here) and reads the reset time ("|epoch", "resets 11:40pm (America/New_York)",
+  "resets Dec 11, 5pm", "try again in 2 hours 13 minutes"). `autorun` writes it to
+  summary.json (`cut_off`).
+* `testbattery.run_one` never grades a cut-off run (writes `cut_off.json`); `run_battery`
+  sets the attempt aside (`stopped/...-cut-off`), holds every worker until the reset
+  (`_Limit`, `waiting.json`, shown on the page) and runs it again; `wait_for_limits=False`
+  (`--no-wait`) stops instead. Before, a cut-off run was graded "unfinished", every run
+  after it failed the same way, and carrying on skipped them all.
+* The queue: `queue.json` in the results folder; `prepare` writes a battery's plan without
+  running it; `queue_add`, `queue_move`, `queue_view`, `run_queue` (the first unfinished
+  battery, the order read again after each), `queue_start` / `queue_stop` for the page.
+  Script: `--queue-add`, `--queue`, `--queue-list`. Page: **Add to the queue**, the queue
+  card (↑ ↓ ×, Start / Stop the queue), states "queued" and "waiting for the usage limit".
+* Runs at the same time: default 4 (page and script). The first full trial (54 runs,
+  trivial cases) showed most of a run is waiting for the model (0.5-1.8 min per run,
+  15-20 s of CPU, 0.6 GB). The help texts no longer list Codex among the programs at
+  the fixed address (it is verified with a per-run address since v0.49.6).
+* Tests: `test_limits.py` (the messages and reset times; a stand-in agent cut off once:
+  not graded, waited for, run again and graded; without waiting: stopped, then carried
+  on; the queue in order; the page's queue controls in a browser).
+
 ## v0.52.0 (2026-12-05): agent verify tests a program the way it is used; a grading fix
 
 The owner: verify "is insufficient to actually show if agents work well". Codex passed it

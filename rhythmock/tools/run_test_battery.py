@@ -39,8 +39,9 @@ def main(argv=None) -> int:
     ap.add_argument("-a", "--assistant", help="one agent program, by its name in the agent list (default: the first that is ready)")
     ap.add_argument("--assistants", help="the assistants.toml to use (default: USER-DATA/agents/assistants.toml)")
     ap.add_argument("--minutes", type=float, default=30, help="time limit per run (default 30)")
-    ap.add_argument("--parallel", type=int, help="how many runs at the same time (default 1). Programs connected "
-                    "at the fixed address (Codex, Antigravity, OpenCode, Copilot) still run one at a time")
+    ap.add_argument("--parallel", type=int, help="how many runs at the same time (default 4: most of a run is waiting for the AI model, so four at "
+                    "once finish about four times sooner on a computer with 8 or more cores). Programs that reach "
+                    "rhythmock only at the fixed address (Antigravity, and programs not yet verified) run one at a time")
     ap.add_argument("--max-tokens", type=int, help="token limit per run (as the program reports them)")
     ap.add_argument("--max-calls", type=int, help="design-tool call limit per run")
     ap.add_argument("--spice-vectors", type=int, default=24, help="steps of the SPICE second opinion when grading (0: skip)")
@@ -49,12 +50,33 @@ def main(argv=None) -> int:
     ap.add_argument("--pdk", help="kit (default: freepdk45, the one the cases are checked on)")
     ap.add_argument("--folder", help="the results folder (default: USER-DATA/test-battery/<time>-<name>)")
     ap.add_argument("--dry-run", action="store_true", help="list the runs and stop")
+    ap.add_argument("--queue-add", action="store_true",
+                    help="do not run it now: put it at the end of the queue (run the queue with --queue)")
+    ap.add_argument("--queue", action="store_true",
+                    help="run the queued test batteries one after another, first in the queue first (a usage "
+                         "limit holds it until the limit resets)")
+    ap.add_argument("--queue-list", action="store_true", help="show the queue")
+    ap.add_argument("--no-wait", action="store_true",
+                    help="at a usage limit, stop (carry on later with --resume) instead of waiting until it resets")
     ap.add_argument("--render", metavar="FOLDER", help="a results folder of an earlier battery: make the pictures of "
                                                        "its designs it has not got (layout.png, schematic.svg per run)")
     a = ap.parse_args(argv)
     if a.render:
         B.render_battery(Path(a.render).resolve())
         return 0
+    if a.queue_list:
+        v = B.queue_view()
+        print(f"The queue ({'running' if v['running'] else 'not running'}; its log: {v['log']}):")
+        for i, b in enumerate(v["batteries"], 1):
+            print(f"  {i}. {b['name']}: {b['done']} of {b['runs']} run(s) done, {b['state']}")
+        return 0
+    if a.queue:
+        marker = B.results_root() / "queue-process"
+        marker.mkdir(parents=True, exist_ok=True)
+        import json as _j
+        import os as _os
+        (marker / "process.json").write_text(_j.dumps({"pid": _os.getpid(), "started": time.time()}))
+        return B.run_queue()
 
     if a.resume:
         folder = Path(a.resume).resolve()
@@ -76,7 +98,7 @@ def main(argv=None) -> int:
                   B.combinations(chosen, _list(a.models), _list(a.effort), helpers, assistant=a.assistant))
         folder = Path(a.folder).resolve() if a.folder else \
             user_data() / "test-battery" / f"{time.strftime('%Y%m%d-%H%M')}-{a.name}"
-    print(f"{len(combos)} run(s), at most {a.minutes:g} min each, {a.parallel or 1} at the same time:")
+    print(f"{len(combos)} run(s), at most {a.minutes:g} min each, {a.parallel or 4} at the same time:")
     for c in combos:
         print("  " + c["key"])
     if a.dry_run:
@@ -84,11 +106,24 @@ def main(argv=None) -> int:
     problems = B.check_programs(combos, a.assistants)
     if problems:
         sys.exit("Not started:\n  " + "\n  ".join(problems))
+    if a.queue_add:
+        if folder.exists() and not a.resume:
+            k = 2
+            while (folder.parent / f"{folder.name}-{k}").exists():
+                k += 1
+            folder = folder.parent / f"{folder.name}-{k}"
+        B.prepare(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
+                  max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk,
+                  parallel=a.parallel or 4)
+        names = B.queue_add(folder)
+        print(f"\nQueued as number {names.index(folder.name) + 1} of {len(names)}: {folder.name}. "
+              f"Run the queue: pixi run test-battery --queue")
+        return 0
     print(f"\nResults: {folder}/RESULTS.md (written at the end; each run's SUMMARY.md as it finishes)")
     try:
         done = B.run_battery(folder, combos, assistant=a.assistant, assistants_path=a.assistants, minutes=a.minutes,
                              max_tokens=a.max_tokens, max_calls=a.max_calls, spice_vectors=a.spice_vectors, pdk=a.pdk,
-                             parallel=a.parallel or 1)
+                             parallel=a.parallel or 4, wait_for_limits=not a.no_wait)
     except KeyboardInterrupt:
         finished = sum((folder / "runs" / c["key"] / "result.json").exists() for c in combos)
         print(f"\nStopped: {finished} of {len(combos)} run(s) finished. "
