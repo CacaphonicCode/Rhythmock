@@ -1,3 +1,5 @@
+<p align="center"><img src="rhythmock/docs/logo/rhythmock-logo.png" alt="Rhythmock logo: a blue and orange letter R" width="160"></p>
+
 # Rhythmock
 
 A test bench for one question: **can AI models do chip layout?**
