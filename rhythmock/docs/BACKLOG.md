@@ -541,6 +541,65 @@ shared by several processes through files: keep it so. Run the full suite with
 geometry or the windowed deck: it compares every incremental result with the
 result made afresh.
 
+### B14. Power/performance/area targets in the design — ANY (noted 2026-12-09, not started)
+
+The owner asked for this to be noted, not built yet.
+
+**State.** Area is measured (µm² of every finished layout; `auto_place` takes a
+utilization). SPICE (`spice_sim`) reports average supply power, but nothing
+compares it with a goal. There is no timing analysis: synthesis is not
+timing-driven (`synth.py` runs `abc -liberty` without a delay target), and
+SPICE measures a delay only on a path someone names. Tasks state goals in plain
+text; grading checks correctness only.
+**Steps.**
+1. Targets as Verilog attributes on the top module, so they travel with the
+   file: `(* max_area_um2 = 60, clock_period_ns = 2.0, max_power_uw = 50 *)`.
+   Yosys keeps attributes; read them after synthesis.
+2. The same targets in the web UI's Verilog form (a row beside "top module" and
+   "parameters") and as MCP tools and CLI commands, reading and writing the same
+   attributes: one source, identical behaviour in every interface.
+3. Checks with existing tools, not new algorithms. Area: the existing
+   measurement. Timing: OpenSTA on the synthesized netlist with the kit's
+   Liberty file and the extracted wiring parasitics (slack against the clock
+   period); pass the period to synthesis too (`abc -D`). Power: the SPICE figure
+   under the test bench's stimulus; OpenSTA's power report as a cross-check.
+4. Show "met / missed (by how much)" per target in `design_status`, the web UI
+   and `TASK.md`, so agents can work towards them.
+**Done when** a design with targets reports each one met or missed, the same
+in the web UI, over MCP and on the command line, with a test per target kind.
+**Traps.** Check first that OpenSTA installs through pixi (the one install
+method) and that the practice kit's Liberty file has timing and power tables.
+Power depends on the stimulus: only meaningful with realistic test-bench
+activity. Timing from the schematic alone ignores the wiring: state which one
+was used.
+
+### B15. Six difficulty tiers instead of four, up to a small CPU — ANY (noted 2026-12-09, not started)
+
+The owner asked for this to be noted, not built yet.
+
+**State.** The test battery has four tiers (`1-trivial`, `2-simple`,
+`3-moderate`, `4-larger`; `docs/TEST_BATTERY.md`); the largest case, `alu8`, has
+about 113 cells, and every setting of the 2026-12-05 trial got 27 or 28 of 28.
+**Steps.** Add two tiers above `4-larger`, for example a block of a few hundred
+to a thousand cells (a UART, a small FIFO with its controller, a multiplier),
+then the top tier: an agent implements a simple full RISC-V CPU (for example
+RV32I, single cycle or a short pipeline). Each case keeps the rules of the
+others: Verilog and test bench given, neither may change.
+**Done when** both new tiers have cases that pass on a reference run (helpers
+on) and appear in the battery's form, results and charts like the others.
+**Traps.** A CPU cannot be proven equivalent in reasonable time: grade it by
+simulation running a small test program and comparing its results. Thousands
+of cells push the placer, the router and the checks (B5, B13), and the
+30-minute run limit will not be enough; agent runs at that size cost real
+money (B1: keep the cost down).
+
+### B16. PPA in test batteries and their results — ANY (low priority; noted 2026-12-09)
+
+Needs B14. Report each run's area, timing slack and power next to correctness
+(`RESULTS.md`, `result.json`, the page's table and charts), and let a case carry
+targets so a run can be correct but miss them. Old results without these
+figures stay readable.
+
 ### B7. Smaller items — ANY
 
 * Rule-deck violations carry no measured value (the deck's markers have none);
