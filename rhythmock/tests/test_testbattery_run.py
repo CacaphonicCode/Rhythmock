@@ -595,3 +595,32 @@ def test_a_test_battery_folder_can_be_moved_and_its_links_still_work(tmp_path, s
     assert {"synthesize", "auto_place", "auto_route", "design_status"} <= {c["tool"] for c in calls}
     assert s["kept_here"]["designs"] == ["designs/inv"] and (agent_run / "designs" / "inv" / "schematic.json").exists()
     assert sorted(s["inputs"]) == ["inputs/design.v", "inputs/tb.v"]
+
+
+def test_a_misc_case_puts_its_regions_on_the_agents_layout(tmp_path, stand_in, monkeypatch):
+    """A case with constraints.json (category misc): the run's server puts the regions on the
+    agent's new layout, frozen; the request says so and adds the case's note; grading counts them."""
+    src = B.cases(["inv"])[0]
+    case = tmp_path / "tb" / "cases" / "misc" / "inv_boxed"
+    case.mkdir(parents=True)
+    for f in ("design.v", "tb.v"):
+        shutil.copyfile(src["folder"] / f, case / f)
+    (case / "case.toml").write_text((src["folder"] / "case.toml").read_text() + 'note = "Stay in the box."\n')
+    regions = [{"kind": "keepin", "layers": "all", "bbox": [20, 20, 40, 40]},
+               {"kind": "keepout", "layers": "all", "bbox": [28, 20, 32, 40]}]
+    (case / "constraints.json").write_text(json.dumps({"constraints": regions}))
+    monkeypatch.setenv("RHYTHMOCK_TEST_BATTERY_DIR", str(tmp_path / "tb"))
+    chosen = B.cases(["misc"])
+    assert [c["name"] for c in chosen] == ["inv_boxed"] and chosen[0]["constraints"] == case / "constraints.json"
+    folder = tmp_path / "battery"
+    B.run_battery(folder, B.combinations(chosen, [None], [None], [True]), assistant="stand",
+                  assistants_path=str(stand_in), minutes=5, max_tokens=None, max_calls=None, spice_vectors=4,
+                  out=lambda *_: None)
+    [r] = json.loads((folder / "results.json").read_text())
+    assert r["outcome"] == "correct" and r["region_violations"] == 0, r.get("why")
+    run = folder / "runs" / r["key"]
+    prompt = (run / "prompt.txt").read_text()
+    assert "region constraints on the layout that you cannot remove" in prompt and "Stay in the box." in prompt
+    layout = json.loads(next((run / "workspace").rglob("inv/layout.json")).read_text())
+    assert [c["kind"] for c in layout["constraints"]] == ["keepin", "keepout"]
+    assert layout.get("constraints_frozen") is True

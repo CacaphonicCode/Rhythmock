@@ -16,6 +16,36 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.58.0 (2026-12-09): keep-in regions; a "misc" test category with two Pac-Man cases
+
+The owner asked for a whitelist version of keep-out ("keepin": build only inside the
+region) and a test category for things off the difficulty curve: a circuit built round a
+giant Pac-Man it may not enter, and the same circuit built inside one.
+
+* `keepin` is a third region kind (`Layout.add_constraint`, the MCP tool, the CLI's
+  `constrain`, the page's Keep-in tool, key I). All keep-in regions of a layer together are
+  the allowed area, so a shape is a stack of rectangles; geometry outside it is a
+  `KEEPIN(...)` violation (notify) or rejected (enforce). `auto_place` puts the rows in the
+  largest block of rows inside it (`place.keepin_box`, on the site grid so pins stay on the
+  routing tracks, with room for `add_power_straps`), grows that block keeping its shape and
+  until the free rows have the asked utilization; `auto_route` treats outside as blocked.
+  Drawn as an outline. Tests: `test_lvs_constraints.py` (keepin), `test_flow.py` (a stepped
+  keep-in with a keep-out inside, placed, strapped, routed, done; too small says so).
+* Test battery: category `misc` (no number: not a step on the curve). A case may have
+  `constraints.json` (put on the agent's layout through `agent prompt --constraints`, which
+  starts the run's server with `--constraints ... --freeze-constraints`) and a `note` in
+  case.toml added to the request. A run that is right but breaks a region is "unfinished",
+  why "the layout breaks the region constraints".
+* The cases, made by `rhythmock/tools/make_pacman_cases.py` (pixel art, 2 um pixels, mouth
+  90 degrees) with the 8-bit ALU of 4-larger: `alu8_around_pacman` (keep-in square 60 x 60
+  um, Pac-Man radius 12 keep-out in its middle) and `alu8_inside_pacman` (Pac-Man radius 26
+  keep-in). Reference runs with the helpers: inside, at the default utilization: proven
+  correct. Around: at the default 0.5 about 20 nets cannot be routed through the thin ring
+  round him; at utilization 0.2 everything routes, DRC and LVS pass, proven correct. So the
+  case asks the agent to see the congestion and spread the design.
+* Gemini is marked tested (the owner verified it on another machine, 2026-12-09; version
+  not recorded), entry and output reader.
+
 ## v0.57.0 (2026-12-06): a run the agent program stopped itself is said so in the results
 
 The owner: a failure for a reason internal to the program or its provider (a denied

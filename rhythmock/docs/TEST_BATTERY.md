@@ -4,7 +4,10 @@ Three parts, asked for by the owner on 2026-11-30:
 
 * **A. The cases**: 28 Verilog modules in `rhythmock/test-battery/cases/`, each with a
   self-checking testbench, sorted into four plain categories (list:
-  `rhythmock/test-battery/README.md`).
+  `rhythmock/test-battery/README.md`), plus `misc` (2026-12-09): cases that are not a step
+  on that curve, such as the 8-bit ALU built round a giant Pac-Man keep-out, or inside a
+  Pac-Man keep-in. A case's `constraints.json` puts region constraints on the agent's
+  layout (frozen: it cannot remove them) and its `note` is added to the request.
 * **B. The check**: `verify_against_verilog`, which decides whether a layout does
   what a Verilog file says. It is in the page (Check tab), for agents (MCP tool)
   and on the command line (`rhythmock tool verify_against_verilog design=...`).
@@ -272,10 +275,12 @@ steps (0 skips it) and the seed.
 
 * **Categories are plain labels** (1-trivial, 2-simple, 3-moderate, 4-larger),
   chosen by eye, so that a part of the test battery can be run alone. No attempt to
-  measure complexity exactly.
+  measure complexity exactly. `misc` has no number on purpose: its cases test other
+  things (obstacles, shapes) and do not belong on the size curve.
 * **The agent sees the testbench** and may use it; it must not change it or the
   design, and grading ignores its copies.
-* **Helpers on and off are both run by default.** With the helpers (automatic
+* **Helpers are on by default** (the owner, 2026-12-06: runs without them are not
+  wanted; the option stays). With the helpers (automatic
   placement, power straps, routing) a run mostly measures whether the agent
   drives the flow sensibly; without them, whether it can do the layout work
   itself. The second is far harder; compare like with like.

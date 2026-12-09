@@ -14,9 +14,13 @@ Each case is a folder `cases/<category>/<name>/`:
   cycles of random inputs (fixed seed, so every run is the same).
 * `case.toml`: the top module, a title, whether it has memory, and for those
   the clock and the reset input (synchronous: it acts at a rising clock edge,
-  when it is 1).
+  when it is 1); optionally a `note` added to the agent's request.
+* `constraints.json` (optional): region constraints (keep-out, keep-in, locked)
+  put on the agent's layout; it cannot remove them, and a layout that breaks one
+  is not finished.
 
-The categories are plain labels, from small to large. Choose a part of the
+The categories are plain labels, from small to large, then `misc`: cases that are
+not a step on that curve (made by `rhythmock/tools/make_pacman_cases.py`). Choose a part of the
 test battery by category (`2-simple`, or just `2` or `simple`), by name, or by a
 pattern such as `*adder*`.
 
@@ -54,3 +58,5 @@ broken copy of it, and every design is checked to synthesize on FreePDK45
 | 4-larger | `alu8` | 8-bit ALU with registered result | yes (clock, reset) |
 | 4-larger | `counter8` | 8-bit loadable up/down counter | yes (clock, reset) |
 | 4-larger | `mult6` | 6-bit multiplier | no |
+| misc | `alu8_around_pacman` | 8-bit ALU built round a giant Pac-Man keep-out, inside a 60 x 60 um keep-in | yes (clock, reset) |
+| misc | `alu8_inside_pacman` | 8-bit ALU built inside a giant Pac-Man keep-in | yes (clock, reset) |

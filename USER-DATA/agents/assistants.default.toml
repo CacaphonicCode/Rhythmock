@@ -128,13 +128,15 @@ efforts = ["low", "medium", "high", "xhigh", "max", "ultra"]   # "available leve
 setup = "only for your own Codex sessions (runs from rhythmock get their address themselves): codex mcp add rhythmock --url {mcp_url}"
 install = "https://developers.openai.com/codex/cli"
 
-# Gemini CLI (Google). Untested. Its documentation (read 2026-11-30) says it was replaced
+# Gemini CLI (Google). Tested and working: the owner reported it verified on another machine
+# (2026-12-09; version not recorded there). Its documentation (read 2026-11-30) says it was replaced
 # by Antigravity CLI on 2026-06-18 (its entry follows this one). Non-interactive mode is `gemini -p`; --trust on the
 # server lets it use the rhythmock tools without asking.
 [[assistant]]
 name = "Gemini"
 command = ["gemini", "-p", "{prompt}", "--allowed-mcp-server-names", "rhythmock", "--output-format", "stream-json"]
 output = "gemini-stream-json"
+verified = "tested by the owner on another machine, 2026-12-09"   # version not recorded
 model_args = ["-m", "{model}"]
 models = ["auto", "pro", "flash", "flash-lite"]   # its CLI reference's model aliases
 resume_args = ["--resume", "{session}"]      # its session-management docs: `gemini -r <session-id> "<query>"`; sessions are per folder

@@ -1706,6 +1706,8 @@ class Session:
                 "constraints": [{k: v for k, v in c.items() if k != "snapshot"} for c in l.constraints],
                 "violations": l.constraint_violations(),
                 "legend": {"keepout": "no geometry on the listed layers may overlap the region (touching its edge is allowed)",
+                           "keepin": "geometry on the listed layers must stay inside the region; several keep-in regions "
+                                     "together make one allowed area (auto_place and auto_route keep to it)",
                            "locked": "geometry on the listed layers inside the region must stay exactly as it was",
                            "mode notify": "an offending edit is accepted but listed under violations (here and in "
                                           "run_drc); the design is not done while any remains",

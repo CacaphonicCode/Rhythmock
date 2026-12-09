@@ -103,6 +103,8 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
             blocked = []
             ry0, ry1 = y0 + r * sh, y0 + (r + 1) * sh
             for c in layout.constraints:
+                if c["kind"] == "keepin":
+                    continue            # an allowed area, not an obstacle: see keepin_box
                 if c["layers"] != "all" and not (set(c["layers"]) & cell_layers):
                     continue            # region does not concern any layer used inside the cells
                 bx0, by0, bx1, by1 = c["bbox"]
@@ -124,12 +126,27 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
             segs += row if r % 2 == 0 else row[::-1]
         return segs
 
+    kin = keepin_box(layout, cell_layers, sw, sh, ox, oy)
+    if kin:
+        kx, ky, max_rows, max_sites = kin
+        if total > max_rows * max_sites:
+            raise LayoutError(f"the cells need {total} sites but the largest block of rows inside the keep-in area "
+                              f"has {max_rows} x {max_sites} = {max_rows * max_sites}: the keep-in area is too small")
+        rows = min(n_rows or rows, max_rows)
+        row_sites = min(row_sites, max_sites)
+
     order = _order(sch)
-    for _ in range(200):
+    for _ in range(400):
+        if kin:          # centred in the keep-in block, so the placement uses its middle
+            x0 = kx + (max_sites - row_sites) // 2 * sw
+            y0 = ky + (max_rows - rows) // 2 * sh
         segs = segments(rows, row_sites)
         cap = sum(b - a for _, a, b in segs)
         assign: list[list[str]] = [[] for _ in segs]
-        if cap >= total:
+        # in a keep-in area, grow until the free rows have the asked utilization (obstacles take
+        # room), so there is room to route; only a block that cannot grow is filled denser
+        maxed = kin and (rows >= max_rows or n_rows) and row_sites >= max_sites
+        if cap >= (total if not kin or maxed else area_sites):
             frac = total / cap
             k = 0
             used = 0
@@ -147,7 +164,16 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
                 used += w
             if sum(len(a) for a in assign) == len(order):
                 break
-        if n_rows:
+        if kin:          # grow in both directions, keeping the shape: round an obstacle, not past it
+            taller = rows * sh <= row_sites * sw / aspect
+            if rows < max_rows and not n_rows and (taller or row_sites >= max_sites):
+                rows += 1
+            elif row_sites < max_sites:
+                row_sites = min(max_sites, row_sites + 2)
+            else:
+                raise LayoutError("auto_place could not fit the design inside the keep-in area "
+                                  "(with the keep-out and locked regions in it)")
+        elif n_rows:
             row_sites += 2
         else:
             rows += 1
@@ -191,8 +217,76 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
     res = layout.add_many(objs)
     warn = [w for r in res for w in r.get("constraint_warnings", [])]
     return {"rows": rows, "row_sites": row_sites, "site_um": [sw, sh], "placed": len(order), "fillers": nfill,
-            "core_bbox": [x0, y0, round(x0 + row_sites * sw, 6), round(y0 + rows * sh, 6)],
+            "core_bbox": [round(x0, 6), round(y0, 6), round(x0 + row_sites * sw, 6), round(y0 + rows * sh, 6)],
+            **({"inside_keepin": True, "note": "placed in the largest block of rows inside the keep-in area "
+                                                 "(origin ignored); room is left round it for add_power_straps"}
+               if kin else {}),
             "constraint_warnings": warn}
+
+
+# room left between the placed rows and the keep-in area's edge, for add_power_straps
+# (straps of both supply nets beside the rows, at the default width and gap) and its vias
+STRAP_ROOM_UM = 1.6
+EDGE_ROOM_UM = 0.2
+
+
+def keepin_box(layout: Layout, cell_layers: set, sw: float, sh: float, ox: float, oy: float):
+    """The largest block of whole rows and sites inside the keep-in area of the layers the
+    cells use, with room for the power straps beside it: (x, y, rows, sites) in microns
+    and counts, or None when no keep-in region concerns those layers."""
+    area = layout.keepin_area()
+    allowed = None
+    for name in cell_layers:
+        if name in area:
+            allowed = area[name] if allowed is None else allowed & area[name]
+    if allowed is None:
+        return None
+    if allowed.is_empty():
+        raise LayoutError("the keep-in regions of the layers the cells use do not overlap")
+    d = layout._d
+    sw_, sh_ = d(sw), d(sh)
+    mx, my = d(ox + STRAP_ROOM_UM), d(oy + EDGE_ROOM_UM)
+    bb = allowed.bbox()
+    # on the same site and row grid as a placement from the origin, so the cells' pins sit
+    # on the routing tracks (they start at the origin too)
+    X0, Y0 = -((-(bb.left + mx)) // sw_) * sw_, -((-(bb.bottom + my)) // sh_) * sh_
+    nsites, nrows = (bb.right - mx - X0) // sw_, (bb.top - my - Y0) // sh_
+    if nsites <= 0 or nrows <= 0:
+        raise LayoutError("the keep-in area is too small for one row of cells")
+    free = []
+    for r in range(nrows):
+        band = kdb.Region(kdb.Box(bb.left, Y0 + r * sh_ - my, bb.right, Y0 + (r + 1) * sh_ + my))
+        blocked = []
+        for p in (band - allowed).merged().each():
+            b = p.bbox()
+            a = max(0, math.floor((b.left - mx - X0) / sw_))
+            z = min(nsites, math.ceil((b.right + mx - X0) / sw_))
+            if z > a:
+                blocked.append((a, z))
+        row, cur = [], 0
+        for a, z in sorted(blocked):
+            if a > cur:
+                row.append((cur, a))
+            cur = max(cur, z)
+        if cur < nsites:
+            row.append((cur, nsites))
+        free.append(row)
+    best = None                     # (area, first row, last row, first site, end site)
+    for r1 in range(nrows):
+        cur = free[r1]
+        for r2 in range(r1, nrows):
+            if r2 > r1:
+                cur = [(max(a, c), min(z, e)) for a, z in cur for c, e in free[r2] if min(z, e) > max(a, c)]
+            if not cur:
+                break
+            for a, z in cur:
+                area_ = (r2 - r1 + 1) * (z - a)
+                if best is None or area_ > best[0]:
+                    best = (area_, r1, r2, a, z)
+    if best is None:
+        raise LayoutError("the keep-in area has no room for a row of cells")
+    _, r1, r2, a, z = best
+    return layout._u(X0 + a * sw_), layout._u(Y0 + r1 * sh_), r2 - r1 + 1, z - a
 
 
 def add_power_straps(layout: Layout, strap_width: float = 0.3, strap_gap: float = 0.3,

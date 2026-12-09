@@ -4,9 +4,13 @@ Each case is a folder `cases/<category>/<name>/` with
     design.v    the Verilog: the reference the result is graded against
     tb.v        a self-checking testbench (module `tb`; prints PASS or FAIL)
     case.toml   top (module), title, kind (combinational | sequential), and for a
-                sequential one its clock and its reset (synchronous, active when 1)
+                sequential one its clock and its reset (synchronous, active when 1);
+                optionally `note`, a sentence added to the agent's request
+    constraints.json  (optional) region constraints (keepout, keepin, locked) put on the
+                agent's layout, which it cannot remove; violating one leaves the run unfinished
 
-The categories are plain labels, in order: 1-trivial, 2-simple, 3-moderate, 4-larger.
+The categories are plain labels, in order: 1-trivial, 2-simple, 3-moderate, 4-larger, then
+misc: cases that are not a step on that curve (obstacles, unusual shapes).
 `cases(select)` picks cases by category or name, so that a part of the test battery can be
 run alone.
 """
@@ -17,7 +21,7 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2] / "test-battery"
-CATEGORIES = ("1-trivial", "2-simple", "3-moderate", "4-larger")
+CATEGORIES = ("1-trivial", "2-simple", "3-moderate", "4-larger", "misc")
 
 
 class CaseError(Exception):
@@ -34,7 +38,9 @@ def cases(select: list[str] | None = None, root: Path | None = None) -> list[dic
             continue
         c = tomllib.loads((folder / "case.toml").read_text(encoding="utf-8"))
         found.append({"name": folder.name, "category": folder.parent.name, "folder": folder,
-                      "design": folder / "design.v", "tb": folder / "tb.v", **c})
+                      "design": folder / "design.v", "tb": folder / "tb.v", **c,
+                      **({"constraints": folder / "constraints.json"}
+                         if (folder / "constraints.json").is_file() else {})})
     if not select:
         return found
     chosen = []
@@ -49,8 +55,7 @@ def cases(select: list[str] | None = None, root: Path | None = None) -> list[dic
 
 def _matches(c: dict, want: str) -> bool:
     cat = c["category"]
-    return (fnmatch.fnmatch(c["name"], want) or want == cat or want == cat.split("-", 1)[0]
-            or want == cat.split("-", 1)[1])
+    return fnmatch.fnmatch(c["name"], want) or want == cat or want in cat.split("-", 1)
 
 
 # ====================================================================== running it
@@ -71,7 +76,10 @@ PROMPT = """Implement the provided Verilog file design.v (top module {top}) as a
 passes every check. Name the design {top}. The provided testbench tb.v checks the Verilog \
 (verilog_simulate with it, and design.v as the design's Verilog).{memory}
 Do not change design.v or tb.v: your result is graded against the original files, with a proof that \
-the layout does what design.v says (the tool verify_against_verilog; you may run it yourself).{helpers}"""
+the layout does what design.v says (the tool verify_against_verilog; you may run it yourself).{regions}{helpers}"""
+REGIONS = ("\nThe owner has put region constraints on the layout that you cannot remove (constraint_list shows "
+           "them; run_drc and design_status report any violation, and a design with one is not done): nothing may "
+           "enter a keep-out area, and where there are keep-in areas everything must stay inside them.")
 MEMORY = (" The design has memory: {clock} is the clock and {reset} a synchronous reset (active when 1).")
 NO_HELPERS = ("\nThe automatic placement and routing tools are not available in this run: place the cells and "
               "draw the wiring yourself.")
@@ -532,7 +540,9 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
                "--ui-port", "0", "--no-snapshot", "--timeout", str(left * 60)]
     else:
         memory = MEMORY.format(clock=case["clock"], reset=case["reset"]) if case["kind"] == "sequential" else ""
-        prompt = PROMPT.format(top=case["top"], memory=memory, helpers="" if c["helpers"] else NO_HELPERS)
+        regions = (REGIONS + (" " + case["note"] if case.get("note") else "")) if case.get("constraints") else ""
+        prompt = PROMPT.format(top=case["top"], memory=memory, regions=regions,
+                               helpers="" if c["helpers"] else NO_HELPERS)
         (run_dir / "prompt.txt").write_text(prompt + "\n")
         cmd = [sys.executable, "-m", "rhythmock", *(["--pdk", pdk] if pdk else []), "--workspace", str(ws), "agent",
                "prompt", "--prompt-file", str(run_dir / "prompt.txt"), "-f", str(case["design"]), "-f",
@@ -543,6 +553,8 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
             cmd += [flag, str(value)]
     if not c["helpers"]:
         cmd.append("--no-helpers")
+    if case.get("constraints"):                       # the case's obstacles, on the agent's new layout
+        cmd += ["--constraints", str(case["constraints"])]
     if page_paused:                                   # agent verify started by the page (autorun.verify)
         cmd.append("--page-paused")
     t0 = time.time()
@@ -797,6 +809,7 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
                helper_calls=sum(r["tool"] in ("auto_place", "auto_route", "add_power_straps") for r in acts))
     st = S.design_status(design)
     res.update(drc_clean=st["drc"]["clean"], drc_violations=st["drc"]["n_violations"],
+               region_violations=st["drc"].get("n_constraint_violations", 0),
                lvs_match=bool((st.get("lvs") or {}).get("match")))
     if S.has_schematic(design):
         res["cells"] = sum(S.sch(design).summary().get("cell_counts", {}).values())
@@ -828,7 +841,9 @@ def grade(run_dir: Path, c: dict, ws: Path, code, seconds: float, spice_vectors:
         res["outcome"] = "unfinished"
     if res["outcome"].startswith("correct") and not res["drc_clean"]:
         res["outcome"] = "unfinished"
-        res["why"] = "the logic is right but DRC is not clean"
+        res["why"] = ("the logic is right but the layout breaks the region constraints"
+                      if res["region_violations"] and not res["drc_violations"] else
+                      "the logic is right but DRC is not clean")
     res.setdefault("why", v["verdict"])
     return _gist(res)
 

@@ -26,7 +26,7 @@ file. Old-style `physicalRules` sections are read too.
 | `minDensity L`, `maxDensity L` | density over the whole layout bounding box (no stepping window) |
 | `spacingTables minSpacing L` | width- and (optionally) parallel-length-dependent spacing |
 | manufacturing grid | vertices of drawn shapes and instance origins |
-| region constraints | keep-out overlap, locked-region changes |
+| region constraints | keep-out overlap, geometry outside the keep-in area, locked-region changes |
 
 Anything else in the file (for example `minNumCut`, via stacking limits), and
 any rule carrying a qualifying parameter that is not understood (for example

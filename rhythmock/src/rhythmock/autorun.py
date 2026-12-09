@@ -399,7 +399,7 @@ class _Log:
 
 
 def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port: int, ui_port: int,
-                  no_helpers: bool = False):
+                  no_helpers: bool = False, constraints: str | Path | None = None):
     """rhythmock's MCP server (and web UI) for the run, in a process group of its own so
     stopping it stops everything it started. Returns (process, its log file)."""
     cmd = [sys.executable, "-m", "rhythmock.server", "--workspace", str(ws_path), "--transport", "streamable-http",
@@ -409,6 +409,8 @@ def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port:
         cmd[3:3] = ["--pdk", pdk]
     if no_helpers:
         cmd.append("--no-auto")             # auto_place, auto_route, add_power_straps are not offered
+    if constraints:                         # the owner's regions on every new layout; agents cannot remove them
+        cmd += ["--constraints", str(constraints), "--freeze-constraints"]
     server_log = open(folder / "server.log", "w")
     kw = {"start_new_session": True} if os.name != "nt" else \
         {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
@@ -417,7 +419,7 @@ def _start_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port:
 
 
 def _own_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port: int, ui_port: int,
-                no_helpers: bool = False, tries: int = 5):
+                no_helpers: bool = False, tries: int = 5, constraints: str | Path | None = None):
     """The run's server on a free port, made sure to be this run's own: a port free when
     chosen can be taken by another program (another test battery, a test) before the
     server binds it; that server then exits ("address already in use") while the other
@@ -428,7 +430,7 @@ def _own_server(ws_path: Path, folder: Path, apath, pdk: str | None, mcp_port: i
     for attempt in range(tries):
         mcp_port = _free_port(mcp_port)
         ui = _free_port(ui_port) if ui_port else 0
-        server, server_log = _start_server(ws_path, folder, apath, pdk, mcp_port, ui, no_helpers)
+        server, server_log = _start_server(ws_path, folder, apath, pdk, mcp_port, ui, no_helpers, constraints)
         import atexit
         atexit.register(_stop, server, ws_path)         # from its first moment: a stop while it starts ends it too
         try:
@@ -517,7 +519,7 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
            snapshot: bool = True, out=print, effort: str | None = None, max_tokens: int | None = None,
            max_calls: int | None = None, no_helpers: bool = False, run_name: str | None = None,
            page_paused: bool = False, resume_session: str | None = None,
-           agent_workdir: str | Path | None = None) -> int:
+           agent_workdir: str | Path | None = None, constraints: str | Path | None = None) -> int:
     """One unattended run; see the module text. Returns 0 when the agent exited 0, every
     design is done and no stage failed; 1 otherwise; 130 when stopped with Ctrl+C.
     `effort`: the program's effort level (effort_args in assistants.toml). Limits: the
@@ -583,7 +585,8 @@ def prompt(prompt_text: str, *, workspace: str | Path | None = None, assistant: 
     # relayed: the page holds the fixed address; this run's own server is elsewhere (its slot's
     # port in a test battery running several at once)
     own = (mcp_port if mcp_port != A.FIXED_PORT else A.FIXED_PORT + 1) if relayed else mcp_port
-    server, server_log, mcp_port, ui_port = _own_server(ws.path, folder, apath, pdk, own, ui_port, no_helpers)
+    server, server_log, mcp_port, ui_port = _own_server(ws.path, folder, apath, pdk, own, ui_port, no_helpers,
+                                                        constraints=constraints)
     mcp_url = f"http://127.0.0.1:{mcp_port}/mcp"
     import atexit
     atexit.register(_stop, server, ws.path)              # also when this ends early (a stop at an awkward moment)

@@ -110,10 +110,17 @@ class _Grid:
         d = lay._d
         cons: dict[str, kdb.Region] = defaultdict(kdb.Region)
         for c in lay.constraints:
+            if c["kind"] == "keepin":
+                continue
             box = kdb.Box(*[d(v) for v in c["bbox"]])
             names = lay.pdk.layer_names() if c["layers"] == "all" else c["layers"]
             for n in names:
                 cons[n].insert(box)
+        # outside a keep-in area is an obstacle on the layers it names
+        whole = kdb.Region(kdb.Box(self.x(0) - self.px * 8, self.y(0) - self.py * 8,
+                                   self.x(self.ni - 1) + self.px * 8, self.y(self.nj - 1) + self.py * 8))
+        for n, allowed in lay.keepin_area().items():
+            cons[n].insert(whole - allowed)
         for k, l in enumerate(self.layers):
             vd = self.vias[k]
             ext = max(self.pad(k, vd)[1], self.w[k] // 2)

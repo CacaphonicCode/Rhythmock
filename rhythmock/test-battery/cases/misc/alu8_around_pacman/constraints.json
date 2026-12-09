@@ -1,0 +1,160 @@
+{
+ "constraints": [
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    0,
+    0,
+    60,
+    60
+   ],
+   "mode": "notify",
+   "note": "the layout's area"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    26.0,
+    18.0,
+    34.0,
+    20.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    22.0,
+    20.0,
+    38.0,
+    22.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    20.0,
+    22.0,
+    38.0,
+    24.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    20.0,
+    24.0,
+    36.0,
+    26.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    18.0,
+    26.0,
+    34.0,
+    28.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    18.0,
+    28.0,
+    32.0,
+    30.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    18.0,
+    30.0,
+    32.0,
+    32.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    18.0,
+    32.0,
+    34.0,
+    34.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    20.0,
+    34.0,
+    36.0,
+    36.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    20.0,
+    36.0,
+    38.0,
+    38.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    22.0,
+    38.0,
+    38.0,
+    40.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepout",
+   "layers": "all",
+   "bbox": [
+    26.0,
+    40.0,
+    34.0,
+    42.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  }
+ ]
+}

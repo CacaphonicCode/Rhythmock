@@ -58,7 +58,7 @@ Semantics (documented approximations):
                            needs [lvs.devices] in pdk.toml.
 * OFFGRID                  vertices of top-level shapes and instance origins
                            must be on the manufacturing grid.
-* KEEPOUT / LOCKED         user region constraints of the layout.
+* KEEPOUT / KEEPIN / LOCKED user region constraints of the layout.
 """
 from __future__ import annotations
 
