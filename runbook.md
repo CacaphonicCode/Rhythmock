@@ -69,7 +69,10 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
   rhythmock's own DRC and LVS on windows, less memory per object, cells of the
   design placed as arrays (`rhythmock/docs/BACKLOG.md`, item B13). Done in
   v0.49.0: edits, undo and queries of a large layout cost what they change. Items for a commercial kit (bring-up, agreement
-  with Calibre) wait for someone who has one: backlog part A.
+  with Calibre) wait for someone who has one: backlog part A. Noted by the
+  owner, not started: power/performance/area targets in the Verilog and the
+  web UI (B14), six test-battery tiers up to a small RISC-V CPU (B15), PPA in
+  test results (B16, low priority).
 * **Deliberately left out:** parsing or running sign-off rule decks in licensed
   languages (Calibre, PVS, Assura): only their results are compared
   (`rhythmock compare`). Licensed kits never go into the repository.
