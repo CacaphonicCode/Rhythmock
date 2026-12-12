@@ -8,7 +8,9 @@ pixels become one rectangle, so the shape is a stack of rectangles, which is wha
 constraints are.
 
 * alu8_around_pacman: a keep-in square (the area the layout must stay in) with a giant
-  Pac-Man keep-out in its middle, so the design has to be built round him.
+  Pac-Man keep-out in its middle. The square leaves only a band about 7 um wide round him
+  (2026-12-11: with a 60 x 60 square, 3 of 9 agent runs built everything below him), so
+  no single side holds the circuit: it has to go round him.
 * alu8_inside_pacman: the whole layout must stay inside a giant Pac-Man (keep-in).
 
 Both use the 8-bit ALU of 4-larger/alu8 (its design.v and tb.v are copied).
@@ -60,7 +62,7 @@ def write_case(name: str, title: str, note: str, constraints: list[dict]):
         shutil.copyfile(src / f, folder / f)
     case = (src / "case.toml").read_text(encoding="utf-8").splitlines()
     case = [f'title = "{title}"' if line.startswith("title") else line for line in case]
-    case.append(f'note = "{note}"')
+    case.append(f'request_note = "{note}"')
     (folder / "case.toml").write_text("\n".join(case) + "\n", encoding="utf-8")
     (folder / "constraints.json").write_text(json.dumps({"constraints": constraints}, indent=1) + "\n",
                                               encoding="utf-8")
@@ -70,9 +72,10 @@ def write_case(name: str, title: str, note: str, constraints: list[dict]):
 def main():
     write_case(
         "alu8_around_pacman", "8-bit ALU built round a giant Pac-Man",
-        "The layout must stay inside the 60 x 60 um square at the origin (keep-in), and a giant Pac-Man in its "
-        "middle (keep-out, drawn as rectangles) may not be entered on any layer: build round him.",
-        regions("keepin", [[0, 0, 60, 60]], "the layout's area")
+        "The layout must stay inside the 38 x 38 um square from (11, 11) to (49, 49) (keep-in), and a giant "
+        "Pac-Man in its middle (keep-out, drawn as rectangles) may not be entered on any layer: the room left is a "
+        "band about 7 um wide round him, so build round him.",
+        regions("keepin", [[11, 11, 49, 49]], "the layout's area: a band round Pac-Man")
         + regions("keepout", pacman(30, 30, 12), "Pac-Man"))
     write_case(
         "alu8_inside_pacman", "8-bit ALU built inside a giant Pac-Man",

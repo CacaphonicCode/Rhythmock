@@ -7,7 +7,7 @@ Three parts, asked for by the owner on 2026-11-30:
   `rhythmock/test-battery/README.md`), plus `misc` (2026-12-09): cases that are not a step
   on that curve, such as the 8-bit ALU built round a giant Pac-Man keep-out, or inside a
   Pac-Man keep-in. A case's `constraints.json` puts region constraints on the agent's
-  layout (frozen: it cannot remove them) and its `note` is added to the request.
+  layout (frozen: it cannot remove them) and its `request_note` is added to the request.
 * **B. The check**: `verify_against_verilog`, which decides whether a layout does
   what a Verilog file says. It is in the page (Check tab), for agents (MCP tool)
   and on the command line (`rhythmock tool verify_against_verilog design=...`).

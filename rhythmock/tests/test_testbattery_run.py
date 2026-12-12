@@ -319,7 +319,7 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             page.click("#tbnew summary")
             assert page.input_value("#tbpar") == str(B.default_parallel())     # what suits this computer
             # the groups of cases, the first one ticked; one row per agent program
-            assert page.inner_text("#tbcats").split() == ["1-trivial", "(6)", "2-simple", "(8)", "3-moderate", "(10)", "4-larger", "(4)"]
+            assert page.inner_text("#tbcats").split() == ["1-trivial", "(6)", "2-simple", "(8)", "3-moderate", "(10)", "4-larger", "(4)", "misc", "(2)"]
             assert page.eval_on_selector_all("#tbcats input:checked", "xs=>xs.map(x=>x.value)") == ["1-trivial"]
             page.click("#tbadd")
             assert page.locator("#tbuses .tbuse").count() == 2
@@ -605,9 +605,9 @@ def test_a_misc_case_puts_its_regions_on_the_agents_layout(tmp_path, stand_in, m
     case.mkdir(parents=True)
     for f in ("design.v", "tb.v"):
         shutil.copyfile(src["folder"] / f, case / f)
-    (case / "case.toml").write_text((src["folder"] / "case.toml").read_text() + 'note = "Stay in the box."\n')
+    (case / "case.toml").write_text((src["folder"] / "case.toml").read_text() + 'request_note = "Stay in the box."\n')
     regions = [{"kind": "keepin", "layers": "all", "bbox": [20, 20, 40, 40]},
-               {"kind": "keepout", "layers": "all", "bbox": [28, 20, 32, 40]}]
+               {"kind": "keepout", "layers": "all", "bbox": [20, 36, 24, 40]}]      # a corner of the box
     (case / "constraints.json").write_text(json.dumps({"constraints": regions}))
     monkeypatch.setenv("RHYTHMOCK_TEST_BATTERY_DIR", str(tmp_path / "tb"))
     chosen = B.cases(["misc"])

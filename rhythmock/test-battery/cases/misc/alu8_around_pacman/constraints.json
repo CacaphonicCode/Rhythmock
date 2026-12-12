@@ -4,13 +4,13 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    0,
-    0,
-    60,
-    60
+    11,
+    11,
+    49,
+    49
    ],
    "mode": "notify",
-   "note": "the layout's area"
+   "note": "the layout's area: a band round Pac-Man"
   },
   {
    "kind": "keepout",

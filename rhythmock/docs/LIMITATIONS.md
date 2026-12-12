@@ -187,6 +187,12 @@ entry says so and only the tech-file rules decide.
   net within 4 % of each), and FasterCap, a 3D field solver, which follows
   none (what a wire adds: to ground and beside a close neighbour within 5 %,
   about 10 % low at 1 um spacing and through floating metal).
+* **add_power_straps and a region that cuts every row in two:** it puts a strap at each
+  side of the placed rows and joins them through rows that run the whole width. When a
+  keep-out (or the edge of a keep-in) splits every row, nothing joins the two sides, so the
+  rows on the side without the supply label float and LVS reports the supplies open. A hole
+  that leaves some rows whole (above or below it) is fine. The way round today: join the
+  two sides' straps with a wire round the region (layout tools), or place on one side only.
 * **Known gap, measured with the field solver:** wires on neighbouring layers
   that run alongside each other without overlapping couple about three times
   more than the model says (40 um of Metal2 0.8 um beside a Metal1 wire:

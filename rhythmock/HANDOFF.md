@@ -33,7 +33,7 @@ giant Pac-Man it may not enter, and the same circuit built inside one.
   keep-in with a keep-out inside, placed, strapped, routed, done; too small says so).
 * Test battery: category `misc` (no number: not a step on the curve). A case may have
   `constraints.json` (put on the agent's layout through `agent prompt --constraints`, which
-  starts the run's server with `--constraints ... --freeze-constraints`) and a `note` in
+  starts the run's server with `--constraints ... --freeze-constraints`) and a `request_note` in
   case.toml added to the request. A run that is right but breaks a region is "unfinished",
   why "the layout breaks the region constraints".
 * The cases, made by `rhythmock/tools/make_pacman_cases.py` (pixel art, 2 um pixels, mouth
@@ -45,6 +45,15 @@ giant Pac-Man it may not enter, and the same circuit built inside one.
   case asks the agent to see the congestion and spread the design.
 * Gemini is marked tested (the owner verified it on another machine, 2026-12-09; version
   not recorded), entry and output reader.
+* First agent battery (2026-12-09, Claude Code: Opus, Sonnet, Haiku x low, medium, high;
+  `USER-DATA/test-battery/20261209-misc-pacman`): 16 of 18 correct, no region broken.
+  Inside: 9 of 9. Around: 7 of 9 (Haiku low and medium unfinished), but 3 runs built
+  everything below him: the 60 x 60 keep-in left room for that. So (2026-12-11) the
+  around case's keep-in is now the square (11, 11)-(49, 49), a band about 7 um round him:
+  no single side holds the circuit. Reference with the helpers: routes and is proven at
+  utilization 0.25 and 0.2 (not at 0.3 or the default 0.5).
+* The case field for text added to the request is `request_note` (`note` was already a
+  short description in many case.toml files).
 
 ## v0.57.0 (2026-12-06): a run the agent program stopped itself is said so in the results
 

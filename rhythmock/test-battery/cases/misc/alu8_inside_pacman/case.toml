@@ -3,4 +3,4 @@ title = "8-bit ALU built inside a giant Pac-Man"
 kind = "sequential"
 clock = "clk"
 reset = "rst"     # synchronous, active when 1
-note = "The whole layout must stay inside a giant Pac-Man (keep-in, drawn as rectangles, mouth open to the right) on every layer."
+request_note = "The whole layout must stay inside a giant Pac-Man (keep-in, drawn as rectangles, mouth open to the right) on every layer."

@@ -5,7 +5,7 @@ Each case is a folder `cases/<category>/<name>/` with
     tb.v        a self-checking testbench (module `tb`; prints PASS or FAIL)
     case.toml   top (module), title, kind (combinational | sequential), and for a
                 sequential one its clock and its reset (synchronous, active when 1);
-                optionally `note`, a sentence added to the agent's request
+                optionally `request_note`, a sentence added to the agent's request
     constraints.json  (optional) region constraints (keepout, keepin, locked) put on the
                 agent's layout, which it cannot remove; violating one leaves the run unfinished
 
@@ -540,7 +540,7 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
                "--ui-port", "0", "--no-snapshot", "--timeout", str(left * 60)]
     else:
         memory = MEMORY.format(clock=case["clock"], reset=case["reset"]) if case["kind"] == "sequential" else ""
-        regions = (REGIONS + (" " + case["note"] if case.get("note") else "")) if case.get("constraints") else ""
+        regions = (REGIONS + (" " + case["request_note"] if case.get("request_note") else "")) if case.get("constraints") else ""
         prompt = PROMPT.format(top=case["top"], memory=memory, regions=regions,
                                helpers="" if c["helpers"] else NO_HELPERS)
         (run_dir / "prompt.txt").write_text(prompt + "\n")

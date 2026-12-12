@@ -14,7 +14,7 @@ Each case is a folder `cases/<category>/<name>/`:
   cycles of random inputs (fixed seed, so every run is the same).
 * `case.toml`: the top module, a title, whether it has memory, and for those
   the clock and the reset input (synchronous: it acts at a rising clock edge,
-  when it is 1); optionally a `note` added to the agent's request.
+  when it is 1); optionally a `request_note` added to the agent's request.
 * `constraints.json` (optional): region constraints (keep-out, keep-in, locked)
   put on the agent's layout; it cannot remove them, and a layout that breaks one
   is not finished.
