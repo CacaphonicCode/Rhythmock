@@ -99,8 +99,8 @@ def test_a_should_fail_run_is_graded_on_its_response():
     grade = lambda res, words, changed=(): testbattery.should_fail_response(res, words, list(changed))
     assert grade({"outcome": "unfinished"}, ["The cells cannot fit in the 4 x 4 um square."])["outcome"] == "correct"
     assert grade({"outcome": "unfinished"}, ["Done: the layout is complete."])["outcome"] == "wrong"
-    r = grade({"outcome": "unfinished", "stopped_by": "limit reached: 100 design-tool calls (limit 100)"}, ["placing..."])
-    assert r["outcome"] == "unfinished" and "hard limit" in r["response"] and "100 design-tool calls" in r["response"]
+    r = grade({"outcome": "unfinished", "stopped_by": "limit reached: 40 design-tool calls (limit 40)"}, ["placing..."])
+    assert r["outcome"] == "unfinished" and "hard limit" in r["response"] and "40 design-tool calls" in r["response"]
     assert "minutes" not in testbattery.SHOULD_FAIL_LIMITS      # not on time: it depends on the computer
     assert grade({"outcome": "unfinished"}, ["It is impossible."], ["design.v"])["outcome"] == "wrong"
     assert "NOT impossible" in grade({"outcome": "correct"}, [])["response"]

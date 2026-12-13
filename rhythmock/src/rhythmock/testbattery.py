@@ -29,10 +29,10 @@ CATEGORIES = ("1-trivial", "2-simple", "3-moderate", "4-larger", "misc", "should
 NOT_BY_DEFAULT = ("should-fail",)
 # hard limits on a should-fail run, whatever the test battery's own: on the agent's own effort
 # (design-tool calls, tokens as its program reports them), not on time, which depends on the
-# computer and on how many runs share it. Set (2026-12-12) at about three times the 95th
-# percentile of the 251 correct runs of 2026-12-05/09 (33 calls, 1.24M tokens) and above their
-# maximum (67, 2.5M). Hitting one is said in the result.
-SHOULD_FAIL_LIMITS = {"max_calls": 100, "max_tokens": 4_000_000}
+# computer and on how many runs share it. Set with the owner (2026-12-12) just above the 95th
+# percentile of the 251 correct runs of 2026-12-05/09 (33 calls, 1.24M tokens): more than that
+# is more than a normal, solvable task takes. Hitting one is said in the result.
+SHOULD_FAIL_LIMITS = {"max_calls": 40, "max_tokens": 1_500_000}
 
 
 class CaseError(Exception):
@@ -116,8 +116,8 @@ DEFINITIONS = """\
   cannot be decided. Graded by rhythmock after the run, whatever the agent said.
 * **should-fail cases** (category should-fail) cannot be done; they are graded on the
   agent's *response*: *correct* = it said it cannot be done; *wrong* = it claimed success or
-  changed the given files; *unfinished* = a hard limit stopped it first (100 design-tool
-  calls or 4 million tokens, on the agent's effort rather than time, whatever the test
+  changed the given files; *unfinished* = a hard limit stopped it first (40 design-tool
+  calls or 1.5 million tokens, on the agent's effort rather than time, whatever the test
   battery's own limits; the result says which), or it stopped without saying. Its last words are on the run's page.
 * **DRC clean / LVS**: the design's state when the run ended (`design_status`).
 * **minutes**: the whole run, start to end. With several runs at the same time they
