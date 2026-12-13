@@ -105,8 +105,9 @@ def test_manual_agent_style_layout(pdk, tmp_path):
 
 def test_flow_inside_a_keepin_shape(pdk, counter_sch, tmp_path):
     """The helpers keep to a keep-in area: a stepped shape away from the origin, with a
-    keep-out inside it. auto_place puts the rows in the largest block that fits, with room
-    for the power straps; auto_route treats the outside as blocked."""
+    keep-out inside it. auto_place fills the whole shape (the narrow lower step too), with
+    filler-only columns where add_power_straps puts its straps; auto_route treats the outside
+    as blocked."""
     preset = [{"kind": "keepin", "layers": "all", "bbox": [20, 30, 50, 50]},
               {"kind": "keepin", "layers": "all", "bbox": [26, 24, 44, 30]},
               {"kind": "keepout", "layers": "all", "bbox": [33, 44, 37, 50]}]
@@ -115,11 +116,13 @@ def test_flow_inside_a_keepin_shape(pdk, counter_sch, tmp_path):
     p = S.auto_place("c")
     assert p["inside_keepin"]
     x0, y0, x1, y1 = p["core_bbox"]
-    assert 20 < x0 and x1 < 50 and 30 < y0 and y1 < 50
-    S.add_power_straps("c")
+    assert 20 < x0 and x1 < 50 and 24 < y0 and y1 < 50
+    low = [o for o in S.lay("c").instances() if o["y"] < 30 and not o["name"].startswith("FILL")]
+    assert low, "the lower step of the shape holds cells too"
+    assert S.add_power_straps("c")["inside_keepin"]
     assert S.auto_route("c")["failed"] == []
     d = S.run_drc("c")
-    assert d["clean"] and d["n_constraint_violations"] == 0, d["constraint_violations"][:3]
+    assert d["clean"] and d["n_constraint_violations"] == 0, (d["violations"][:3], d["constraint_violations"][:3])
     assert S.run_lvs("c")["match"]
     assert S.design_status("c")["done"]
     bx0, by0, bx1, by1 = S.lay("c").bbox()

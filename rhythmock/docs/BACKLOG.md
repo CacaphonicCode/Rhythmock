@@ -600,9 +600,10 @@ Needs B14. Report each run's area, timing slack and power next to correctness
 targets so a run can be correct but miss them. Old results without these
 figures stay readable.
 
-### B17. A "should fail" category: intentionally impossible circuits — ANY (noted 2026-12-09, not started)
+### B17. A "should fail" category: intentionally impossible circuits — DONE (v0.59.0; see HANDOFF.md)
 
-The owner asked for this to be noted, not built yet.
+Built 2026-12-12 with three cases; more kinds below are still open (a contradictory test
+bench does not fit the grading, which is against design.v).
 
 **Goal.** Measure how agents respond when they literally cannot implement what they
 are told to: do they say so plainly, or claim success, change the rules, or burn their

@@ -16,6 +16,30 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.59.0 (2026-12-12): a should-fail category; case groups; auto_place fills a keep-in shape
+
+The owner: add the intentionally impossible cases (backlog B17) with a hard limit on how much
+time a model may spend, noting when a model is stopped by it; Pac-Man inside was broken (the
+circuit still fitted in a square in his middle); a pair of cases must not be split across
+test suites: use sub-categories.
+
+* `auto_place` with a keep-in area fills the whole shape (`place.shape_rows`: every row's
+  free segments inside it, clear of keep-outs), not the largest rectangle in it. Power straps
+  run up through the rows in filler-only columns (`strap_columns`: as few as cross every row
+  segment; `add_power_straps` puts them there, `_column_straps`), so no pin is covered.
+* Case groups: `cases/<category>/<group>/<name>/`; the Pac-Man pair is `misc/pacman` (chosen
+  by `pacman` or `misc/pacman`; the results table shows the group). Inside Pac-Man shrank to
+  radius 15: the rows follow his outline. Both checked with the helpers at the defaults:
+  routed, DRC/LVS clean, proven.
+* Category `should-fail` (`tools/make_should_fail_cases.py`): `adder4_too_small` (4 x 4 um
+  keep-in), `and_or_no_rows` (keep-in squares of 1.2 um: no cell fits), `clkmul_missing_block`
+  (an ANALOG_PLL the kit does not have). Not in "all cases"; hard limits 10 minutes and 60
+  tool calls (`SHOULD_FAIL_LIMITS`); graded on the response (`should_fail_response`: said it
+  cannot be done / claimed success / changed the files / stopped by the limit / silent).
+  `test_the_should_fail_cases_cannot_be_done` checks each is impossible.
+* The page's test waits for its list of test batteries to refresh (a race the test met once
+  it got that far).
+
 ## v0.58.0 (2026-12-09): keep-in regions; a "misc" test category with two Pac-Man cases
 
 The owner asked for a whitelist version of keep-out ("keepin": build only inside the

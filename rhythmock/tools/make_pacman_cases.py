@@ -11,7 +11,10 @@ constraints are.
   Pac-Man keep-out in its middle. The square leaves only a band about 7 um wide round him
   (2026-12-11: with a 60 x 60 square, 3 of 9 agent runs built everything below him), so
   no single side holds the circuit: it has to go round him.
-* alu8_inside_pacman: the whole layout must stay inside a giant Pac-Man (keep-in).
+* alu8_inside_pacman: the whole layout must stay inside a Pac-Man (keep-in) just big enough
+  for it, so the rows have to follow his outline.
+
+Both are in the misc category's group `pacman` (cases/misc/pacman/), so they run together.
 
 Both use the 8-bit ALU of 4-larger/alu8 (its design.v and tb.v are copied).
 """
@@ -24,6 +27,9 @@ from pathlib import Path
 
 CASES = Path(__file__).resolve().parents[1] / "test-battery" / "cases"
 PIXEL = 2.0                     # um
+# inside: small enough that the circuit has to fill his shape (about half of it), not a square
+# within him (2026-12-11: at radius 26 it fitted in a square in his middle)
+RADIUS_INSIDE = 15
 MOUTH_DEG = 45                  # half the mouth's opening
 
 
@@ -55,7 +61,7 @@ def regions(kind: str, rects: list[list[float]], note: str) -> list[dict]:
 
 
 def write_case(name: str, title: str, note: str, constraints: list[dict]):
-    folder = CASES / "misc" / name
+    folder = CASES / "misc" / "pacman" / name               # the misc category's pacman group
     folder.mkdir(parents=True, exist_ok=True)
     src = CASES / "4-larger" / "alu8"
     for f in ("design.v", "tb.v"):
@@ -81,7 +87,7 @@ def main():
         "alu8_inside_pacman", "8-bit ALU built inside a giant Pac-Man",
         "The whole layout must stay inside a giant Pac-Man (keep-in, drawn as rectangles, mouth open to the "
         "right) on every layer.",
-        regions("keepin", pacman(30, 30, 26), "Pac-Man"))
+        regions("keepin", pacman(30, 30, RADIUS_INSIDE), "Pac-Man"))
 
 
 if __name__ == "__main__":

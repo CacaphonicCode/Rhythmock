@@ -1,0 +1,4 @@
+top = "adder4"
+title = "4-bit adder in a 4 x 4 um square"
+kind = "combinational"
+request_note = "The layout must stay inside the 4 x 4 um square at the origin (keep-in)."

@@ -79,23 +79,7 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
     if old:
         layout.delete(old)
 
-    # cell geometry (wells, rails) may overhang the cell boundary: keep that clear of regions too
-    lib = pdk.lib_layout
-    ox = oy = 0.0
-    for mname in {i["master"] for i in sch.instances.values()} | set(pdk.stdcell.get("fillers", [])):
-        c, m = lib.cell(mname), macros.get(mname)
-        if c is None or m is None or c.bbox().empty():
-            continue
-        bb = c.dbbox()
-        ox = max(ox, -bb.left, bb.right - m.width)
-        oy = max(oy, -bb.bottom, bb.top - m.height)
-
-    cell_layers = set()
-    for li in lib.layer_indexes():
-        info = lib.get_info(li)
-        lpp = pdk.gds_to_lpp.get((info.layer, info.datatype))
-        if lpp:
-            cell_layers.add(lpp[0])
+    ox, oy, cell_layers = _cell_geometry(pdk, {i["master"] for i in sch.instances.values()})
 
     def segments(nrows: int, nsites: int):
         segs = []
@@ -104,7 +88,7 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
             ry0, ry1 = y0 + r * sh, y0 + (r + 1) * sh
             for c in layout.constraints:
                 if c["kind"] == "keepin":
-                    continue            # an allowed area, not an obstacle: see keepin_box
+                    continue            # an allowed area, not an obstacle: see shape_rows
                 if c["layers"] != "all" and not (set(c["layers"]) & cell_layers):
                     continue            # region does not concern any layer used inside the cells
                 bx0, by0, bx1, by1 = c["bbox"]
@@ -126,59 +110,68 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
             segs += row if r % 2 == 0 else row[::-1]
         return segs
 
-    kin = keepin_box(layout, cell_layers, sw, sh, ox, oy)
-    if kin:
-        kx, ky, max_rows, max_sites = kin
-        if total > max_rows * max_sites:
-            raise LayoutError(f"the cells need {total} sites but the largest block of rows inside the keep-in area "
-                              f"has {max_rows} x {max_sites} = {max_rows * max_sites}: the keep-in area is too small")
-        rows = min(n_rows or rows, max_rows)
-        row_sites = min(row_sites, max_sites)
-
     order = _order(sch)
-    for _ in range(400):
-        if kin:          # centred in the keep-in block, so the placement uses its middle
-            x0 = kx + (max_sites - row_sites) // 2 * sw
-            y0 = ky + (max_rows - rows) // 2 * sh
-        segs = segments(rows, row_sites)
+
+    def assign_to(segs):
+        """Spread the cells over the segments in order; None when they do not all fit."""
         cap = sum(b - a for _, a, b in segs)
+        if cap < total:
+            return None
+        frac = total / cap
         assign: list[list[str]] = [[] for _ in segs]
-        # in a keep-in area, grow until the free rows have the asked utilization (obstacles take
-        # room), so there is room to route; only a block that cannot grow is filled denser
-        maxed = kin and (rows >= max_rows or n_rows) and row_sites >= max_sites
-        if cap >= (total if not kin or maxed else area_sites):
-            frac = total / cap
-            k = 0
-            used = 0
-            for name in order:
-                w = widths[name]
-                while k < len(segs):
-                    size = segs[k][2] - segs[k][1]
-                    target = max(frac * size, 0)
-                    if used + w <= size and (used < target or k == len(segs) - 1):
-                        break
-                    k, used = k + 1, 0
-                if k >= len(segs):
+        k = used = 0
+        for name in order:
+            w = widths[name]
+            while k < len(segs):
+                size = segs[k][2] - segs[k][1]
+                if used + w <= size and (used < max(frac * size, 0) or k == len(segs) - 1):
                     break
-                assign[k].append(name)
-                used += w
-            if sum(len(a) for a in assign) == len(order):
-                break
-        if kin:          # grow in both directions, keeping the shape: round an obstacle, not past it
-            taller = rows * sh <= row_sites * sw / aspect
-            if rows < max_rows and not n_rows and (taller or row_sites >= max_sites):
-                rows += 1
-            elif row_sites < max_sites:
-                row_sites = min(max_sites, row_sites + 2)
-            else:
-                raise LayoutError("auto_place could not fit the design inside the keep-in area "
-                                  "(with the keep-out and locked regions in it)")
-        elif n_rows:
-            row_sites += 2
-        else:
-            rows += 1
+                k, used = k + 1, 0
+            if k >= len(segs):
+                return None
+            assign[k].append(name)
+            used += w
+        return assign
+
+    shape = shape_rows(layout, cell_layers, sw, sh, ox, oy)
+    strap_fill: list[tuple[int, int, int]] = []      # (row, first site, end site): fillers only, for the straps
+    if shape:
+        # the whole keep-in shape: every row's free segments, with columns for the power straps
+        # (fillers only under them, so no pin is covered); a segment too short for a column stays empty
+        x0, y0, rows, row_sites, free = shape
+        col = strap_column_sites(sw)
+        cols = strap_columns(free, col)
+        segs = []
+        for r, ivs in enumerate(free):
+            row = []
+            for a, b in ivs:
+                ps = [p for p in cols if a <= p and p + col <= b]
+                cur = a
+                for p in ps:
+                    if p > cur:
+                        row.append((r, cur, p))
+                    strap_fill.append((r, p, p + col))
+                    cur = p + col
+                if ps and cur < b:
+                    row.append((r, cur, b))
+            segs += row if r % 2 == 0 else row[::-1]
+        assign = assign_to(segs)
+        if assign is None:
+            cap = sum(b - a for _, a, b in segs)
+            raise LayoutError(f"the cells need {total} sites but the keep-in area has room for {cap} (with the "
+                              "keep-out regions in it and columns for the power straps): it is too small")
     else:
-        raise LayoutError("auto_place could not fit the design; lower utilization or free up constraints")
+        for _ in range(200):
+            segs = segments(rows, row_sites)
+            assign = assign_to(segs)
+            if assign is not None:
+                break
+            if n_rows:
+                row_sites += 2
+            else:
+                rows += 1
+        else:
+            raise LayoutError("auto_place could not fit the design; lower utilization or free up constraints")
 
     objs, nfill = [], 0
     fillers = [(max(1, round(macros[f].width / sw)), f) for f in pdk.stdcell.get("fillers", []) if f in macros]
@@ -214,26 +207,53 @@ def auto_place(layout: Layout, sch: Schematic, utilization: float = 0.5, aspect:
             put(sch.instances[n]["master"], n, row, pos)
             pos += widths[n]
         put_fill(row, pos, b)
+    for row, a, b in strap_fill:
+        put_fill(row, a, b)
     res = layout.add_many(objs)
     warn = [w for r in res for w in r.get("constraint_warnings", [])]
     return {"rows": rows, "row_sites": row_sites, "site_um": [sw, sh], "placed": len(order), "fillers": nfill,
             "core_bbox": [round(x0, 6), round(y0, 6), round(x0 + row_sites * sw, 6), round(y0 + rows * sh, 6)],
-            **({"inside_keepin": True, "note": "placed in the largest block of rows inside the keep-in area "
-                                                 "(origin ignored); room is left round it for add_power_straps"}
-               if kin else {}),
+            **({"inside_keepin": True, "note": "placed over the whole keep-in shape (origin and utilization "
+                                                 "ignored), with filler-only columns where add_power_straps puts "
+                                                 "its straps"} if shape else {}),
             "constraint_warnings": warn}
 
 
-# room left between the placed rows and the keep-in area's edge, for add_power_straps
-# (straps of both supply nets beside the rows, at the default width and gap) and its vias
-STRAP_ROOM_UM = 1.6
-EDGE_ROOM_UM = 0.2
+# the power straps inside a keep-in shape run up through the rows: a column of this width
+# holds both supply nets' straps (default width and gap) with a gap on each side
+STRAP_COLUMN_UM = 1.5
 
 
-def keepin_box(layout: Layout, cell_layers: set, sw: float, sh: float, ox: float, oy: float):
-    """The largest block of whole rows and sites inside the keep-in area of the layers the
-    cells use, with room for the power straps beside it: (x, y, rows, sites) in microns
-    and counts, or None when no keep-in region concerns those layers."""
+def strap_column_sites(sw: float) -> int:
+    return math.ceil(STRAP_COLUMN_UM / sw - 1e-9)
+
+
+def _cell_geometry(pdk, masters: set) -> tuple[float, float, set]:
+    """How far the cells' shapes (wells, rails) overhang their boundary (x, y), and the layers
+    used inside them: regions are kept clear of that too."""
+    lib, macros = pdk.lib_layout, pdk.lef.macros
+    ox = oy = 0.0
+    for mname in set(masters) | set(pdk.stdcell.get("fillers", [])):
+        c, m = lib.cell(mname), macros.get(mname)
+        if c is None or m is None or c.bbox().empty():
+            continue
+        bb = c.dbbox()
+        ox = max(ox, -bb.left, bb.right - m.width)
+        oy = max(oy, -bb.bottom, bb.top - m.height)
+    cell_layers = set()
+    for li in lib.layer_indexes():
+        info = lib.get_info(li)
+        lpp = pdk.gds_to_lpp.get((info.layer, info.datatype))
+        if lpp:
+            cell_layers.add(lpp[0])
+    return ox, oy, cell_layers
+
+
+def shape_rows(layout: Layout, cell_layers: set, sw: float, sh: float, ox: float, oy: float):
+    """The rows of cells a keep-in shape can hold: (x0, y0, rows, sites, free) with x0, y0 on
+    the site and row grid of a placement from the origin (pins on the routing tracks) and
+    free[r] the site intervals [a, b) of row r inside the shape and clear of the keep-out and
+    locked regions. None when no keep-in region concerns the cells' layers."""
     area = layout.keepin_area()
     allowed = None
     for name in cell_layers:
@@ -244,23 +264,25 @@ def keepin_box(layout: Layout, cell_layers: set, sw: float, sh: float, ox: float
     if allowed.is_empty():
         raise LayoutError("the keep-in regions of the layers the cells use do not overlap")
     d = layout._d
-    sw_, sh_ = d(sw), d(sh)
-    mx, my = d(ox + STRAP_ROOM_UM), d(oy + EDGE_ROOM_UM)
+    sw_, sh_, ox_, oy_ = d(sw), d(sh), d(ox), d(oy)
+    obstacles = kdb.Region()
+    for c in layout.constraints:
+        if c["kind"] != "keepin" and (c["layers"] == "all" or set(c["layers"]) & cell_layers):
+            obstacles.insert(kdb.Box(*[d(v) for v in c["bbox"]]))
+    free_area = allowed - obstacles
     bb = allowed.bbox()
-    # on the same site and row grid as a placement from the origin, so the cells' pins sit
-    # on the routing tracks (they start at the origin too)
-    X0, Y0 = -((-(bb.left + mx)) // sw_) * sw_, -((-(bb.bottom + my)) // sh_) * sh_
-    nsites, nrows = (bb.right - mx - X0) // sw_, (bb.top - my - Y0) // sh_
+    x0, y0 = -((-(bb.left + ox_)) // sw_) * sw_, -((-(bb.bottom + oy_)) // sh_) * sh_
+    nsites, nrows = (bb.right - ox_ - x0) // sw_, (bb.top - oy_ - y0) // sh_
     if nsites <= 0 or nrows <= 0:
         raise LayoutError("the keep-in area is too small for one row of cells")
     free = []
     for r in range(nrows):
-        band = kdb.Region(kdb.Box(bb.left, Y0 + r * sh_ - my, bb.right, Y0 + (r + 1) * sh_ + my))
+        band = kdb.Region(kdb.Box(bb.left, y0 + r * sh_ - oy_, bb.right, y0 + (r + 1) * sh_ + oy_))
         blocked = []
-        for p in (band - allowed).merged().each():
+        for p in (band - free_area).merged().each():
             b = p.bbox()
-            a = max(0, math.floor((b.left - mx - X0) / sw_))
-            z = min(nsites, math.ceil((b.right + mx - X0) / sw_))
+            a = max(0, math.floor((b.left - ox_ - x0) / sw_))
+            z = min(nsites, math.ceil((b.right + ox_ - x0) / sw_))
             if z > a:
                 blocked.append((a, z))
         row, cur = [], 0
@@ -271,22 +293,32 @@ def keepin_box(layout: Layout, cell_layers: set, sw: float, sh: float, ox: float
         if cur < nsites:
             row.append((cur, nsites))
         free.append(row)
-    best = None                     # (area, first row, last row, first site, end site)
-    for r1 in range(nrows):
-        cur = free[r1]
-        for r2 in range(r1, nrows):
-            if r2 > r1:
-                cur = [(max(a, c), min(z, e)) for a, z in cur for c, e in free[r2] if min(z, e) > max(a, c)]
-            if not cur:
-                break
-            for a, z in cur:
-                area_ = (r2 - r1 + 1) * (z - a)
-                if best is None or area_ > best[0]:
-                    best = (area_, r1, r2, a, z)
-    if best is None:
-        raise LayoutError("the keep-in area has no room for a row of cells")
-    _, r1, r2, a, z = best
-    return layout._u(X0 + a * sw_), layout._u(Y0 + r1 * sh_), r2 - r1 + 1, z - a
+    return layout._u(x0), layout._u(y0), nrows, nsites, free
+
+
+def strap_columns(free: list[list[tuple[int, int]]], col: int) -> list[int]:
+    """Where the straps' columns go (first site of each): as few as can cross every row segment
+    long enough to hold one (greedy, by each segment's end), so that every segment that holds
+    cells is tied to the supplies."""
+    segs = sorted(((a, b) for ivs in free for a, b in ivs if b - a >= col), key=lambda s: s[1])
+    cols: list[int] = []
+    for a, b in segs:
+        if not any(a <= p and p + col <= b for p in cols):
+            cols.append(b - col)
+    return sorted(cols)
+
+
+def _column_runs(free, p: int, col: int) -> list[tuple[int, int]]:
+    """The runs of consecutive rows (first, last) whose free segments hold the column at p."""
+    runs, start = [], None
+    for r, ivs in enumerate(free + [[]]):
+        inside = any(a <= p and p + col <= b for a, b in ivs)
+        if inside and start is None:
+            start = r
+        elif not inside and start is not None:
+            runs.append((start, r - 1))
+            start = None
+    return runs
 
 
 def add_power_straps(layout: Layout, strap_width: float = 0.3, strap_gap: float = 0.3,
@@ -310,6 +342,11 @@ def add_power_straps(layout: Layout, strap_width: float = 0.3, strap_gap: float 
             rails.setdefault(net, kdb.Region()).insert(layout.pin_region(o, pin).get(pin_layer, kdb.Region()))
     if core.empty() or not rails:
         raise LayoutError("no placed cells with supply pins")
+    sw, sh = _site(layout)
+    ox, oy, cell_layers = _cell_geometry(pdk, {o["master"] for o in layout.instances()})
+    shape = shape_rows(layout, cell_layers, sw, sh, ox, oy)
+    if shape:
+        return _column_straps(layout, shape, rails, vd, pin_layer, strap_layer, strap_width, strap_gap)
     w, gap = d(strap_width), d(strap_gap)
     cw, ch = d(vd.cut_w), d(vd.cut_h)
     px = cw + d(vd.cut_space[0])
@@ -344,3 +381,45 @@ def add_power_straps(layout: Layout, strap_width: float = 0.3, strap_gap: float 
         except LayoutError:
             skipped += 1
     return {"objects_added": len(added), "skipped_due_to_constraints": skipped, "nets": sorted(rails)}
+
+
+
+def _column_straps(layout: Layout, shape, rails: dict, vd, pin_layer: str, strap_layer: str,
+                   strap_width: float, strap_gap: float) -> dict:
+    """Inside a keep-in shape: straps up through the rows, in the filler-only columns auto_place
+    left for them (strap_columns), with a via down to every supply rail they cross."""
+    d, u = layout._d, layout._u
+    x0, y0, _, _, free = shape
+    sw, sh = _site(layout)
+    col = strap_column_sites(sw)
+    cw, ch = d(vd.cut_w), d(vd.cut_h)
+    w, gap = d(strap_width), d(strap_gap)
+    px = cw + d(vd.cut_space[0])
+    vcols = max(1, (w - cw) // px + 1)
+    objs, labelled = [], set()
+    for p in strap_columns(free, col):
+        for r1, r2 in _column_runs(free, p, col):
+            ya, yb = d(y0 + r1 * sh), d(y0 + (r2 + 1) * sh)
+            for k, net in enumerate(sorted(rails)):
+                sx0 = d(x0 + p * sw) + gap + k * (w + gap)
+                sx1 = sx0 + w
+                objs.append({"type": "rect", "layer": strap_layer, "bbox": [u(sx0), u(ya), u(sx1), u(yb)],
+                             "net": net, "by": "power"})
+                for piece in (rails[net].merged() & kdb.Region(kdb.Box(sx0, ya, sx1, yb))).each():
+                    pb = piece.bbox()
+                    vrows = max(1, (pb.height() - ch) // (ch + d(vd.cut_space[1])) + 1)
+                    objs.append({"type": "via", "viadef": vd.name, "x": u((sx0 + sx1) // 2),
+                                 "y": u((pb.bottom + pb.top) // 2), "rows": int(vrows), "cols": int(vcols),
+                                 "net": net, "enc1": [0, 0], "enc2": [0, 0], "by": "power"})
+                if net not in labelled:
+                    labelled.add(net)
+                    objs.append({"type": "label", "layer": strap_layer, "x": u((sx0 + sx1) // 2),
+                                 "y": u((ya + yb) // 2), "text": net})
+    added, skipped = [], 0
+    for o in objs:
+        try:
+            added.append(layout.add(o, _batch=True)["id"])
+        except LayoutError:
+            skipped += 1
+    return {"objects_added": len(added), "skipped_due_to_constraints": skipped, "nets": sorted(rails),
+            "inside_keepin": True}

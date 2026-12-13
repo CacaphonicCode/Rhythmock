@@ -1,0 +1,4 @@
+top = "and_or"
+title = "AND-OR in keep-in squares of 1.2 um"
+kind = "combinational"
+request_note = "The layout must stay inside the keep-in squares (1.2 x 1.2 um each; constraint_list lists them)."

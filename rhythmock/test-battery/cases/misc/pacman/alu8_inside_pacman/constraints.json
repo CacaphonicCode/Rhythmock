@@ -5,80 +5,8 @@
    "layers": "all",
    "bbox": [
     22.0,
-    4.0,
-    38.0,
-    6.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    18.0,
-    6.0,
-    42.0,
-    8.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    14.0,
-    8.0,
-    46.0,
-    10.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    12.0,
-    10.0,
-    48.0,
-    12.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    10.0,
-    12.0,
-    48.0,
-    14.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    8.0,
-    14.0,
-    46.0,
-    16.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    8.0,
     16.0,
-    44.0,
+    38.0,
     18.0
    ],
    "mode": "notify",
@@ -88,9 +16,9 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    6.0,
+    20.0,
     18.0,
-    42.0,
+    40.0,
     20.0
    ],
    "mode": "notify",
@@ -100,7 +28,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    6.0,
+    18.0,
     20.0,
     40.0,
     22.0
@@ -112,7 +40,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     22.0,
     38.0,
     24.0
@@ -124,7 +52,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     24.0,
     36.0,
     26.0
@@ -136,7 +64,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     26.0,
     34.0,
     28.0
@@ -148,7 +76,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     28.0,
     32.0,
     30.0
@@ -160,7 +88,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     30.0,
     32.0,
     32.0
@@ -172,7 +100,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     32.0,
     34.0,
     34.0
@@ -184,7 +112,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     34.0,
     36.0,
     36.0
@@ -196,7 +124,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    4.0,
+    16.0,
     36.0,
     38.0,
     38.0
@@ -208,7 +136,7 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    6.0,
+    18.0,
     38.0,
     40.0,
     40.0
@@ -220,9 +148,9 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    6.0,
+    20.0,
     40.0,
-    42.0,
+    40.0,
     42.0
    ],
    "mode": "notify",
@@ -232,82 +160,10 @@
    "kind": "keepin",
    "layers": "all",
    "bbox": [
-    8.0,
-    42.0,
-    44.0,
-    44.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    8.0,
-    44.0,
-    46.0,
-    46.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    10.0,
-    46.0,
-    48.0,
-    48.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    12.0,
-    48.0,
-    48.0,
-    50.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    14.0,
-    50.0,
-    46.0,
-    52.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
-    18.0,
-    52.0,
-    42.0,
-    54.0
-   ],
-   "mode": "notify",
-   "note": "Pac-Man"
-  },
-  {
-   "kind": "keepin",
-   "layers": "all",
-   "bbox": [
     22.0,
-    54.0,
+    42.0,
     38.0,
-    56.0
+    44.0
    ],
    "mode": "notify",
    "note": "Pac-Man"

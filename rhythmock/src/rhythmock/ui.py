@@ -289,7 +289,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                 # the test battery (= pixi run test-battery; started in the background, not an MCP tool)
                 if u.path == "/api/testbattery":
                     return self._json({"cases": [{"name": c["name"], "category": c["category"], "title": c["title"]}
-                                                 for c in _tb.cases()],
+                                                 for c in _tb.cases(list(_tb.CATEGORIES))],
                                        "categories": list(_tb.CATEGORIES), "folder": str(_tb.results_root()),
                                        "batteries": _tb.overview(), "parallel": _tb.default_parallel(),
                                        "computer": _tb.computer_text(_tb.computer())})

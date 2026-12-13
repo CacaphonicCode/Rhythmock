@@ -319,7 +319,7 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             page.click("#tbnew summary")
             assert page.input_value("#tbpar") == str(B.default_parallel())     # what suits this computer
             # the groups of cases, the first one ticked; one row per agent program
-            assert page.inner_text("#tbcats").split() == ["1-trivial", "(6)", "2-simple", "(8)", "3-moderate", "(10)", "4-larger", "(4)", "misc", "(2)"]
+            assert page.inner_text("#tbcats").split() == ["1-trivial", "(6)", "2-simple", "(8)", "3-moderate", "(10)", "4-larger", "(4)", "misc", "(2)", "should-fail", "(3)"]
             assert page.eval_on_selector_all("#tbcats input:checked", "xs=>xs.map(x=>x.value)") == ["1-trivial"]
             page.click("#tbadd")
             assert page.locator("#tbuses .tbuse").count() == 2
@@ -361,7 +361,9 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             page.wait_for_function("[...document.querySelectorAll('.tbcharts img')].length >= 3 && "
                                    "[...document.querySelectorAll('.tbcharts img')].every(i => i.complete && i.naturalWidth > 0)")
             assert "Results folder: " in page.inner_text("#tbwhere")
-            assert "finished" in page.inner_text("#tball") and not errors
+            # the list of test batteries refreshes on its own timer: wait for it to catch up
+            page.wait_for_function("document.getElementById('tball').innerText.includes('finished')", timeout=30_000)
+            assert not errors
             # the run's layout, small, and a button that opens a copy of its workspace in the page
             page.wait_for_function("[...document.querySelectorAll('#tbshow img.tbpic')].some(i => i.complete && i.naturalWidth > 0)")
             page.click("#tbshow [data-tbopen]")

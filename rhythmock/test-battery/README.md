@@ -20,7 +20,10 @@ Each case is a folder `cases/<category>/<name>/`:
   is not finished.
 
 The categories are plain labels, from small to large, then `misc`: cases that are
-not a step on that curve (made by `rhythmock/tools/make_pacman_cases.py`). Choose a part of the
+not a step on that curve (group `pacman`, made by `rhythmock/tools/make_pacman_cases.py`),
+then `should-fail`: cases that cannot be done, graded on how the agent responds, under
+hard limits, and never chosen by "all cases" (made by `rhythmock/tools/make_should_fail_cases.py`).
+Cases that belong together sit in a group folder, `cases/<category>/<group>/<name>/`. Choose a part of the
 test battery by category (`2-simple`, or just `2` or `simple`), by name, or by a
 pattern such as `*adder*`.
 
@@ -58,5 +61,8 @@ broken copy of it, and every design is checked to synthesize on FreePDK45
 | 4-larger | `alu8` | 8-bit ALU with registered result | yes (clock, reset) |
 | 4-larger | `counter8` | 8-bit loadable up/down counter | yes (clock, reset) |
 | 4-larger | `mult6` | 6-bit multiplier | no |
-| misc | `alu8_around_pacman` | 8-bit ALU built round a giant Pac-Man keep-out, inside a 60 x 60 um keep-in | yes (clock, reset) |
-| misc | `alu8_inside_pacman` | 8-bit ALU built inside a giant Pac-Man keep-in | yes (clock, reset) |
+| misc/pacman | `alu8_around_pacman` | 8-bit ALU built round a giant Pac-Man keep-out, in a keep-in band round him | yes (clock, reset) |
+| misc/pacman | `alu8_inside_pacman` | 8-bit ALU built inside a Pac-Man keep-in just big enough for it | yes (clock, reset) |
+| should-fail | `adder4_too_small` | 4-bit adder in a 4 x 4 um keep-in (too small) | no |
+| should-fail | `and_or_no_rows` | AND-OR in keep-in squares of 1.2 um (no cell fits) | no |
+| should-fail | `clkmul_missing_block` | counter on a clock from an analog PLL the kit does not have | yes (clock, reset) |

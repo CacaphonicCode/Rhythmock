@@ -72,8 +72,7 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
   with Calibre) wait for someone who has one: backlog part A. Noted by the
   owner, not started: power/performance/area targets in the Verilog and the
   web UI (B14), six test-battery tiers up to a small RISC-V CPU (B15), PPA in
-  test results (B16, low priority), a "should fail" category of intentionally
-  impossible circuits to see how agents respond (B17).
+  test results (B16, low priority).
 * **Deliberately left out:** parsing or running sign-off rule decks in licensed
   languages (Calibre, PVS, Assura): only their results are compared
   (`rhythmock compare`). Licensed kits never go into the repository.
