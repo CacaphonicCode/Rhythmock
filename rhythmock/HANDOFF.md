@@ -69,8 +69,8 @@ giant Pac-Man it may not enter, and the same circuit built inside one.
   correct. Around: at the default 0.5 about 20 nets cannot be routed through the thin ring
   round him; at utilization 0.2 everything routes, DRC and LVS pass, proven correct. So the
   case asks the agent to see the congestion and spread the design.
-* Gemini is marked tested (the owner verified it on another machine, 2026-12-09; version
-  not recorded), entry and output reader.
+* (Gemini CLI was marked tested here; undone 2026-12-12: the owner meant Google's Gemini
+  models, tested through Antigravity, not the separate Gemini CLI, which is untested.)
 * First agent battery (2026-12-09, Claude Code: Opus, Sonnet, Haiku x low, medium, high;
   `USER-DATA/test-battery/20261209-misc-pacman`): 16 of 18 correct, no region broken.
   Inside: 9 of 9. Around: 7 of 9 (Haiku low and medium unfinished), but 3 runs built

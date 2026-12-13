@@ -24,12 +24,12 @@ AI agents tab):
    reasoning log may be wrong or missing. A reader is checked when its format
    is in `VERIFIED_FORMATS` in `agentlog.py`.
 
-State on 2026-12-09: verified (entry and reader): **Claude Code** 2.1.330
+State on 2026-12-12: verified (entry and reader): **Claude Code** 2.1.330
 (2026-11-21), **Codex** 0.174.0 and **Antigravity** 1.5.25 (2026-12-05, by a
-collaborator), and **Gemini CLI** (tested and working, reported by the owner on
-2026-12-09 from another machine; its version was not recorded, so every machine
-shows the soft version note). **OpenCode and Copilot CLI** are untested: entries
-and readers follow their documentation only. OpenCode 2.1.4 was installed on
+collaborator). Google's Gemini models have been tested through Antigravity,
+Google's agent program; the separate **Gemini CLI** (`gemini`) has not.
+**Gemini CLI, OpenCode and Copilot CLI** are untested: entries and readers
+follow their documentation only. OpenCode 2.1.4 was installed on
 the owner's development PC but never run (its provider costs money); the
 others were not installed there.
 

@@ -43,7 +43,6 @@ VERIFIED_FORMATS = {
     "claude-stream-json": "Claude Code 2.1.330, 2026-11-21",
     "codex-json": "Codex 0.174.0, 2026-12-05",
     "antigravity-stream-json": "Antigravity 1.5.25, 2026-12-05",
-    "gemini-stream-json": "Gemini CLI, tested by the owner on another machine, 2026-12-09",
 }
 
 SHORT = 300            # characters of a tool argument or result in the short rendering
