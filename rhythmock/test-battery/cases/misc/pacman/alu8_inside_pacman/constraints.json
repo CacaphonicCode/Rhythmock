@@ -1,0 +1,172 @@
+{
+ "constraints": [
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    22.0,
+    16.0,
+    38.0,
+    18.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    20.0,
+    18.0,
+    40.0,
+    20.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    18.0,
+    20.0,
+    40.0,
+    22.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    22.0,
+    38.0,
+    24.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    24.0,
+    36.0,
+    26.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    26.0,
+    34.0,
+    28.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    28.0,
+    32.0,
+    30.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    30.0,
+    32.0,
+    32.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    32.0,
+    34.0,
+    34.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    34.0,
+    36.0,
+    36.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    16.0,
+    36.0,
+    38.0,
+    38.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    18.0,
+    38.0,
+    40.0,
+    40.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    20.0,
+    40.0,
+    40.0,
+    42.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  },
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    22.0,
+    42.0,
+    38.0,
+    44.0
+   ],
+   "mode": "notify",
+   "note": "Pac-Man"
+  }
+ ]
+}

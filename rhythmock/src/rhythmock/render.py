@@ -28,7 +28,7 @@ def render_png(layout: Layout, path: str, bbox: list[float] | None = None, layer
     top = lay.cell(top.name)
     d = layout._d
     extra = {}
-    for kind, num in (("keepout", 9001), ("locked", 9002)):
+    for kind, num in (("keepout", 9001), ("locked", 9002), ("keepin", 9004)):
         for c in layout.constraints:
             if c["kind"] == kind:
                 li = lay.layer(num, 0)
@@ -73,9 +73,9 @@ def render_png(layout: Layout, path: str, bbox: list[float] | None = None, layer
             lp.width = 2 if name == "axes" else 1
             continue
         if name in extra.values():
-            col = {"keepout": 0xff0000, "locked": 0xff8c00, "drc": 0xff00ff}[name]
+            col = {"keepout": 0xff0000, "locked": 0xff8c00, "keepin": 0x10a040, "drc": 0xff00ff}[name]
             lp.fill_color = lp.frame_color = col
-            lp.dither_pattern = {"keepout": 9, "locked": 10, "drc": 1}[name]
+            lp.dither_pattern = {"keepout": 9, "locked": 10, "keepin": 1, "drc": 1}[name]   # keep-in: outline
             lp.width = 3
             continue
         if layers and name not in layers:

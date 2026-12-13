@@ -1,0 +1,6 @@
+top = "alu8"
+title = "8-bit ALU built round a giant Pac-Man"
+kind = "sequential"
+clock = "clk"
+reset = "rst"     # synchronous, active when 1
+request_note = "The layout must stay inside the 38 x 38 um square from (11, 11) to (49, 49) (keep-in), and a giant Pac-Man in its middle (keep-out, drawn as rectangles) may not be entered on any layer: the room left is a band about 7 um wide round him, so build round him."

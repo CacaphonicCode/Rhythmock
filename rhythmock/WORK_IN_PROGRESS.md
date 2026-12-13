@@ -6,12 +6,10 @@ It is written before the work starts and updated as it goes. When a goal is
 finished, its state goes to `HANDOFF.md`, the what-and-why is in the commit
 messages, and its section here is removed.
 
-## Status: nothing is half-finished (2026-12-05, v0.49.0)
+## Status: nothing is half-finished (2026-12-11, v0.58.0)
 
-Large layouts, first part (backlog B13, `HANDOFF.md` v0.49.0): edits, undo and
-queries cost what they change; the rule deck runs on a window around changes.
-What is left of B13 has steps in the backlog. Write the next goal and plan here
-(template below) and commit before starting.
+Keep-in regions and the `misc` test category (`HANDOFF.md`, v0.58.0); the full suite passed.
+Write the next goal and plan here (template below) and commit before starting.
 
 ## Template
 

@@ -1,0 +1,5 @@
+top = "clkmul"
+title = "counter on a clock from an analog PLL"
+kind = "sequential"
+clock = "clk"
+reset = "rst"     # synchronous, active when 1

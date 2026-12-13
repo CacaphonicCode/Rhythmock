@@ -23,7 +23,7 @@ environment with an MCP server that AI agents use to lay out circuits. It:
 
 ## Where things stand
 
-It works today on the open FreePDK45 + Nangate kit (rhythmock v0.57.1, about 525
+It works today on the open FreePDK45 + Nangate kit (rhythmock v0.58.0, about 530
 tests, and 17 more that compare the wiring's capacitance with other
 programs: Magic, kpex and the field solver FasterCap), and on the open GF180MCU kit with its own parametric cells, models and
 rule deck (full-custom only: no standard cells for it yet): Verilog in, placed and routed layout out, DRC against the technology
@@ -32,7 +32,7 @@ simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
 agents use it unattended: in a test battery of 28 Verilog designs at four
 difficulty levels, Claude Code (Haiku, Sonnet and Opus, each at three effort
 levels) left a layout proven or simulated correct in 251 of 252 runs
-(`rhythmock/docs/TEST_BATTERY.md`); Codex and Antigravity are verified with it
+(`rhythmock/docs/TEST_BATTERY.md`); Codex, Antigravity and Gemini are verified with it
 too. Details and how each part was verified: `rhythmock/HANDOFF.md`.
 
 Commercial kits work the same way: anyone with one can load it on their own
@@ -128,7 +128,7 @@ hiding the automatic helpers): `rhythmock/README.md`, "MCP server".
 the agent works. The header says **ready for agents** while none is
 connected and **agent active** once it makes calls; the agent's edits
 appear within a second or two, and every tool call it makes is listed. Areas
-you mark there (keep-out or locked regions) belong to you: the agent sees
+you mark there (keep-out, keep-in or locked regions) belong to you: the agent sees
 them and is warned or stopped by them, but cannot remove them. The UI and
 the MCP server offer exactly the same operations, so neither can do anything
 the other can't (a test enforces this).
@@ -233,7 +233,7 @@ documentation, so check their first summary once. Claude Code gives its
 reasoning as summaries (`--thinking-display summarized`); without that flag
 it leaves the text out.
 
-**Untested programs carry a WARNING.** Claude Code, Codex and Antigravity CLI
+**Untested programs carry a WARNING.** Claude Code, Codex, Antigravity CLI and Gemini CLI
 have been tested with rhythmock. Every run of another program says, at the start and at the
 top of its summary and logs (and the web UI shows it next to the program's
 name), that it is untested: its results, token counts and reasoning log are

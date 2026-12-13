@@ -1,0 +1,16 @@
+{
+ "constraints": [
+  {
+   "kind": "keepin",
+   "layers": "all",
+   "bbox": [
+    0,
+    0,
+    4,
+    4
+   ],
+   "mode": "notify",
+   "note": "the layout's area"
+  }
+ ]
+}

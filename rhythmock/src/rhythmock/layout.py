@@ -19,6 +19,8 @@ label    {layer, x, y, text}             (top-level pin / net label)
 Region constraints (user obstacles)
 -----------------------------------
 keepout  no geometry on the listed layers may overlap the region
+keepin   geometry on the listed layers must stay inside the region; several keep-in
+         regions together make one allowed area (a shape built from rectangles)
 locked   geometry on the listed layers inside the region must not change
 """
 from __future__ import annotations
@@ -383,12 +385,36 @@ class Layout:
             o["pcell"]["shape_when_placed"] = pc["shape_when_placed"]
 
     # --------------------------------------------------- constraint checks
+    def keepin_area(self) -> dict[str, "kdb.Region"]:
+        """Per layer, the area the keep-in regions allow (all of them together). A layer no
+        keep-in region names is free: it is not in the result."""
+        out: dict[str, kdb.Region] = {}
+        for c in self.constraints:
+            if c["kind"] != "keepin":
+                continue
+            names = self.pdk.layer_names() if c["layers"] == "all" else c["layers"]
+            for n in names:
+                out.setdefault(n, kdb.Region()).insert(kdb.Box(*[self._d(v) for v in c["bbox"]]))
+        return {n: r.merged() for n, r in out.items()}
+
+    def _keepin_ids(self, layer: str) -> str:
+        return ",".join(c["id"] for c in self.constraints
+                        if c["kind"] == "keepin" and (c["layers"] == "all" or layer in c["layers"]))
+
     def _constraint_hits(self, o: dict, kinds: tuple[str, ...]) -> list[dict]:
-        cons = [c for c in self.constraints if c["kind"] in kinds]
-        if not cons or o["type"] == "label":
+        cons = [c for c in self.constraints if c["kind"] in kinds and c["kind"] != "keepin"]
+        keepin = self.keepin_area() if "keepin" in kinds else {}
+        if (not cons and not keepin) or o["type"] == "label":
             return []
         regs = self.object_regions(o)
         hits = []
+        for lay, r in regs.items():
+            if lay in keepin and not (r - keepin[lay]).is_empty():
+                mode = "enforce" if any(c["kind"] == "keepin" and c.get("mode") == "enforce" and
+                                        (c["layers"] == "all" or lay in c["layers"]) for c in self.constraints) \
+                    else "notify"
+                hits.append({"constraint": self._keepin_ids(lay), "kind": "keepin", "layer": lay,
+                             "mode": mode, "note": "outside the keep-in area"})
         for c in cons:
             box = kdb.Region(kdb.Box(*[self._d(v) for v in c["bbox"]]))
             for lay, r in regs.items():
@@ -401,9 +427,11 @@ class Layout:
         """Raise on locked-region / enforced keep-out hits; return notify-mode warnings."""
         warnings = []
         for o in objs:
-            for h in self._constraint_hits(o, ("locked", "keepout")):
+            for h in self._constraint_hits(o, ("locked", "keepout", "keepin")):
                 if h["kind"] == "locked":
                     raise LayoutError(f"edit rejected: touches locked region {h['constraint']} on layer {h['layer']}")
+                if h["mode"] == "enforce" and h["kind"] == "keepin":
+                    raise LayoutError(f"edit rejected: leaves the keep-in area ({h['constraint']}) on layer {h['layer']}")
                 if h["mode"] == "enforce":
                     raise LayoutError(f"edit rejected: enters keep-out region {h['constraint']} on layer {h['layer']}")
                 warnings.append(h)
@@ -575,8 +603,8 @@ class Layout:
         through the MCP tools). Agents cannot remove the owner's constraints."""
         if self.constraints_frozen:
             raise LayoutError("constraints are frozen for this session")
-        if kind not in ("keepout", "locked"):
-            raise LayoutError("kind must be 'keepout' or 'locked'")
+        if kind not in ("keepout", "keepin", "locked"):
+            raise LayoutError("kind must be 'keepout', 'keepin' or 'locked'")
         if mode not in ("notify", "enforce"):
             raise LayoutError("mode must be 'notify' or 'enforce'")
         x1, y1, x2, y2 = bbox
@@ -619,7 +647,17 @@ class Layout:
     def constraint_violations(self) -> list[dict]:
         out = []
         regs = self.regions()
+        for lay, allowed in sorted(self.keepin_area().items()):
+            for p in (regs.get(lay, kdb.Region()) - allowed).merged().each():
+                b = p.bbox()
+                ids = self._keepin_ids(lay)
+                out.append({"rule": f"KEEPIN({ids})", "layers": [lay], "constraint": ids,
+                            "note": "outside the keep-in area",
+                            "bbox": [self._u(b.left), self._u(b.bottom), self._u(b.right), self._u(b.top)],
+                            "area_um2": round(p.area() * self.pdk.dbu ** 2, 6)})
         for c in self.constraints:
+            if c["kind"] == "keepin":
+                continue
             box = kdb.Region(kdb.Box(*[self._d(v) for v in c["bbox"]]))
             lays = sorted(regs) if c["layers"] == "all" else c["layers"]
             for lay in lays:

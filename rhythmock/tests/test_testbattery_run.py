@@ -319,7 +319,7 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             page.click("#tbnew summary")
             assert page.input_value("#tbpar") == str(B.default_parallel())     # what suits this computer
             # the groups of cases, the first one ticked; one row per agent program
-            assert page.inner_text("#tbcats").split() == ["1-trivial", "(6)", "2-simple", "(8)", "3-moderate", "(10)", "4-larger", "(4)"]
+            assert page.inner_text("#tbcats").split() == ["1-trivial", "(6)", "2-simple", "(8)", "3-moderate", "(10)", "4-larger", "(4)", "misc", "(2)", "should-fail", "(3)"]
             assert page.eval_on_selector_all("#tbcats input:checked", "xs=>xs.map(x=>x.value)") == ["1-trivial"]
             page.click("#tbadd")
             assert page.locator("#tbuses .tbuse").count() == 2
@@ -361,7 +361,9 @@ def test_a_test_battery_is_set_up_started_and_followed_on_the_page(pdk, tmp_path
             page.wait_for_function("[...document.querySelectorAll('.tbcharts img')].length >= 3 && "
                                    "[...document.querySelectorAll('.tbcharts img')].every(i => i.complete && i.naturalWidth > 0)")
             assert "Results folder: " in page.inner_text("#tbwhere")
-            assert "finished" in page.inner_text("#tball") and not errors
+            # the list of test batteries refreshes on its own timer: wait for it to catch up
+            page.wait_for_function("document.getElementById('tball').innerText.includes('finished')", timeout=30_000)
+            assert not errors
             # the run's layout, small, and a button that opens a copy of its workspace in the page
             page.wait_for_function("[...document.querySelectorAll('#tbshow img.tbpic')].some(i => i.complete && i.naturalWidth > 0)")
             page.click("#tbshow [data-tbopen]")
@@ -595,3 +597,32 @@ def test_a_test_battery_folder_can_be_moved_and_its_links_still_work(tmp_path, s
     assert {"synthesize", "auto_place", "auto_route", "design_status"} <= {c["tool"] for c in calls}
     assert s["kept_here"]["designs"] == ["designs/inv"] and (agent_run / "designs" / "inv" / "schematic.json").exists()
     assert sorted(s["inputs"]) == ["inputs/design.v", "inputs/tb.v"]
+
+
+def test_a_misc_case_puts_its_regions_on_the_agents_layout(tmp_path, stand_in, monkeypatch):
+    """A case with constraints.json (category misc): the run's server puts the regions on the
+    agent's new layout, frozen; the request says so and adds the case's note; grading counts them."""
+    src = B.cases(["inv"])[0]
+    case = tmp_path / "tb" / "cases" / "misc" / "inv_boxed"
+    case.mkdir(parents=True)
+    for f in ("design.v", "tb.v"):
+        shutil.copyfile(src["folder"] / f, case / f)
+    (case / "case.toml").write_text((src["folder"] / "case.toml").read_text() + 'request_note = "Stay in the box."\n')
+    regions = [{"kind": "keepin", "layers": "all", "bbox": [20, 20, 40, 40]},
+               {"kind": "keepout", "layers": "all", "bbox": [20, 36, 24, 40]}]      # a corner of the box
+    (case / "constraints.json").write_text(json.dumps({"constraints": regions}))
+    monkeypatch.setenv("RHYTHMOCK_TEST_BATTERY_DIR", str(tmp_path / "tb"))
+    chosen = B.cases(["misc"])
+    assert [c["name"] for c in chosen] == ["inv_boxed"] and chosen[0]["constraints"] == case / "constraints.json"
+    folder = tmp_path / "battery"
+    B.run_battery(folder, B.combinations(chosen, [None], [None], [True]), assistant="stand",
+                  assistants_path=str(stand_in), minutes=5, max_tokens=None, max_calls=None, spice_vectors=4,
+                  out=lambda *_: None)
+    [r] = json.loads((folder / "results.json").read_text())
+    assert r["outcome"] == "correct" and r["region_violations"] == 0, r.get("why")
+    run = folder / "runs" / r["key"]
+    prompt = (run / "prompt.txt").read_text()
+    assert "region constraints on the layout that you cannot remove" in prompt and "Stay in the box." in prompt
+    layout = json.loads(next((run / "workspace").rglob("inv/layout.json")).read_text())
+    assert [c["kind"] for c in layout["constraints"]] == ["keepin", "keepout"]
+    assert layout.get("constraints_frozen") is True

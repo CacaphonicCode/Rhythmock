@@ -289,7 +289,7 @@ def make_handler(S: Session, lock: threading.Lock, assistants_path: Path | None 
                 # the test battery (= pixi run test-battery; started in the background, not an MCP tool)
                 if u.path == "/api/testbattery":
                     return self._json({"cases": [{"name": c["name"], "category": c["category"], "title": c["title"]}
-                                                 for c in _tb.cases()],
+                                                 for c in _tb.cases(list(_tb.CATEGORIES))],
                                        "categories": list(_tb.CATEGORIES), "folder": str(_tb.results_root()),
                                        "batteries": _tb.overview(), "parallel": _tb.default_parallel(),
                                        "computer": _tb.computer_text(_tb.computer())})
@@ -717,6 +717,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
    <button data-tool="via" title="Click to place a via of the chosen type (A)">Via</button>
    <button data-tool="label" title="Click to place a pin label (T)">Label</button>
    <button data-tool="keepout" title="Drag to mark an area that layout must stay out of (K)">Keep-out</button>
+   <button data-tool="keepin" title="Drag to mark an area that layout must stay inside; several keep-in areas together make one allowed area (I)">Keep-in</button>
    <button data-tool="locked" title="Drag to mark an area whose contents must not change (L)">Locked</button>
    <button data-tool="region" title="Drag to mark a region, even over objects (G)">Region</button></span>
   <span class="opt">layer <select id="rlayer"></select></span>
@@ -798,7 +799,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div id="selinfo" class="row"></div>
  <div class="row"><button onclick="addRect()">Draw rectangle</button><button onclick="addVia()">Place via at centre</button><button onclick="addLabel()">Add label at centre</button></div>
  <div class="row"><input id="iname" size="7" placeholder="instance"><input id="imaster" size="9" placeholder="cell (if not in schematic)"><select id="iorient"></select><button onclick="placeInst()">Place at lower-left corner</button></div>
- <div class="row"><select id="ckind"><option>keepout</option><option>locked</option></select><button onclick="addCons()">Add region constraint</button>
+ <div class="row"><select id="ckind"><option>keepout</option><option>keepin</option><option>locked</option></select><button onclick="addCons()">Add region constraint</button>
   <button onclick="listSel()">List objects in selection</button></div>
  <div id="objs"></div>
  <div id="pcbox" style="display:none">
@@ -811,8 +812,8 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="row"><button id="bpcadd" class="primary" onclick="pcAdd()">Add to schematic and place</button><button id="bpcplace" onclick="pcPlace()" title="without a schematic device">Place only</button>
   <span class="muted">at the lower-left corner of the region, else at 0, 0</span></div>
  </div>
- <h3>Keep-out and locked areas</h3>
- <div class="muted">Draw them with the Keep-out and Locked tools above the picture. An agent cannot remove the ones you make.</div>
+ <h3>Keep-out, keep-in and locked areas</h3>
+ <div class="muted">Draw them with the Keep-out, Keep-in and Locked tools above the picture. With keep-in areas, the layout must stay inside them (all of them together make the allowed area). An agent cannot remove the ones you make.</div>
  <div id="cons"></div>
  <h3>Layers</h3>
  <div class="muted">Choose which layers the picture shows in the list on the left (their colours are there too).
@@ -882,7 +883,7 @@ textarea{font:12px/1.35 ui-monospace,monospace;width:100%;border:1px solid #9aa6
  <div class="muted">An AI agent works on this workspace through the MCP server; this page shows its edits as they happen.
   To give an agent a task, see the <span class="lnk" onclick="tab('assist')">AI agents</span> tab.
   Areas you mark (Keep-out, Locked) belong to you: the agent sees them, but cannot remove them.</div>
- <div class="muted">Your keep-out and locked areas are listed in the Layout tab.</div>
+ <div class="muted">Your keep-out, keep-in and locked areas are listed in the Layout tab.</div>
  <h3>Activity (tool calls by agents and from this page)</h3>
  <div class="row"><label><input type="checkbox" id="actone" onchange="loadActivity()"> only the open design</label>
   <span class="muted">newest first; the whole log is activity.jsonl in the workspace</span></div>
@@ -994,7 +995,7 @@ document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset
 // Drawing tools over the picture.
 function setTool(t){tool=t;document.querySelectorAll('#toolseg button').forEach(b=>b.classList.toggle('on',b.dataset.tool==t));
   $('hint').textContent={rect:'Drag to draw a rectangle on the chosen layer.',via:'Click to place a via.',label:'Click to place a label.',
-    keepout:'Drag to mark a keep-out area.',locked:'Drag to mark a locked area.',region:'Drag to mark a region.'}[t]||''}
+    keepout:'Drag to mark a keep-out area.',keepin:'Drag to mark a keep-in area.',locked:'Drag to mark a locked area.',region:'Drag to mark a region.'}[t]||''}
 document.querySelectorAll('#toolseg button').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 function say(t,ok){$('msg').style.color=ok?'#11602a':'#8f1d1d';$('msg').textContent=t||''}
@@ -1178,7 +1179,7 @@ window.onmouseup=async()=>{const g=gest;gest=null;if(!g)return;
   if(g.mode=='pan'){if(g.box){cur=g.box;draw()}return}
   if(g.mode=='click'){await placeAt(tool,g.start.map(snap));return}
   if(g.mode=='draw'){if(!sel||sel[0]==sel[2]||sel[1]==sel[3]){sel=null;showSel();return}
-    if(tool=='rect')await addRect();else if(tool=='keepout'||tool=='locked'){$('ckind').value=tool;await addCons()}
+    if(tool=='rect')await addRect();else if(tool=='keepout'||tool=='keepin'||tool=='locked'){$('ckind').value=tool;await addCons()}
     if(tool!='region'){sel=null;showSel()}
     return}
   if(g.mode=='pending'){await pick(g.start);return}
@@ -1334,7 +1335,7 @@ document.addEventListener('keydown',e=>{const tag=(e.target.tagName||'').toLower
   if(mod&&kl=='y'){e.preventDefault();doRedo();return}
   if(mod&&kl=='s'){e.preventDefault();doSave();return}
   if(k==' '){e.preventDefault();spaceDown=true;$('canvas').style.cursor='grab';return}
-  const tk={v:'select',r:'rect',a:'via',t:'label',k:'keepout',l:'locked',g:'region'}[kl];
+  const tk={v:'select',r:'rect',a:'via',t:'label',k:'keepout',i:'keepin',l:'locked',g:'region'}[kl];
   if(tk&&!mod&&!e.altKey){setTool(tk);return}
   if(k=='Escape'&&tool!='select'){setTool('select');return}
   if(!selObj||mod)return;

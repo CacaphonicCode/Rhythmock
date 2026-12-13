@@ -210,3 +210,33 @@ def test_lef_vias_of_the_open_kit(pdk):
     assert l.regions()["metal1"].bbox().height() == 280 and l.regions()["via2"].count() == 1
     with pytest.raises(LayoutError, match="NCSU_TechLib_FreePDK45/M3_M2_via/via"):
         l.add({"type": "via", "viadef": "M3_M2_via", "x": 5, "y": 1})
+
+
+def test_keepin_regions_together_make_the_allowed_area(pdk):
+    """keepin is the whitelist counterpart of keepout: geometry on its layers must stay inside
+    the union of the keep-in regions (an L made of two rectangles here)."""
+    l = Layout(pdk)
+    l.add_constraint("keepin", [0, 0, 4, 1], "all")
+    l.add_constraint("keepin", [0, 1, 1, 4], "all")               # touching: one L-shaped area
+    inside = l.add({"type": "rect", "layer": "metal2", "bbox": [0.2, 0.2, 3.8, 0.4]})
+    assert "constraint_warnings" not in inside
+    across = l.add({"type": "rect", "layer": "metal2", "bbox": [0.5, 0.5, 0.7, 3.5]})   # runs up the L's stem
+    assert "constraint_warnings" not in across, "crossing from one region into the other stays inside"
+    out = l.add({"type": "rect", "layer": "metal3", "bbox": [2, 0.5, 2.2, 2.0]})       # leaves the L
+    w = out["constraint_warnings"][0]
+    assert w["kind"] == "keepin" and w["constraint"] == "C1,C2"
+    r = run_drc(l)
+    assert not r["clean"] and r["n_constraint_violations"] == 1
+    v = r["constraint_violations"][0]
+    assert v["rule"] == "KEEPIN(C1,C2)" and v["bbox"] == [2.0, 1.0, 2.2, 2.0]   # only the part outside
+
+
+def test_keepin_on_some_layers_and_enforced(pdk):
+    l = Layout(pdk)
+    l.add_constraint("keepin", [0, 0, 2, 2], ["metal3"], "enforce")
+    assert "constraint_warnings" not in l.add({"type": "rect", "layer": "metal2", "bbox": [5, 5, 6, 5.1]})
+    with pytest.raises(LayoutError, match="keep-in"):
+        l.add({"type": "rect", "layer": "metal3", "bbox": [1, 1, 3, 1.1]})
+    assert run_drc(l)["clean"]
+    with pytest.raises(LayoutError, match="keepin"):
+        l.add_constraint("keep-in", [0, 0, 1, 1])

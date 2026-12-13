@@ -377,6 +377,8 @@ def _parser() -> argparse.ArgumentParser:
     ag.add_argument("--no-helpers", action="store_true",
                     help="prompt: do not offer the automatic helpers (auto_place, auto_route, add_power_straps)")
     ag.add_argument("-a", "--assistant", help="prompt: use this assistant instead of the workspace's own")
+    ag.add_argument("--constraints", help="prompt: JSON file of region constraints (keepout, keepin, locked) put on "
+                                          "every new layout of the run; the agent cannot remove them")
     ag.add_argument("-f", "--file", action="append", default=[],
                     help="prompt: copy a file into the workspace's inputs/ first (repeatable)")
     ag.add_argument("--prompt-file", help="prompt: read the request from this file")
@@ -453,9 +455,9 @@ def _parser() -> argparse.ArgumentParser:
     for name in ("drc", "lvs", "status", "render", "gds"):
         s = sub.add_parser(name)
         s.add_argument("design")
-    c = sub.add_parser("constrain", help="add a keep-out / locked region to a design")
+    c = sub.add_parser("constrain", help="add a keep-out / keep-in / locked region to a design")
     c.add_argument("design")
-    c.add_argument("kind", choices=["keepout", "locked"])
+    c.add_argument("kind", choices=["keepout", "keepin", "locked"])
     c.add_argument("--x", nargs=2, type=float, required=True, metavar=("X1", "X2"))
     c.add_argument("--y", nargs=2, type=float, required=True, metavar=("Y1", "Y2"))
     c.add_argument("--layers", nargs="*", default=["all"])
@@ -519,7 +521,8 @@ def _agent(a, W, chosen: bool) -> int:
                     ui_port=a.ui_port, mcp_port=a.mcp_port, timeout_s=a.timeout, verbose=a.verbose,
                     effort=a.effort, max_tokens=a.max_tokens, max_calls=a.max_calls, no_helpers=a.no_helpers,
                     keep_open=a.keep_open, snapshot=not a.no_snapshot,
-                    resume_session=a.resume_session, agent_workdir=a.agent_workdir)
+                    resume_session=a.resume_session, agent_workdir=a.agent_workdir,
+                    constraints=getattr(a, "constraints", None))
 
 
 def _kit_check(a, show) -> int:

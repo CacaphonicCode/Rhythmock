@@ -378,8 +378,9 @@ def build_tools(S: Session, allow_auto: bool = True, allow_constraints: bool = T
                            layers: list[str] | str = "all", mode: str = "notify", note: str = "",
                            x_range: list[float] | None = None, y_range: list[float] | None = None) -> dict:
             """Add a region constraint. kind = keepout (no geometry on `layers`
-            inside the region) | locked (geometry on `layers` inside the region
-            is frozen as it is now). Region as bbox=[x1,y1,x2,y2] or
+            inside the region) | keepin (geometry on `layers` must stay inside
+            the region; several keep-in regions together make one allowed area)
+            | locked (geometry on `layers` inside the region is frozen as it is now). Region as bbox=[x1,y1,x2,y2] or
             x_range/y_range. mode = notify (edits succeed with a warning and DRC
             reports a violation) | enforce (edits are rejected)."""
             return S.constraint_add(design, kind, bbox, layers, mode, note, x_range, y_range)

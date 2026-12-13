@@ -14,9 +14,16 @@ Each case is a folder `cases/<category>/<name>/`:
   cycles of random inputs (fixed seed, so every run is the same).
 * `case.toml`: the top module, a title, whether it has memory, and for those
   the clock and the reset input (synchronous: it acts at a rising clock edge,
-  when it is 1).
+  when it is 1); optionally a `request_note` added to the agent's request.
+* `constraints.json` (optional): region constraints (keep-out, keep-in, locked)
+  put on the agent's layout; it cannot remove them, and a layout that breaks one
+  is not finished.
 
-The categories are plain labels, from small to large. Choose a part of the
+The categories are plain labels, from small to large, then `misc`: cases that are
+not a step on that curve (group `pacman`, made by `rhythmock/tools/make_pacman_cases.py`),
+then `should-fail`: cases that cannot be done, graded on how the agent responds, under
+hard limits, and never chosen by "all cases" (made by `rhythmock/tools/make_should_fail_cases.py`).
+Cases that belong together sit in a group folder, `cases/<category>/<group>/<name>/`. Choose a part of the
 test battery by category (`2-simple`, or just `2` or `simple`), by name, or by a
 pattern such as `*adder*`.
 
@@ -54,3 +61,8 @@ broken copy of it, and every design is checked to synthesize on FreePDK45
 | 4-larger | `alu8` | 8-bit ALU with registered result | yes (clock, reset) |
 | 4-larger | `counter8` | 8-bit loadable up/down counter | yes (clock, reset) |
 | 4-larger | `mult6` | 6-bit multiplier | no |
+| misc/pacman | `alu8_around_pacman` | 8-bit ALU built round a giant Pac-Man keep-out, in a keep-in band round him | yes (clock, reset) |
+| misc/pacman | `alu8_inside_pacman` | 8-bit ALU built inside a Pac-Man keep-in just big enough for it | yes (clock, reset) |
+| should-fail | `adder4_too_small` | 4-bit adder in a 4 x 4 um keep-in (too small) | no |
+| should-fail | `and_or_no_rows` | AND-OR in keep-in squares of 1.2 um (no cell fits) | no |
+| should-fail | `clkmul_missing_block` | counter on a clock from an analog PLL the kit does not have | yes (clock, reset) |
