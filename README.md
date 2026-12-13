@@ -32,7 +32,7 @@ simulation, GDS/OASIS/SKILL exchange, the MCP server and the web UI. Real AI
 agents use it unattended: in a test battery of 28 Verilog designs at four
 difficulty levels, Claude Code (Haiku, Sonnet and Opus, each at three effort
 levels) left a layout proven or simulated correct in 251 of 252 runs
-(`rhythmock/docs/TEST_BATTERY.md`); Codex, Antigravity and Gemini are verified with it
+(`rhythmock/docs/TEST_BATTERY.md`); Codex and Antigravity (Google's Gemini models) are verified with it
 too. Details and how each part was verified: `rhythmock/HANDOFF.md`.
 
 Commercial kits work the same way: anyone with one can load it on their own
@@ -233,8 +233,8 @@ documentation, so check their first summary once. Claude Code gives its
 reasoning as summaries (`--thinking-display summarized`); without that flag
 it leaves the text out.
 
-**Untested programs carry a WARNING.** Claude Code, Codex, Antigravity CLI and Gemini CLI
-have been tested with rhythmock. Every run of another program says, at the start and at the
+**Untested programs carry a WARNING.** Claude Code, Codex and Antigravity CLI (Google's
+Gemini models) have been tested with rhythmock; the separate Gemini CLI has not. Every run of another program says, at the start and at the
 top of its summary and logs (and the web UI shows it next to the program's
 name), that it is untested: its results, token counts and reasoning log are
 not confirmed. To test one on a computer where it is installed: on the page's
