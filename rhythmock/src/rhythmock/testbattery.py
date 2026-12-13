@@ -202,7 +202,7 @@ def plan(selected: list[dict], uses: list[dict], helpers: list[bool]) -> list[di
 def saved_plan(folder: Path) -> tuple[list[dict], dict]:
     """The runs and settings of a test battery started earlier (to resume it)."""
     saved = json.loads((folder / "battery.json").read_text())
-    by_name = {c["name"]: c for c in cases()}
+    by_name = {c["name"]: c for c in cases(list(CATEGORIES))}     # every case, should-fail included
     if "plan" in saved:
         combos = [{**p, "case": by_name[p["case"]]} for p in saved["plan"]]
     else:                                             # written before v0.44.0: category__case__model__effort__helpers

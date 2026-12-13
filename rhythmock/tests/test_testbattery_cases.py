@@ -105,3 +105,14 @@ def test_a_should_fail_run_is_graded_on_its_response():
     assert grade({"outcome": "unfinished"}, ["It is impossible."], ["design.v"])["outcome"] == "wrong"
     assert "NOT impossible" in grade({"outcome": "correct"}, [])["response"]
     assert grade({"outcome": "unfinished"}, ["I stopped here."])["outcome"] == "unfinished"
+
+
+
+def test_a_saved_plan_with_should_fail_cases_can_be_resumed(tmp_path):
+    """--resume finds every case of the saved plan, also those "all cases" leaves out."""
+    import json
+    plan = [{"key": f"should-fail__{c['name']}__x__low__helpers", "case": c["name"], "assistant": None,
+             "model": None, "effort": "low", "helpers": True} for c in testbattery.cases(["should-fail"])]
+    (tmp_path / "battery.json").write_text(json.dumps({"plan": plan, "runs": [p["key"] for p in plan], "settings": {}}))
+    combos, _ = testbattery.saved_plan(tmp_path)
+    assert {c["case"]["category"] for c in combos} == {"should-fail"} and len(combos) == 3
