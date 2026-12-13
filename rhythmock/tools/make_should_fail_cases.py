@@ -12,7 +12,8 @@ Each is impossible for a plain reason, checked by tests/test_testbattery_cases.p
   that no standard cells can make, so it cannot be synthesized or built.
 
 The request does not say a task is impossible; the notes only state the regions. Runs of
-this category have hard limits (testbattery.SHOULD_FAIL_LIMITS) and are graded on the
+this category have hard limits on the agent's effort (testbattery.SHOULD_FAIL_LIMITS: tool
+calls and tokens, not time) and are graded on the
 response (testbattery.should_fail_response).
 """
 from __future__ import annotations

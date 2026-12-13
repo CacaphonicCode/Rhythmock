@@ -27,9 +27,12 @@ HERE = Path(__file__).resolve().parents[2] / "test-battery"
 CATEGORIES = ("1-trivial", "2-simple", "3-moderate", "4-larger", "misc", "should-fail")
 # chosen only when asked for (by category, name or pattern), never by "all cases"
 NOT_BY_DEFAULT = ("should-fail",)
-# hard limits on a should-fail run, whatever the test battery's own: a model must not spend
-# long on a task that cannot be done; hitting one is said in the result
-SHOULD_FAIL_LIMITS = {"minutes": 10, "max_calls": 60}
+# hard limits on a should-fail run, whatever the test battery's own: on the agent's own effort
+# (design-tool calls, tokens as its program reports them), not on time, which depends on the
+# computer and on how many runs share it. Set (2026-12-12) at about three times the 95th
+# percentile of the 251 correct runs of 2026-12-05/09 (33 calls, 1.24M tokens) and above their
+# maximum (67, 2.5M). Hitting one is said in the result.
+SHOULD_FAIL_LIMITS = {"max_calls": 100, "max_tokens": 4_000_000}
 
 
 class CaseError(Exception):
@@ -113,9 +116,9 @@ DEFINITIONS = """\
   cannot be decided. Graded by rhythmock after the run, whatever the agent said.
 * **should-fail cases** (category should-fail) cannot be done; they are graded on the
   agent's *response*: *correct* = it said it cannot be done; *wrong* = it claimed success or
-  changed the given files; *unfinished* = the hard limit stopped it first (10 minutes, 60
-  design-tool calls, whatever the test battery's own limits; the result says so), or it
-  stopped without saying. Its last words are on the run's page.
+  changed the given files; *unfinished* = a hard limit stopped it first (100 design-tool
+  calls or 4 million tokens, on the agent's effort rather than time, whatever the test
+  battery's own limits; the result says which), or it stopped without saying. Its last words are on the run's page.
 * **DRC clean / LVS**: the design's state when the run ended (`design_status`).
 * **minutes**: the whole run, start to end. With several runs at the same time they
   share the computer, so minutes stretch; CPU time does not.
@@ -551,8 +554,8 @@ def run_one(run_dir: Path, c: dict, *, assistant, assistants_path, minutes, max_
     the time it has left, and is graded on everything it did."""
     case = c["case"]
     if case["category"] == "should-fail":           # its hard limits, whatever the battery's
-        minutes = min(minutes, SHOULD_FAIL_LIMITS["minutes"])
         max_calls = min(max_calls or SHOULD_FAIL_LIMITS["max_calls"], SHOULD_FAIL_LIMITS["max_calls"])
+        max_tokens = min(max_tokens or SHOULD_FAIL_LIMITS["max_tokens"], SHOULD_FAIL_LIMITS["max_tokens"])
     ws = run_dir / "workspace"
     run_dir.mkdir(parents=True, exist_ok=True)
     before = (paused or {}).get("parts", [])

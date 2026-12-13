@@ -19,7 +19,7 @@ A mock Python environment that
 ## v0.59.0 (2026-12-12): a should-fail category; case groups; auto_place fills a keep-in shape
 
 The owner: add the intentionally impossible cases (backlog B17) with a hard limit on how much
-time a model may spend, noting when a model is stopped by it; Pac-Man inside was broken (the
+effort a model may spend, noting when a model is stopped by it; Pac-Man inside was broken (the
 circuit still fitted in a square in his middle); a pair of cases must not be split across
 test suites: use sub-categories.
 
@@ -33,8 +33,10 @@ test suites: use sub-categories.
   routed, DRC/LVS clean, proven.
 * Category `should-fail` (`tools/make_should_fail_cases.py`): `adder4_too_small` (4 x 4 um
   keep-in), `and_or_no_rows` (keep-in squares of 1.2 um: no cell fits), `clkmul_missing_block`
-  (an ANALOG_PLL the kit does not have). Not in "all cases"; hard limits 10 minutes and 60
-  tool calls (`SHOULD_FAIL_LIMITS`); graded on the response (`should_fail_response`: said it
+  (an ANALOG_PLL the kit does not have). Not in "all cases"; hard limits on the agent's
+  effort, not time (the owner: time depends on the computer and the runs sharing it): 100
+  design-tool calls and 4 million tokens (`SHOULD_FAIL_LIMITS`, about 3x the 95th percentile
+  of 251 correct runs, above their maximum); graded on the response (`should_fail_response`: said it
   cannot be done / claimed success / changed the files / stopped by the limit / silent).
   `test_the_should_fail_cases_cannot_be_done` checks each is impossible.
 * The page's test waits for its list of test batteries to refresh (a race the test met once
