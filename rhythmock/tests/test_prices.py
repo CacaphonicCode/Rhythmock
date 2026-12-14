@@ -45,3 +45,43 @@ def test_the_default_list_has_claude_s_models_under_their_short_names_too():
     t = prices.table(prices.price_file())
     for name in ("fable", "opus", "sonnet", "haiku", "claude-sonnet-5-5"):
         assert t[name]["input"] > 0 and t[name]["output"] > t[name]["input"]
+
+
+# A Codex run (gpt-6.2-sol, imported battery 2026-12-09) and an Antigravity run (no model named,
+# imported battery 2026-12-12), as their programs reported them; Antigravity's record as saved
+# before its tokens were put on the same basis as the others.
+CODEX_RUN = {"input": 2529973, "cache_read": 2487552, "cache_write": None, "output": 5640, "reasoning": 540,
+             "total": 2535613, "reported": True, "how": "sum of Codex's 1 turn.completed record(s)"}
+ANTIGRAVITY_RUN = {"input": 73862, "cache_read": 618983, "output": 14786, "reasoning": 6851, "total": 88648,
+                   "reported": True, "how": "Antigravity's result record",
+                   "raw": {"input_tokens": 73862, "output_tokens": 14786, "thinking_tokens": 6851,
+                           "cache_read_tokens": 618983, "total_tokens": 88648}}
+
+
+def test_a_codex_run_is_priced_from_the_list():
+    p = prices.price(CODEX_RUN, [None, "gpt-6.2-sol"], "codex-json")
+    assert p["usd"] == pytest.approx(42421 * 2e-6 + 2487552 * 0.1e-6 + 5640 * 10e-6, abs=1e-4)
+    assert "estimate" not in p["how"]
+
+
+def test_antigravity_tokens_are_counted_like_the_other_programs():
+    """Its input leaves out the cache reads and its total the thinking: both are added in,
+    once (a corrected record is not corrected again)."""
+    from rhythmock.agentlog import same_basis
+    t = same_basis(ANTIGRAVITY_RUN)
+    assert (t["input"], t["output"], t["total"]) == (73862 + 618983, 14786 + 6851, 73862 + 618983 + 14786 + 6851)
+    assert same_basis(t) == t and same_basis(CODEX_RUN) is CODEX_RUN
+
+
+def test_a_run_naming_no_model_is_priced_at_the_program_s_default_as_an_estimate():
+    p = prices.price(ANTIGRAVITY_RUN, [None, "default"], "antigravity-stream-json")
+    assert p["usd"] == pytest.approx(73862 * 3e-6 + 618983 * 0.15e-6 + (14786 + 6851) * 15e-6, abs=1e-4)
+    assert "an estimate" in p["how"] and "gemini-4-neon" in p["how"]
+    # a program without a default in the list still gives no price, and says so
+    assert prices.price(CODEX_RUN, [None, "default"], "codex-json")["usd"] is None
+
+
+def test_the_default_list_prices_the_models_other_programs_were_tested_with():
+    t = prices.table(prices.price_file())
+    for name in ("gpt-6.2-sol", "gpt-5.6-sol", "gemini-4-neon", "gemini-4-hydrogen"):
+        assert t[name]["input"] > 0 and t[name]["output"] > t[name]["input"] > t[name]["cache_read"]

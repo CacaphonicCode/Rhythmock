@@ -20,18 +20,26 @@ def price_file() -> Path:
     return own if own.exists() else PROJECT / FOLDER / "agents" / "prices.default.toml"
 
 
-def table(path: Path | None = None) -> dict[str, dict]:
-    """{name: prices}, every name in `also` included."""
-    path = path or price_file()
+def _load(path: Path | None) -> dict:
     try:
-        models = tomllib.loads(path.read_text(encoding="utf-8")).get("model", {})
+        return tomllib.loads((path or price_file()).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def table(path: Path | None = None) -> dict[str, dict]:
+    """{name: prices}, every name in `also` included."""
     out = {}
-    for name, p in models.items():
+    for name, p in _load(path).get("model", {}).items():
         for n in [name, *p.get("also", [])]:
             out[n.lower()] = {**p, "name": name}
     return out
+
+
+def program_defaults(path: Path | None = None) -> dict[str, dict]:
+    """{output format: {"model": ..., "note": ...}}: the model a program uses when the run names
+    none and the program does not report it (an estimate, said as such in the price's "how")."""
+    return _load(path).get("program_default", {})
 
 
 def find(names: list[str | None], prices: dict[str, dict]) -> dict | None:
@@ -47,7 +55,7 @@ def find(names: list[str | None], prices: dict[str, dict]) -> dict | None:
 
 
 def price(tokens: dict | None, models: list[str | None], output_format: str | None = None,
-          prices: dict[str, dict] | None = None) -> dict:
+          prices: dict[str, dict] | None = None, defaults: dict[str, dict] | None = None) -> dict:
     """{"usd": the run's price or None, "how": where it comes from}. `models`: the names
     to look up, the one the program reported first, then the one chosen for the run."""
     t = tokens or {}
@@ -55,8 +63,16 @@ def price(tokens: dict | None, models: list[str | None], output_format: str | No
         return {"usd": round(float(t["cost_usd"]), 4), "how": "reported by the agent program"}
     if not t.get("reported"):
         return {"usd": None, "how": "the program does not report its tokens"}
+    from .agentlog import same_basis
+    t = same_basis(t)
     prices = table() if prices is None else prices
+    estimate = ""
     p = find(models, prices)
+    if p is None and not any(m and str(m).lower() not in ("default", "auto", "standard") for m in models):
+        d = (program_defaults() if defaults is None else defaults).get(output_format or "")
+        if d and find([d.get("model")], prices):
+            p = find([d["model"]], prices)
+            estimate = f"; an estimate: the run names no model, so {d['model']} is assumed ({d.get('note', '')})"
     if p is None:
         named = next((m for m in models if m), None)
         return {"usd": None, "how": f"no price for the model {named or '(the program default)'!r} in "
@@ -69,4 +85,4 @@ def price(tokens: dict | None, models: list[str | None], output_format: str | No
     per = lambda k: p.get(k, p["input"]) / 1e6
     usd = (fresh * p["input"] / 1e6 + read * per("cache_read") + (write - write_1h) * per("cache_write")
            + write_1h * p.get("cache_write_1h", p.get("cache_write", p["input"])) / 1e6 + out * p["output"] / 1e6)
-    return {"usd": round(usd, 4), "how": f"tokens x the prices of {p['name']} ({price_file().name})"}
+    return {"usd": round(usd, 4), "how": f"tokens x the prices of {p['name']} ({price_file().name}){estimate}"}

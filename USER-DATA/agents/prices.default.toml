@@ -55,7 +55,42 @@ cache_write = 0.125
 cache_write_1h = 0.20
 checked = "Anthropic's model and caching tables, 2026-11-03"
 
-# Codex (OpenAI), Gemini and Antigravity (Google), Copilot: no prices here yet. Their runs
-# record the model as the program reports it (a run with the program's own default records
-# "default"), so a price can only be added for a named model. Add one as above, e.g.
-# [model."gpt-5.5-codex"] with the numbers from the provider's price page and the date.
+# OpenAI (Codex). Standard tier, prompts up to 272K tokens; above that OpenAI charges about
+# double (gpt-6.2-sol $4.00 / $0.20 / $15.00, gpt-5.6-sol $10.00 / $1.00 / $45.00). A run's
+# token count is summed over its requests, so the two are not told apart here.
+
+[model."gpt-6.2-sol"]
+input = 2.00
+output = 10.00            # reasoning tokens included, as Codex counts them
+cache_read = 0.10
+checked = "OpenAI's API pricing page (developers.openai.com/api/docs/pricing), standard tier, 2026-12-14"
+
+[model."gpt-5.6-sol"]
+input = 5.00
+output = 30.00
+cache_read = 0.50
+checked = "OpenAI's API pricing page (developers.openai.com/api/docs/pricing), standard tier, 2026-12-14"
+
+# Google (Antigravity, Gemini CLI). Paid tier. Output includes thinking tokens; caching is
+# implicit only (reads at the cached price; from 2027-01-12 writes cost 1.25 x input).
+
+[model."gemini-4-neon"]
+input = 3.00
+output = 15.00
+cache_read = 0.15
+checked = "Google's Gemini API pricing page (aistudio.google.com/docs/pricing), paid tier, 2026-12-14"
+
+[model."gemini-4-hydrogen"]
+input = 1.50
+output = 7.50
+cache_read = 0.075
+checked = "Google's Gemini API pricing page (aistudio.google.com/docs/pricing), paid tier, 2026-12-14"
+
+# The model a program uses when a run names none and the program does not say which it used,
+# keyed by the program's output format. A price from it is marked as an estimate.
+[program_default."antigravity-stream-json"]
+model = "gemini-4-neon"
+note = "Antigravity's documented default for paid Google AI Pro and Ultra plans; on Free and Plus plans it is gemini-4-hydrogen, half the price; its headless mode documents no default (antigravity.google/docs/models, 2026-12-14)"
+
+# Copilot and OpenCode's providers: no prices here yet. Add one as above, under the model id
+# the run records, with the numbers from the provider's price page and the date.
