@@ -2,7 +2,7 @@
 
 ## What it does
 
-Rhythmock is a test bench for one question: **can AI models do chip layout?**
+Rhythmock is a test bench for one question: **can modern LLMs (circa Dec 2026) perform fully autonomous chip layout?**
 It is a stand-in ("mock") for Cadence Virtuoso, written in Python: it reads a
 chip kit's files, turns Verilog into a schematic, and lets an AI agent (or a
 person, in a web page) draw the layout, which it checks with DRC (the design
