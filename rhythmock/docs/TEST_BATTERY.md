@@ -199,9 +199,12 @@ design with the helpers takes about a minute and a few hundred thousand tokens
 in US dollars: the program's own figure where it gives one (Claude Code, OpenCode),
 else its tokens (fresh input, cache reads, cache writes, output) at the prices in
 `USER-DATA/agents/prices.toml`, or the default `prices.default.toml` that comes
-with rhythmock (Claude's models; copy it to `prices.toml` to add others, such as a
-Codex or Gemini model). On a subscription plan you pay the plan, not this: it shows
-how runs compare. A model with no price there gets none, and its page says why.
+with rhythmock (Claude's, Codex's and Google's models used so far; copy it to
+`prices.toml` to add others). A run that names no model is priced at the program's
+default model where the list gives one (`program_default`; Antigravity), marked as an
+estimate. On a subscription plan you pay the plan, not this: it shows how runs compare.
+A model with no price there gets none, and its page says why. Tokens are counted alike
+for every program: input with its cache reads, output with its thinking.
 
 **Stopped by the agent program itself.** When a run ends for a reason inside the agent
 program or its provider (a permission it refused itself because headless mode cannot ask,

@@ -16,6 +16,24 @@ A mock Python environment that
    only with standard cells;
 6. can be picked up by a new agent from the repository alone.
 
+## v0.59.1 (2026-12-14): every program's runs priced and counted alike
+
+The owner found the Codex and Antigravity runs of other users had no price: the price list
+held only Claude's models. Fixed, and the token counts made comparable:
+* `prices.default.toml`: gpt-6.2-sol and gpt-5.6-sol (OpenAI's API price page, standard
+  tier), gemini-4-neon and gemini-4-hydrogen (Google's Gemini API price page, paid tier), all
+  read 2026-12-14. `[program_default."antigravity-stream-json"]`: a run naming no model is
+  priced as gemini-4-neon (Antigravity's default on paid plans; Hydrogen, half the price, on
+  Free and Plus; headless mode documents none), and its price says it is an estimate.
+* `agentlog.same_basis`: Antigravity reports input without its cache reads and a total
+  without them or the thinking (all 44 imported runs: cache reads > input, total = input +
+  output). Its records are now counted like Claude Code's and Codex's: input with cache
+  reads, output with thinking. Records saved earlier are corrected when read (`--render`,
+  prices), so the token limit and the results agree for every program.
+* `--render` now also recounts each run's tokens, not only its price.
+* BACKLOG B18 (the same figures for every program: tests so it cannot recur) and B19 (pins
+  at given places, the owner's idea) noted.
+
 ## v0.59.0 (2026-12-12): a should-fail category; case groups; auto_place fills a keep-in shape
 
 The owner: add the intentionally impossible cases (backlog B17) with a hard limit on how much

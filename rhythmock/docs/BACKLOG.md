@@ -622,6 +622,43 @@ so, and what it cost.
 round is a finding about the case, not a failure. Keep these cases out of the default
 selection and out of the success-rate charts of the other categories.
 
+### B18. The same figures for every agent program and model — ANY (noted 2026-12-14; a recurring problem)
+
+The owner (2026-12-14): every program and model must be measured and reported alike; this
+has gone wrong more than once. Known cases: prices existed only for Claude's models, so the
+Codex and Antigravity runs of other users had none (fixed 2026-12-14: prices for the models
+they used, and an estimate for a run that names no model); Antigravity counted its tokens
+without its cache reads and thinking, so its token figures looked ten times smaller than
+the others' (fixed the same day: `agentlog.same_basis`); "Gemini" was marked tested when only
+Google's Gemini models through Antigravity had been (undone 2026-12-12).
+**Steps.**
+1. A test that runs every output reader in `agentlog.FORMATS` on a recorded sample and
+   checks the same fields come out on the same basis (input with cache reads, output with
+   thinking, total = input + output, the model when the program says it).
+2. A test that every verified program's models (and its default, `program_default`) have a
+   price, so a program cannot be marked tested without one.
+3. In `RESULTS.md` and the page: a row whose price is an estimate or missing says so in the
+   table itself, not only on the run's page.
+4. Record the model a program actually used where its output gives it, and ask
+   collaborators to name the model (`--models`) so no price has to be estimated.
+**Done when** adding a program means adding its sample, its prices and its default, and the
+tests fail until all three are there.
+
+### B19. Pins at given places: "build it here, and wire it to these points" — ANY (noted 2026-12-14, not started)
+
+The owner's idea: more "meta" constraints beside keep-in, keep-out and freeze, so a task can
+say "make an ALU in this area of the chip and wire it to (X1,Y1), (X2,Y2), (X3,Y3), ...".
+**Steps.**
+1. A pin-place constraint: a pin name, a point (or a short edge segment) and a layer, set
+   like the region constraints (MCP tool, CLI `constrain`, the page) and frozen with them.
+2. `auto_place` puts the pin there (on the routing grid, at the keep-in's edge if it is
+   outside); `auto_route` routes the net to it; DRC/LVS report a pin that is not where it
+   must be (`constraint_violations`).
+3. Test-battery cases: the 8-bit ALU in a keep-in with its pins on given points, one with
+   points far apart, and a should-fail case with a point inside a keep-out.
+**Traps.** A point off the routing grid must be snapped or refused, never silently moved;
+say in the task which it is.
+
 ### B7. Smaller items — ANY
 
 * Rule-deck violations carry no measured value (the deck's markers have none);

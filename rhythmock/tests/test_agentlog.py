@@ -190,7 +190,9 @@ def test_antigravity_stream_json():
     assert s.events[4]["tool"] == "rhythmock.run_lvs" and s.events[5]["error"] and "no layout" in s.events[5]["text"]
     assert s.events[6]["text"] == "The 2-input AND gate is done." and not s.events[6]["error"]
     t = s.tokens()
-    assert (t["input"], t["output"], t["reasoning"], t["cache_read"], t["total"]) == (56977, 8243, 1200, 30000, 65220)
+    # counted like the other programs: cache reads in the input, thinking in the output
+    assert (t["input"], t["output"], t["reasoning"], t["cache_read"], t["total"]) == \
+        (56977 + 30000, 8243 + 1200, 1200, 30000, 56977 + 30000 + 8243 + 1200)
     assert t["how"].startswith("Antigravity's result record")
 
 

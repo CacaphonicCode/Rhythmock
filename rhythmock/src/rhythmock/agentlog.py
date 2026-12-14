@@ -103,6 +103,25 @@ def _num(d: dict, *keys) -> int | None:
     return None
 
 
+
+def same_basis(t: dict | None) -> dict | None:
+    """A token record counted the way every program's is compared: input with the cache reads
+    in it, output with the thinking in it, total = input + output (Claude Code and Codex count
+    so themselves). Antigravity counts both apart: in each of the 44 runs checked (2026-12-14)
+    its cache reads were larger than its input, and its total was input + output alone, so it
+    leaves out the cache reads (most of a run's tokens) and the thinking. Records saved before
+    this correction are corrected when read again (prices, a battery's --render); a record
+    already corrected is returned as it is."""
+    if not t or t.get("same_basis") or "Antigravity" not in (t.get("how") or ""):
+        return t
+    x = t.get("raw") or {}
+    if not isinstance(x, dict) or x.get("input_tokens") is None:
+        return t
+    inp = (x.get("input_tokens") or 0) + (x.get("cache_read_tokens") or 0)
+    out = (x.get("output_tokens") or 0) + (x.get("thinking_tokens") or 0)
+    return {**t, "input": inp, "output": out, "total": inp + out, "same_basis": True,
+            "how": t["how"] + "; its separate cache reads and thinking added in, as the other programs count"}
+
 class AgentStream:
     def __init__(self, fmt: str | None = "text", program: str = ""):
         fmt = fmt or "text"
@@ -442,8 +461,8 @@ class AgentStream:
                         if isinstance(v, (int, float)):
                             x[k] = x.get(k, 0) + v
             r.update(input=x.get("input_tokens"), cache_read=x.get("cache_read_tokens"), output=x.get("output_tokens"),
-                     reasoning=x.get("thinking_tokens"), total=x.get("total_tokens"), raw=x,
-                     how=how + " (whether its input count includes the cache reads is not documented)")
+                     reasoning=x.get("thinking_tokens"), total=x.get("total_tokens"), raw=x, how=how)
+            r.update(same_basis(r))
         elif u.get("generic"):
             g = u["generic"]
             r.update({k: g.get(k) for k in ("input", "output", "cache_read", "reasoning", "total", "cost_usd")})

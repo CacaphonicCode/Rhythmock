@@ -76,11 +76,11 @@ More: `README.md` (user manual), `rhythmock/README.md` (command reference),
 * **Deliberately left out:** parsing or running sign-off rule decks in licensed
   languages (Calibre, PVS, Assura): only their results are compared
   (`rhythmock compare`). Licensed kits never go into the repository.
-* **Open decisions:** prices for models other than Claude's (Codex, Gemini,
-  Antigravity) are not in `USER-DATA/agents/prices.default.toml`: their runs so far
-  used the program's own default model, which they do not name, so there was
-  nothing to price; add a model there (or in your own `prices.toml`) when one is
-  chosen. The backlog says per item what else is undecided.
+* **Open decisions:** an Antigravity run that names no model is priced as Gemini 4
+  Neon, its default on paid plans (half that on Free and Plus plans, where its default
+  is Hydrogen), marked as an estimate; name the model (`--models`) to avoid it. The
+  backlog says per item what else is undecided (B18: the same figures for every
+  program).
 
 ## Known problems
 

@@ -1001,7 +1001,10 @@ def _added_up(parts: list[dict]) -> dict:
         usd = [p["price_usd"] for p in priced]
         out = {**out, "price_usd": round(sum(usd), 4) if None not in usd else None,
                "price_how": out["price_how"] + f" (added up over its {len(parts)} parts)"}
-    return {**out, "tokens": total([s.get("tokens_used") for s in parts]),
+    from .agentlog import same_basis
+    counted = [(same_basis(s.get("tokens")) or {}).get("total") if (s.get("tokens") or {}).get("reported")
+               else s.get("tokens_used") for s in parts]
+    return {**out, "tokens": total(counted),
             "tool_calls": total([(s.get("calls") or {}).get("n") for s in parts]),
             "failed_calls": total([(s.get("calls") or {}).get("failed") for s in parts])}
 
@@ -1063,7 +1066,7 @@ def render_battery(folder: Path, out=print) -> int:
         if found:
             parts = [json.loads(r.read_text()) for r in found]
             p = _added_up(parts)
-            res.update({k: p[k] for k in ("price_usd", "price_how", "model_reported")})
+            res.update({k: p[k] for k in ("price_usd", "price_how", "model_reported", "tokens")})
             res.update(_program_problem(parts))
         res = _gist(res)
         if json.dumps(res, sort_keys=True, default=str) != before:
