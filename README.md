@@ -2,7 +2,7 @@
 
 # Rhythmock
 
-A test bench for one question: **can AI models do chip layout?**
+A test bench for one question: **can modern LLMs (circa Dec 2026) perform fully autonomous chip layout?**
 
 The software in `rhythmock/` is a mock of Cadence Virtuoso. It is a Python
 environment with an MCP server that AI agents use to lay out circuits. It:
