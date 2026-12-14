@@ -1,4 +1,4 @@
-<p align="center"><img src="rhythmock/docs/logo/rhythmock-logo.png" alt="Rhythmock logo: a blue and orange letter R" width="160"></p>
+<p align="center"><img src="rhythmock/docs/logo/rhythmock-logo.png" alt="Rhythmock logo: an orange letter R with a blue M overlapping its leg" width="226"></p>
 
 # Rhythmock
 
