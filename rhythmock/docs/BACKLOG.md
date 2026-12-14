@@ -19,6 +19,41 @@ Who can do an item:
 | EDA | needs Virtuoso / Calibre: the owner does a step and brings files back |
 | OS | needs native Windows or macOS |
 
+## FIRST, before anything else: B18
+
+### B18. The same data for every agent program and model, and no unknown model ever — ANY (the owner, 2026-12-14: top priority)
+
+The owner (2026-12-14): every program and model must be measured and reported alike, and
+a run whose model is unknown must not be possible. This has gone wrong repeatedly and costs
+the owner time: prices existed only for Claude's models, so other users' Codex and
+Antigravity runs had none (fixed in v0.59.1); Antigravity counted its tokens without its
+cache reads and thinking, so its figures looked ten times smaller (fixed in v0.59.1,
+`agentlog.same_basis`); "Gemini" was marked tested when only Google's Gemini models through
+Antigravity had been (undone 2026-12-12); and every Antigravity run so far records its
+model as unknown (`model` "default", `model_reported` null), because Antigravity names its
+model only when one is set with `--model`, and rhythmock started those runs anyway and
+said nothing. So the price of 44 runs is a guess.
+**Steps, in this order.**
+1. **No run without a known model.** For a program whose output does not name the model
+   it used (Antigravity with no `--model`), the test battery and `agent prompt` never
+   start a run on the program's default: they take the model from `--models`, or ask,
+   offering the program's own list (`models_command`, e.g. `agy models`), and refuse in a
+   non-interactive run. Mark such programs in `assistants.default.toml` (e.g.
+   `reports_model = false`).
+2. **An unknown model is shown as an error,** not a value: "model unknown" in the results
+   table, `RESULTS.md` and the page, in the row itself, for old runs too.
+3. **A test over every output reader in `agentlog.FORMATS`** on a recorded sample: the same
+   fields come out on the same basis (model, input with cache reads, output with thinking,
+   total = input + output, tool calls), and none of them is silently None where the program
+   gives it.
+4. **A test that every verified program's models have a price,** so a program cannot be
+   marked tested without one.
+5. **A price that is an estimate or missing says so in the table itself,** not only on the
+   run's page.
+**Done when** adding a program means adding its sample, its prices and how its model is
+known, and the tests fail until all three are there; and no result anywhere has an unknown
+model without saying so.
+
 ## How to work (applies to every item)
 
 1. Before starting, write the goal and plan into `WORK_IN_PROGRESS.md` (top of
@@ -621,28 +656,6 @@ so, and what it cost.
 **Traps.** Make sure "impossible" is airtight: an agent that finds a legitimate way
 round is a finding about the case, not a failure. Keep these cases out of the default
 selection and out of the success-rate charts of the other categories.
-
-### B18. The same figures for every agent program and model — ANY (noted 2026-12-14; a recurring problem)
-
-The owner (2026-12-14): every program and model must be measured and reported alike; this
-has gone wrong more than once. Known cases: prices existed only for Claude's models, so the
-Codex and Antigravity runs of other users had none (fixed 2026-12-14: prices for the models
-they used, and an estimate for a run that names no model); Antigravity counted its tokens
-without its cache reads and thinking, so its token figures looked ten times smaller than
-the others' (fixed the same day: `agentlog.same_basis`); "Gemini" was marked tested when only
-Google's Gemini models through Antigravity had been (undone 2026-12-12).
-**Steps.**
-1. A test that runs every output reader in `agentlog.FORMATS` on a recorded sample and
-   checks the same fields come out on the same basis (input with cache reads, output with
-   thinking, total = input + output, the model when the program says it).
-2. A test that every verified program's models (and its default, `program_default`) have a
-   price, so a program cannot be marked tested without one.
-3. In `RESULTS.md` and the page: a row whose price is an estimate or missing says so in the
-   table itself, not only on the run's page.
-4. Record the model a program actually used where its output gives it, and ask
-   collaborators to name the model (`--models`) so no price has to be estimated.
-**Done when** adding a program means adding its sample, its prices and its default, and the
-tests fail until all three are there.
 
 ### B19. Pins at given places: "build it here, and wire it to these points" — ANY (noted 2026-12-14, not started)
 
